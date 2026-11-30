@@ -607,6 +607,19 @@ async function seedWorkspace(config, files, loginLink, rustfs, peerDid, analysed
       });
     }
 
+    if (process.env.OIKOME_TEST_NOTION_TOKEN && process.env.OIKOME_TEST_NOTION_PAGE) {
+      const token = process.env.OIKOME_TEST_NOTION_TOKEN;
+      const wanted = process.env.OIKOME_TEST_NOTION_PAGE.replaceAll("-", "").toLowerCase();
+      const accessible = await call("search_notion", { token });
+      const root = accessible.find((item) => item.root.id.replaceAll("-", "").toLowerCase() === wanted);
+      if (!root) throw new Error("the Notion sandbox root is not visible to its integration");
+      await call("add_notion_source", {
+        token,
+        roots: [root.root],
+        newSpace: "Notion",
+      });
+    }
+
     // Backups to a folder standing for an external disk, every day at 03:00;
     // one is made now, so Restore from Backup has something to offer.
     const disk = join(files, "backup-disk");

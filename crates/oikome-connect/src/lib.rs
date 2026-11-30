@@ -27,13 +27,16 @@
 //! folder as photos or notes ([`folder::PhotosFolder`],
 //! [`folder::NotesFolder`]), and flomo through its HTML export
 //! ([`flomo_export::FlomoExport`]) or its MCP server ([`flomo_mcp::FlomoMcp`],
-//! flomo MAX).
+//! flomo MAX). [`files::FileConnector`] is the separate contract for sources
+//! such as [`notion::NotionSource`] that keep ordinary files in a collection.
 
 pub mod csv;
+pub mod files;
 pub mod flomo_export;
 pub mod flomo_mcp;
 pub mod folder;
 pub mod mcp;
+pub mod notion;
 pub mod rows;
 pub mod sheets;
 
@@ -176,6 +179,13 @@ pub enum SourceConfig {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         arguments: Option<serde_json::Value>,
     },
+    /// Selected Notion pages and databases, written into `folder` within the
+    /// destination collection. The token stays in the node's secret store.
+    Notion {
+        roots: Vec<notion::NotionRoot>,
+        #[serde(default)]
+        folder: String,
+    },
 }
 
 impl SourceConfig {
@@ -187,12 +197,16 @@ impl SourceConfig {
             SourceConfig::PhotosFolder { .. } => folder::PHOTOS_KIND,
             SourceConfig::NotesFolder { .. } => folder::NOTES_KIND,
             SourceConfig::FlomoMcp { .. } => flomo_mcp::KIND,
+            SourceConfig::Notion { .. } => notion::KIND,
         }
     }
 
     /// Whether the connector needs a token.
     pub fn needs_token(&self) -> bool {
-        matches!(self, SourceConfig::FlomoMcp { .. })
+        matches!(
+            self,
+            SourceConfig::FlomoMcp { .. } | SourceConfig::Notion { .. }
+        )
     }
 
     /// The connector this configuration describes; `token` for those that
@@ -225,7 +239,31 @@ impl SourceConfig {
                     arguments.clone(),
                 )?)
             }
+            SourceConfig::Notion { .. } => {
+                return Err(ConnectError::Config(
+                    "Notion is a file connector, not a table connector".to_string(),
+                ))
+            }
         })
+    }
+
+    /// The file connector this configuration describes, when it writes
+    /// ordinary files rather than SQLite rows.
+    pub fn file_connector(
+        &self,
+        token: Option<Zeroizing<String>>,
+    ) -> Result<Box<dyn files::FileConnector>, ConnectError> {
+        match self {
+            SourceConfig::Notion { roots, .. } => Ok(Box::new(notion::NotionSource::new(
+                token.ok_or_else(|| {
+                    ConnectError::Config("Notion needs an internal integration secret".to_string())
+                })?,
+                roots.clone(),
+            )?)),
+            _ => Err(ConnectError::Config(
+                "this source is not a file connector".to_string(),
+            )),
+        }
     }
 }
 

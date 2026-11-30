@@ -175,6 +175,8 @@ export const fr: Strings = {
     removed: (name: string) => `${name} retiré.`,
     nothingToRead: "Il n’a rien à lire. Choisissez ses collections dans Plugins.",
     builtIn: "Oikome",
+    category: "Catégorie",
+    allCategories: "Toutes les catégories",
   },
 
   common: {
@@ -204,6 +206,7 @@ export const fr: Strings = {
     createCopy: "Enregistrer la copie",
     readOnly: "L’original est en lecture seule. Enregistrez une copie pour conserver vos modifications.",
     unavailable: "Ce fichier ne peut pas être modifié ici. Ouvrez-le plutôt dans l’app par défaut.",
+    notionReadOnly: "Provient de Notion. La modification est indisponible, car la prochaine synchronisation écraserait vos changements.",
     changeTitle: "Modifier le fichier original ?",
     changeBody: (name: string) => `${name} sera remplacé par vos modifications. Les autres apps verront le fichier modifié.`,
     changeConfirm: "Modifier l’original",
@@ -718,6 +721,7 @@ export const fr: Strings = {
       csv: "Fichier CSV",
       "flomo-export": "Export flomo",
       "flomo-mcp": "flomo",
+      notion: "Notion",
     },
     kindHelp: {
       photos: "Des images dans un dossier, lues là où elles sont ; un fichier captions.csv placé à côté leur donne un titre",
@@ -766,7 +770,7 @@ export const fr: Strings = {
     nextInHours: (n: number) => `dans ${num(n)} h`,
     label: "Source",
     brings: (what: string, into: string) => `Importe vos ${what} dans ${into}.`,
-    what: { photos: "photos", notes: "notes", csv: "lignes", "flomo-export": "notes", "flomo-mcp": "notes" },
+    what: { photos: "photos", notes: "notes", csv: "lignes", "flomo-export": "notes", "flomo-mcp": "notes", notion: "pages et bases de données" },
     goneTitle: "Cette source a été retirée",
     goneBody: "Sa collection reste.",
     badBody: (collection: string) =>
@@ -781,6 +785,8 @@ export const fr: Strings = {
     runNothing: "Rien de nouveau",
     runChanged: (n: number) =>
       `${num(n)} ${pl(n, { one: "nouveau ou modifié", other: "nouveaux ou modifiés" })}`,
+    runAdded: (n: number) => `${num(n)} ${pl(n, { one: "ajouté", other: "ajoutés" })}`,
+    runUpdated: (n: number) => `${num(n)} ${pl(n, { one: "mis à jour", other: "mis à jour" })}`,
     runRemoved: (n: number) => `${num(n)} ${pl(n, { one: "retiré", other: "retirés" })}`,
     runSince: (when: string) => `depuis ${when}`,
     checkNew: "Vérifier les nouveautés",
@@ -815,6 +821,29 @@ export const fr: Strings = {
     added: (name: string) => `Source ${name} ajoutée.`,
     comesFrom: (kind: string, place: string) => `${kind} · ${place}`,
     syncedAgo: (when: string) => `Lu ${when}`,
+    notion: {
+      stepIntegration: "Dans Notion, créez une intégration interne et copiez son secret.",
+      stepConnections: "Sur chaque page ou base de données à synchroniser, ouvrez « ••• » → « Connexions » et ajoutez l’intégration.",
+      stepSecret: "Collez le secret ici, puis choisissez le contenu à synchroniser.",
+      secret: "Secret de l’intégration interne",
+      secretHint: "Il est enregistré dans le trousseau système de cet ordinateur lors de l’ajout de la source.",
+      find: "Rechercher les pages et bases de données",
+      finding: "Recherche du contenu…",
+      choose: "Pages et bases de données à synchroniser",
+      none: "L’intégration ne voit aucune page ou base de données. Ajoutez-la d’abord à leurs connexions.",
+      kinds: { page: "Page", database: "Base de données" },
+      destination: "Destination",
+      newCollection: "Nouvelle collection",
+      existingCollection: "Collection existante",
+      collectionName: "Nom de la collection",
+      targetCollection: "Collection",
+      folderName: "Nouveau sous-dossier",
+      confirm: "Oikome peut écrire uniquement dans ce nouveau sous-dossier de la collection.",
+      noLocal: "Aucune collection de fichiers locale. Choisissez plutôt « Nouvelle collection ».",
+      syncHelp: "Notion se synchronise dans un sens, toutes les heures. Ses fichiers sont en lecture seule ici, car la prochaine synchronisation écraserait les modifications. Les contenus supprimés ou dont le partage est retiré ne sont supprimés que parmi les fichiers écrits par cette source.",
+      add: "Ajouter la source Notion",
+      adding: "Ajout et synchronisation…",
+    },
   },
 
   place: {

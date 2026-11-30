@@ -153,6 +153,7 @@ async function serveRegistry() {
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify({
         schemaVersion: 1,
+        categories: [{ id: "finance", names: { en: "Finance" } }],
         plugins: [{
           manifest,
           download: `${registryBase}/spending-by-category-1.0.0.zip`,
@@ -733,7 +734,7 @@ test("Markdown has a safe reading view and source loads only when asked", async 
   const note = join(owner, "Examples", "oikome-guide", "Reading.md");
   writeFileSync(
     note,
-    `# Lisbon, slowly\n\n> Keep Thursday open.\n\n| Place | Day |\n| --- | --- |\n| Belém | Monday |\n\n- [x] Take tram 28\n\n![remote pixel](https://127.0.0.1:9/pixel.png)\n\n<img src=x onerror=alert(1)>\n\n[unsafe](javascript:alert(1))\n`,
+    `# Lisbon, slowly\n\n> Keep Thursday open.\n\n| Place | Day |\n| --- | --- |\n| Belém | Monday |\n\n- [x] Take tram 28\n\n<details><summary>Outer fold</summary>\n\nOuter body\n\n<details><summary>Inner fold</summary>\n\nInner body\n\n</details>\n\n</details>\n\n\`\`\`html\n<details><summary>Literal code</summary></details>\n\`\`\`\n\n![remote pixel](https://127.0.0.1:9/pixel.png)\n\n<img src=x onerror=alert(1)>\n\n<script>window.__markdownScript = "executed"</script>\n\n<iframe src="https://127.0.0.1:9/frame"></iframe>\n\n[unsafe](javascript:alert(1))\n`,
   );
   try {
     await api("refresh_space", { space: "oikome-guide" });
@@ -744,7 +745,14 @@ test("Markdown has a safe reading view and source loads only when asked", async 
     await expect(viewer.getByRole("cell", { name: "Belém" })).toBeVisible();
     await expect(viewer.getByRole("checkbox")).toBeChecked();
     await expect(viewer.getByRole("checkbox")).toBeDisabled();
-    await expect(viewer.locator("img")).toHaveCount(0);
+    await expect(viewer.locator("details")).toHaveCount(2);
+    await viewer.getByText("Outer fold", { exact: true }).click();
+    await expect(viewer.getByText("Inner fold", { exact: true })).toBeVisible();
+    await viewer.getByText("Inner fold", { exact: true }).click();
+    await expect(viewer.getByText("Inner body", { exact: true })).toBeVisible();
+    await expect(viewer.locator("code")).toContainText("<details><summary>Literal code</summary></details>");
+    await expect(viewer.locator("script, iframe, img")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__markdownScript)).toBeUndefined();
     await expect(viewer.locator(".screen-source")).toHaveCount(0);
     await expect(viewer.getByText("unsafe", { exact: true })).not.toHaveAttribute("href");
     await viewer.getByRole("button", { name: "Copy", exact: true }).click();
@@ -2580,6 +2588,11 @@ test("plugins go on Home, read only what they may, and reach nothing", async () 
     await expect(row).toContainText("Nothing yet");
     await expect(row).toContainText("None");
     await expect(row).toContainText("Installed");
+    await page.getByLabel("Category", { exact: true }).selectOption("finance");
+    await expect(row).toBeVisible();
+    await expect(page.locator("tbody tr", { hasText: "Photo memories" })).toHaveCount(0);
+    await page.getByLabel("Category", { exact: true }).selectOption("all");
+    await expect(page.locator("tbody tr", { hasText: "Photo memories" })).toBeVisible();
     expect((await api("plugin_read", { plugin: "spending-by-category", space: "spending" })).code).toBe("permission_denied");
 
     // On Home, the owner picks the card and separately chooses what it reads.

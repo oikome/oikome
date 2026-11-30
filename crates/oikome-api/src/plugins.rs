@@ -68,7 +68,11 @@ const READ_LOG_EVERY_MS: u64 = 10 * 60 * 1000;
 
 /// Official plugin packages, embedded as files and installed through exactly
 /// the same manifest parser and lifecycle as packages from a folder.
-const BUILT_IN: [&[(&str, &[u8])]; 8] = [
+const BUILT_IN: [&[(&str, &[u8])]; 9] = [
+    &[(
+        MANIFEST,
+        include_bytes!("../../../plugins/notion/oikome-plugin.json"),
+    )],
     &[(
         MANIFEST,
         include_bytes!("../../../plugins/file-import/oikome-plugin.json"),
@@ -151,6 +155,10 @@ struct Manifest {
     version: String,
     #[serde(default)]
     description: String,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
     /// PR 23 and earlier: one card at the top level.
     #[serde(default)]
     reads: Option<ManifestReads>,
@@ -183,7 +191,7 @@ struct ManifestText {
 const MAX_LANGUAGES: usize = 40;
 
 /// A language tag as BCP 47 writes them: `de`, `pt-BR`, `zh-Hans`.
-fn valid_language(tag: &str) -> bool {
+pub(crate) fn valid_language(tag: &str) -> bool {
     !tag.is_empty()
         && tag.len() <= 20
         && tag.split('-').all(|part| {
@@ -224,6 +232,10 @@ pub(crate) struct Installed {
     by: String,
     version: String,
     description: String,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
     reads: String,
     shape: PluginShape,
     #[serde(default)]
@@ -274,12 +286,24 @@ impl Installed {
 
     pub(crate) fn plugin(&self) -> Plugin {
         let capabilities = self.capabilities();
+        let current = self
+            .built_in
+            .then(|| Api::built_in_manifest(&self.id))
+            .flatten();
         Plugin {
             id: self.id.clone(),
             name: self.name.clone(),
             by: self.by.clone(),
             version: self.version.clone(),
             description: self.description.clone(),
+            category: current
+                .as_ref()
+                .map(|plugin| plugin.category.clone())
+                .unwrap_or_else(|| self.category.clone()),
+            tags: current
+                .as_ref()
+                .map(|plugin| plugin.tags.clone())
+                .unwrap_or_else(|| self.tags.clone()),
             reads: self.reads.clone(),
             shape: self.shape,
             columns: self.columns.clone(),
@@ -292,10 +316,7 @@ impl Installed {
             capabilities,
             home_by_default: self.home_by_default,
             // Official packages take updated translations from their manifest.
-            translations: self
-                .built_in
-                .then(|| Api::built_in_manifest(&self.id))
-                .flatten()
+            translations: current
                 .map(|plugin| plugin.translations)
                 .unwrap_or_else(|| self.translations.clone()),
         }
@@ -412,6 +433,25 @@ pub(crate) fn read_manifest(bytes: &[u8], built_in: bool) -> Result<Plugin, ApiE
         ));
     }
     let name = field(&m.name, "name", 60, true)?;
+    let category = m
+        .category
+        .as_deref()
+        .map(|category| field(category, "category", 40, true))
+        .transpose()?;
+    if category
+        .as_deref()
+        .is_some_and(|category| !valid_id(category))
+    {
+        return Err(unfit("the plugin's category must be a lowercase id"));
+    }
+    if m.tags.len() > 12 {
+        return Err(unfit("a plugin declares up to 12 tags"));
+    }
+    let tags = m
+        .tags
+        .iter()
+        .map(|tag| field(tag, "tag", 40, true))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut capabilities = m.capabilities;
     if capabilities.cards.is_empty() {
         if let Some(reads) = m.reads {
@@ -577,6 +617,8 @@ pub(crate) fn read_manifest(bytes: &[u8], built_in: bool) -> Result<Plugin, ApiE
         by: field(&m.by, "maker", 60, true)?,
         version,
         description: field(&m.description, "description", 300, false)?,
+        category,
+        tags,
         reads: first.as_ref().map(|c| c.reads.clone()).unwrap_or_default(),
         shape: first.as_ref().map(|c| c.shape).unwrap_or(PluginShape::Any),
         columns: first
@@ -1055,6 +1097,8 @@ impl Api {
             by: plugin.by,
             version: plugin.version,
             description: plugin.description,
+            category: plugin.category,
+            tags: plugin.tags,
             reads: plugin.reads,
             shape: plugin.shape,
             columns: plugin.columns,
@@ -1538,6 +1582,8 @@ mod tests {
         for files in BUILT_IN {
             let (_, manifest) = files.iter().find(|(n, _)| *n == MANIFEST).unwrap();
             let plugin = read_manifest(manifest, true).unwrap();
+            assert!(plugin.category.is_some(), "{} category", plugin.id);
+            assert!(!plugin.tags.is_empty(), "{} tags", plugin.id);
             assert_eq!(plugin.translations.len(), 7, "{} translations", plugin.id);
             for text in plugin.translations.values() {
                 assert!(text.description.is_some(), "{} description", plugin.id);

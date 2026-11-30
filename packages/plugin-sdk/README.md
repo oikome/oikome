@@ -28,6 +28,12 @@ A package may contain several capabilities. Current collection grants are
 package-wide and shared by its cards; adding the first card is when the owner
 chooses them. Sources and MCP connections do not inherit Dashboard grants.
 
+`category` is one subject category from the independent plugin repository's
+`categories.json`; `tags` are free-form labels. The release index carries those
+categories and their translations to the app, so filtering never requires a
+hard-coded category list. Capabilities remain separate: they are what Oikome
+knows how to run, not what the package is about.
+
 ## The folder
 
 ```
@@ -47,6 +53,8 @@ my-card/
   "by": "Your name",
   "version": "1.0.0",
   "description": "One sentence: what it shows.",
+  "category": "notes",
+  "tags": ["example", "documents"],
   "capabilities": {
     "cards": [
       {
@@ -151,7 +159,7 @@ files and asks before replacing an existing Oikome entry. TOML normally uses
 [Oikome Plugins](https://github.com/oikome/oikome-plugins) is the independent
 source repository for official packages. Its release workflow creates one ZIP
 per package version and an index containing each complete manifest, download
-URL, byte size and SHA-256. Oikome's Plugins screen lists the release index,
+URL, byte size and SHA-256, plus the category list and its translated names. Oikome's Plugins screen lists the release index,
 verifies the downloaded size, digest and manifest, and installs the package
 through the same lifecycle as a local folder. Installation still has no data or
 Home side effects. Packages must address a concrete user need and prove their

@@ -371,7 +371,7 @@ export type GoogleSignIn = { url: string, };
  * its files, or flomo. `Photos`, `Notes` and `Csv` are sources registered
  * before data sources were plugins; no plugin offers them.
  */
-export type SourceKind = "files" | "rustfs" | "photos" | "notes" | "csv" | "flomo-export" | "flomo-mcp";
+export type SourceKind = "files" | "rustfs" | "photos" | "notes" | "csv" | "flomo-export" | "flomo-mcp" | "notion";
 
 /**
  * A source: where a collection's data comes from, and how its last pull
@@ -435,6 +435,37 @@ table?: string,
 name?: string, };
 
 /**
+ * `search_notion`: list content an internal integration secret can read.
+ * The secret is used for this call only and is never returned or logged.
+ */
+export type NotionSearch = { token: string, };
+
+/**
+ * A page or database selected for Notion synchronization.
+ */
+export type NotionItemKind = "page" | "database";
+
+/**
+ * A Notion page or database, with the data source used to query a database.
+ */
+export type NotionRoot = { id: string, kind: NotionItemKind, dataSourceId?: string, };
+
+/**
+ * One accessible page or database in the content picker.
+ */
+export type NotionSearchItem = { root: NotionRoot, title: string, parent?: string, lastEditedTime: string, };
+
+/**
+ * `add_notion_source`: selected content, its secret, and either a new
+ * collection (`new_space`) or a new folder of an existing one (`space`).
+ */
+export type NewNotionSource = { token: string, roots: Array<NotionRoot>, name?: string, space?: string, newSpace?: string, folder?: string,
+/**
+ * Required when writing into an existing collection.
+ */
+confirmExisting: boolean, };
+
+/**
  * `pause_source`: pause a source, or resume it.
  */
 export type PauseSource = { source: string, paused: boolean, };
@@ -461,7 +492,11 @@ failure: string | null,
 /**
  * Rows added or changed, and removed.
  */
-upserted: number, deleted: number, count: number, };
+upserted: number, deleted: number,
+/**
+ * File sources distinguish new paths from replacements.
+ */
+added?: number, updated?: number, count: number, };
 
 /**
  * A source, by name: `pull_source`, `remove_source`, `show_source_files`.
@@ -2627,6 +2662,14 @@ id: string, name: string,
  */
 by: string, version: string, description: string,
 /**
+ * What the plugin is about, chosen from the catalog's categories.
+ */
+category?: string,
+/**
+ * Free-form labels supplied by the package.
+ */
+tags: Array<string>,
+/**
  * What it reads, in words ("A table of spending: a day, an amount and
  * a category").
  */
@@ -2688,6 +2731,17 @@ export type InstallPlugin = { builtIn?: string, path?: string, };
  * One official package in the independent plugin repository's release index.
  */
 export type RegistryPlugin = { plugin: Plugin, download: string, sha256: string, bytes: number, };
+
+/**
+ * A category maintained by the independent plugin repository. `names` is
+ * keyed by BCP 47 language tag and includes `en`.
+ */
+export type PluginCategory = { id: string, names: { [key in string]: string }, };
+
+/**
+ * The official plugin catalog: packages and the categories they use.
+ */
+export type PluginCatalog = { plugins: Array<RegistryPlugin>, categories: Array<PluginCategory>, };
 
 /**
  * `install_registry_plugin`: an exact official catalog version to download,

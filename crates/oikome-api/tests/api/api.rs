@@ -6596,6 +6596,7 @@ async fn official_registry_packages_are_verified_before_installation() {
     .unwrap();
     let index = serde_json::to_vec(&serde_json::json!({
         "schemaVersion": 1,
+        "categories": [{"id": "finance", "names": {"en": "Finance", "zh-Hans": "财务"}}],
         "plugins": [
             {
                 "manifest": manifest,
@@ -6657,8 +6658,9 @@ async fn official_registry_packages_are_verified_before_installation() {
         format!("http://{address}/"),
     );
     let offered = n.api.list_registry_plugins(&OWNER, Empty {}).await.unwrap();
-    assert_eq!(offered.len(), 2);
-    assert!(offered[0].plugin.installed);
+    assert_eq!(offered.plugins.len(), 2);
+    assert_eq!(offered.categories[0].names["zh-Hans"], "财务");
+    assert!(offered.plugins[0].plugin.installed);
     let installed = n
         .api
         .install_registry_plugin(
@@ -9196,4 +9198,110 @@ async fn a_raw_file_is_shown_by_an_installed_preview_plugin_in_the_sandbox() {
         .await
         .unwrap_err();
     assert_eq!(gone.code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn notion_files_are_marked_and_enforced_read_only() {
+    let n = node();
+    let root = n._dir.path().join("notion");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("Page.md"), "from Notion").unwrap();
+    n.api
+        .view_in_place(
+            &OWNER,
+            ViewInPlace {
+                path: root.to_string_lossy().into_owned(),
+                name: Some("notion-files".into()),
+                place: None,
+            },
+        )
+        .await
+        .unwrap();
+    n.catalog
+        .add_source_to_target(
+            "notion-test",
+            "notion-files",
+            Default::default(),
+            serde_json::json!({"kind": "notion", "roots": [], "folder": ""}),
+            None,
+        )
+        .unwrap();
+    n.api
+        .refresh_space(
+            &OWNER,
+            SpaceRef {
+                space: "notion-files".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let file = n
+        .api
+        .read_file(
+            &OWNER,
+            FileRef {
+                space: "notion-files".into(),
+                path: "Page.md".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(file.content.source, "Notion");
+    assert!(!file.content.capabilities.edit);
+    assert!(!file.content.capabilities.save_copy);
+    assert!(file
+        .content
+        .edit_unavailable_reason
+        .unwrap()
+        .contains("From Notion"));
+    let error = n
+        .api
+        .save_text_file(
+            &OWNER,
+            SaveTextFile {
+                space: "notion-files".into(),
+                path: "Page.md".into(),
+                text: "edit".into(),
+                version: file.content.version,
+                target: TextSaveTarget::Original,
+                copy_name: None,
+                confirm: true,
+                target_version: None,
+                remember: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::PermissionDenied);
+}
+
+#[test]
+fn notion_secret_debug_output_is_redacted() {
+    let search = format!(
+        "{:?}",
+        NotionSearch {
+            token: "secret-search-token".into()
+        }
+    );
+    assert!(search.contains("<redacted>"));
+    assert!(!search.contains("secret-search-token"));
+    let new = format!(
+        "{:?}",
+        NewNotionSource {
+            token: "secret-source-token".into(),
+            roots: vec![NotionRoot {
+                id: "page".into(),
+                kind: NotionItemKind::Page,
+                data_source_id: None,
+            }],
+            name: Some("Notion".into()),
+            space: None,
+            new_space: None,
+            folder: None,
+            confirm_existing: false,
+        }
+    );
+    assert!(new.contains("<redacted>"));
+    assert!(!new.contains("secret-source-token"));
+    assert!(new.contains("Notion"));
 }

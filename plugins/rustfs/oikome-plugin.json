@@ -4,6 +4,8 @@
   "by": "Oikome",
   "version": "1.0.0",
   "description": "Add a folder or files from a RustFS bucket to a collection, the same way as File Import.",
+  "category": "other",
+  "tags": ["files", "storage", "rustfs"],
   "capabilities": {
     "sources": [
       {

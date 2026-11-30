@@ -40,6 +40,7 @@ use oikome_core::{CatalogError, CreateSpaceRequest, SpaceKind};
 use oikome_engine::name::quote_ident;
 use oikome_engine::QueryEngine;
 use oikome_identity::unix_now_ms;
+use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
@@ -63,7 +64,7 @@ const MAX_RUN_FAILURE: usize = 300;
 
 /// One sync of a source, or several alike in a row (nothing new, or the
 /// same failure), kept as one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceRun {
     /// When the first and the last of them ran.
     pub first_ms: u64,
@@ -73,6 +74,11 @@ pub struct SourceRun {
     /// Rows it added or changed, and removed.
     pub upserted: u64,
     pub deleted: u64,
+    /// File sources also distinguish new paths from replacements.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<u64>,
     /// Syncs kept as this one.
     pub count: u64,
 }
@@ -146,18 +152,18 @@ async fn record_run(
     Ok(())
 }
 
-fn token_env(source: &str) -> String {
+pub(crate) fn token_env(source: &str) -> String {
     format!(
         "OIKOME_SOURCE_{}_TOKEN",
         source.to_ascii_uppercase().replace('-', "_")
     )
 }
 
-fn token_account(source: &str) -> String {
+pub(crate) fn token_account(source: &str) -> String {
     format!("source/{source}/token")
 }
 
-fn connect_error(source: &str, e: ConnectError) -> SessionError {
+pub(crate) fn connect_error(source: &str, e: ConnectError) -> SessionError {
     SessionError::Unsupported(format!("source '{source}': {e}"))
 }
 
@@ -590,8 +596,12 @@ impl OikomeSession {
         self.deny_principal("pulling a source")?;
         let pulled = async {
             let (def, config) = self.source_config(name)?;
-            let connector = self.connector(name, &config)?;
-            self.pull_with(name, def.space(), connector.as_ref()).await
+            if matches!(config, SourceConfig::Notion { .. }) {
+                self.pull_file_source(name).await
+            } else {
+                let connector = self.connector(name, &config)?;
+                self.pull_with(name, def.space(), connector.as_ref()).await
+            }
         }
         .await;
         let failure = pulled.as_ref().err().map(|e| SourceFailure {
@@ -617,6 +627,12 @@ impl OikomeSession {
 
     async fn record_failed_run(&self, name: &str, message: &str) -> Result<(), SessionError> {
         let destination = self.catalog.get_source(name)?;
+        if matches!(
+            serde_json::from_value::<SourceConfig>(destination.config.clone()),
+            Ok(SourceConfig::Notion { .. })
+        ) {
+            return self.record_file_failed_run(name, message);
+        }
         let space = self.space(destination.space())?;
         let engine = self.engines().sqlite_private_for(&space)?;
         record_run(&engine, destination.space(), name, 0, 0, Some(message)).await
@@ -625,6 +641,12 @@ impl OikomeSession {
     /// The source `name`'s recent syncs, newest first.
     pub async fn source_runs(&self, name: &str) -> Result<Vec<SourceRun>, SessionError> {
         let destination = self.catalog.get_source(name)?;
+        if matches!(
+            serde_json::from_value::<SourceConfig>(destination.config.clone()),
+            Ok(SourceConfig::Notion { .. })
+        ) {
+            return Ok(self.file_source_runs(name)?.into_iter().collect());
+        }
         let engine = self
             .engines()
             .sqlite_for(&self.space(destination.space())?)?;
@@ -682,6 +704,8 @@ impl OikomeSession {
                         .map(|a| a.value(row).to_string()),
                     upserted: int(3, row),
                     deleted: int(4, row),
+                    added: None,
+                    updated: None,
                     count: int(5, row),
                 });
             }
@@ -775,6 +799,12 @@ impl OikomeSession {
     /// When the source `name` was last pulled, and what that pull did.
     pub async fn last_pull(&self, name: &str) -> Result<Option<LastPull>, SessionError> {
         let destination = self.catalog.get_source(name)?;
+        if matches!(
+            serde_json::from_value::<SourceConfig>(destination.config.clone()),
+            Ok(SourceConfig::Notion { .. })
+        ) {
+            return self.last_file_pull(name);
+        }
         let engine = self
             .engines()
             .sqlite_for(&self.space(destination.space())?)?;

@@ -32,7 +32,8 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await page.goto(running.loginLink);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.goto(`${running.base}/collections`);
-    await expect(page.locator(".screen-cover")).toHaveCount(8);
+    const notionConfigured = Boolean(process.env.OIKOME_TEST_NOTION_TOKEN && process.env.OIKOME_TEST_NOTION_PAGE);
+    await expect(page.locator(".screen-cover")).toHaveCount(notionConfigured ? 9 : 8);
     expect(pdfRequests).toHaveLength(0);
     const mediaCover = page.locator('a.screen-cover[href="/collections/media"]');
     await expect(mediaCover.locator(".screen-file-collage")).toBeVisible();
@@ -693,6 +694,20 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await expect(page.getByRole("heading", { name: "photos-from-acceptance", level: 1 })).toBeVisible();
     await expect(page.locator(".screen-facts")).toContainText("Oikome Acceptance");
     await expect(page.locator(".screen-facts")).toContainText("View live");
+
+    if (notionConfigured) {
+      await page.goto(`${running.base}/sources`);
+      await expect(page.locator("tbody tr", { hasText: "Notion" }).first()).toBeVisible();
+      await page.goto(`${running.base}/collections/Notion`);
+      const notionFile = page.locator('a.screen-ftile[href*="item="]').first();
+      await expect(notionFile).toBeVisible();
+      await notionFile.click();
+      const notionViewer = page.getByRole("dialog");
+      await expect(notionViewer).toBeVisible();
+      await expect(notionViewer.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+      await notionViewer.getByRole("button", { name: "Info" }).click();
+      await expect(notionViewer).toContainText("From Notion");
+    }
   } finally {
     await running.stop();
     rmSync(parent, { recursive: true, force: true });

@@ -14,6 +14,7 @@ import {
   ErrorText,
   Icon,
   Status,
+  Select,
   Tile,
   useToast,
 } from "@oikome/ui";
@@ -27,6 +28,7 @@ import { ScreenHeader } from "../parts";
 import { FolderBrowser } from "../storage";
 import { strings } from "../strings";
 import { bytes, listNames } from "../format";
+import { language } from "../i18n/languages";
 
 const s = strings.plugins;
 
@@ -75,18 +77,30 @@ function fits(plugin: Plugin, holds: Holds | undefined): boolean {
 export function Plugins() {
   const client = useClient();
   const plugins = useLoad(async () => (await client.listPlugins()).map(inLanguage), []);
-  const registry = useLoad(
-    async () => (await client.listRegistryPlugins()).map((entry) => ({ ...entry, plugin: inLanguage(entry.plugin) })),
-    [],
-  );
+  const registry = useLoad(async () => {
+    const catalog = await client.listRegistryPlugins();
+    return {
+      ...catalog,
+      plugins: catalog.plugins.map((entry) => ({ ...entry, plugin: inLanguage(entry.plugin) })),
+    };
+  }, []);
   const { mine, views } = useCollectionViews();
   const [adding, setAdding] = useState<{ plugin: Plugin; source: Source }>();
   const [browsing, setBrowsing] = useState(false);
   const [editing, setEditing] = useState<Plugin>();
+  const [category, setCategory] = useState("all");
   const inspect = useAction();
 
-  const installed = (plugins.data ?? []).filter((p) => p.installed);
-  const offered = (plugins.data ?? []).filter((p) => !p.installed && p.builtIn);
+  const matches = (plugin: Plugin) => category === "all" || (plugin.category ?? "other") === category;
+  const installed = (plugins.data ?? []).filter((p) => p.installed && matches(p));
+  const offered = (plugins.data ?? []).filter((p) => !p.installed && p.builtIn && matches(p));
+  const catalogCategories = registry.data?.categories ?? [];
+  const categoryName = (id: string) => {
+    const names = catalogCategories.find((item) => item.id === id)?.names;
+    if (!names) return id;
+    const base = language().split("-")[0]!;
+    return names[language()] ?? names[base] ?? names.en ?? id;
+  };
   // What is installed, by what it offers; a package offering several is in each.
   const groups = (
     [
@@ -95,13 +109,30 @@ export function Plugins() {
       { key: "clients", title: s.groupClients, icon: "ai", plugins: installed.filter((p) => p.capabilities.mcpClients.length > 0) },
     ] as const
   ).filter((group) => group.plugins.length > 0);
-  const registryOffered = (registry.data ?? []).filter(
-    (entry) => !(plugins.data ?? []).some((plugin) => plugin.builtIn && plugin.id === entry.plugin.id),
+  const registryOffered = (registry.data?.plugins ?? []).filter(
+    (entry) =>
+      matches(entry.plugin) &&
+      !(plugins.data ?? []).some((plugin) => plugin.builtIn && plugin.id === entry.plugin.id),
   );
+  const categoryOptions = [...new Set([
+    ...catalogCategories.map((item) => item.id),
+    ...(plugins.data ?? []).map((plugin) => plugin.category).filter((id): id is string => Boolean(id)),
+  ])].sort();
 
   return (
     <>
       <ScreenHeader title={s.title} lede={s.lede}>
+        <Select
+          label={s.category}
+          hideLabel
+          inline
+          value={category}
+          onChange={setCategory}
+          options={[
+            { value: "all", label: s.allCategories },
+            ...categoryOptions.map((id) => ({ value: id, label: categoryName(id) })),
+          ]}
+        />
         <Button icon="folder" onClick={() => setBrowsing(true)}>
           {s.addFromFolder}
         </Button>
@@ -141,7 +172,9 @@ export function Plugins() {
                         <Tile icon={group.icon} tone="stone" />
                         <span className="screen-plugin-name__text">
                           <span className="screen-plugin-name__name">{plugin.name}</span>
-                          <span className="screen-plugin-name__by">{s.by(plugin.by)}</span>
+                          <span className="screen-plugin-name__by">
+                            {s.by(plugin.by)}{plugin.category ? ` · ${categoryName(plugin.category)}` : ""}
+                          </span>
                         </span>
                       </span>
                     </td>

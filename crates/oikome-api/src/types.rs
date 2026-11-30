@@ -1676,6 +1676,7 @@ pub enum SourceKind {
     Csv,
     FlomoExport,
     FlomoMcp,
+    Notion,
 }
 
 /// A source: where a collection's data comes from, and how its last pull
@@ -1729,6 +1730,88 @@ pub struct NewSource {
     pub name: Option<String>,
 }
 
+/// `search_notion`: list content an internal integration secret can read.
+/// The secret is used for this call only and is never returned or logged.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct NotionSearch {
+    pub token: String,
+}
+
+impl std::fmt::Debug for NotionSearch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NotionSearch")
+            .field("token", &"<redacted>")
+            .finish()
+    }
+}
+
+/// A page or database selected for Notion synchronization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum NotionItemKind {
+    Page,
+    Database,
+}
+
+/// A Notion page or database, with the data source used to query a database.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct NotionRoot {
+    pub id: String,
+    pub kind: NotionItemKind,
+    #[serde(default)]
+    pub data_source_id: Option<String>,
+}
+
+/// One accessible page or database in the content picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct NotionSearchItem {
+    pub root: NotionRoot,
+    pub title: String,
+    #[serde(default)]
+    pub parent: Option<String>,
+    pub last_edited_time: String,
+}
+
+/// `add_notion_source`: selected content, its secret, and either a new
+/// collection (`new_space`) or a new folder of an existing one (`space`).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct NewNotionSource {
+    pub token: String,
+    pub roots: Vec<NotionRoot>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub space: Option<String>,
+    #[serde(default)]
+    pub new_space: Option<String>,
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// Required when writing into an existing collection.
+    #[serde(default)]
+    pub confirm_existing: bool,
+}
+
+impl std::fmt::Debug for NewNotionSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewNotionSource")
+            .field("token", &"<redacted>")
+            .field("roots", &self.roots)
+            .field("name", &self.name)
+            .field("space", &self.space)
+            .field("new_space", &self.new_space)
+            .field("folder", &self.folder)
+            .field("confirm_existing", &self.confirm_existing)
+            .finish()
+    }
+}
+
 /// `set_source_every`: how often a source is read: every this many seconds
 /// (a minute, 5 or 30 minutes, an hour or a day), or only when asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1751,6 +1834,13 @@ pub struct SourceRun {
     /// Rows added or changed, and removed.
     pub upserted: u64,
     pub deleted: u64,
+    /// File sources distinguish new paths from replacements.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub added: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub updated: Option<u64>,
     pub count: u64,
 }
 
@@ -2801,6 +2891,13 @@ pub struct Plugin {
     pub by: String,
     pub version: String,
     pub description: String,
+    /// What the plugin is about, chosen from the catalog's categories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub category: Option<String>,
+    /// Free-form labels supplied by the package.
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// What it reads, in words ("A table of spending: a day, an amount and
     /// a category").
     pub reads: String,
@@ -2879,6 +2976,23 @@ pub struct RegistryPlugin {
     pub download: String,
     pub sha256: String,
     pub bytes: u64,
+}
+
+/// A category maintained by the independent plugin repository. `names` is
+/// keyed by BCP 47 language tag and includes `en`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginCategory {
+    pub id: String,
+    pub names: std::collections::BTreeMap<String, String>,
+}
+
+/// The official plugin catalog: packages and the categories they use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginCatalog {
+    pub plugins: Vec<RegistryPlugin>,
+    pub categories: Vec<PluginCategory>,
 }
 
 /// `install_registry_plugin`: an exact official catalog version to download,

@@ -230,6 +230,9 @@ export function FileView({
         [s.colModified, changed],
         [s.keptOn, facts.keptOn],
         [s.whoCanSee, facts.who],
+        ...(file.content.source === "Notion"
+          ? ([[strings.editing.edit, strings.editing.notionReadOnly]] as [string, ReactNode][])
+          : []),
         [
           s.cameFrom,
           local ? (

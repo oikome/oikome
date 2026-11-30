@@ -32,6 +32,7 @@ import { ScreenHeader } from "../parts";
 import { Link, navigate } from "../router";
 import { FolderBrowser } from "../storage";
 import { AddFiles } from "../import";
+import { AddNotionSource } from "./NotionSource";
 import { strings } from "../strings";
 import { locale } from "../i18n/languages";
 
@@ -45,6 +46,7 @@ export const SOURCE_ICONS: Record<SourceKind, IconName> = {
   csv: "table",
   "flomo-export": "note",
   "flomo-mcp": "note",
+  notion: "note",
 };
 
 /** "4 min ago", from milliseconds. */
@@ -467,7 +469,17 @@ export function Sources({ startAdding = false }: { startAdding?: boolean }) {
           onAdded={reload}
         />
       )}
-      {adding && adding !== "choose" && adding.kind !== "files" && adding.kind !== "rustfs" && (
+      {adding && adding !== "choose" && adding.kind === "notion" && (
+        <AddNotionSource
+          onClose={() => setAdding(undefined)}
+          onAdded={(added) => {
+            setAdding(undefined);
+            toast(s.added(added.name));
+            reload();
+          }}
+        />
+      )}
+      {adding && adding !== "choose" && !["files", "rustfs", "notion"].includes(adding.kind) && (
         <AddSource
           offer={adding}
           onClose={() => setAdding(undefined)}

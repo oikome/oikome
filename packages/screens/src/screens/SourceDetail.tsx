@@ -47,11 +47,13 @@ const EVERY = (): { value: string; label: string }[] => [
 ];
 
 /** What a sync did, in words. */
-function runText(run: SourceRun): string {
+function runText(run: SourceRun, kind: SourceSummary["kind"]): string {
   const since = run.count > 1 ? ` ${s.runSince(sameDayTime(run.firstMs))}` : "";
   if (run.failure) return `${run.failure}${since}`;
   const parts = [
-    run.upserted > 0 ? s.runChanged(run.upserted) : null,
+    kind === "notion" && run.added != null && run.added > 0 ? s.runAdded(run.added) : null,
+    kind === "notion" && run.updated != null && run.updated > 0 ? s.runUpdated(run.updated) : null,
+    kind !== "notion" && run.upserted > 0 ? s.runChanged(run.upserted) : null,
     run.deleted > 0 ? s.runRemoved(run.deleted) : null,
   ].filter(Boolean);
   return parts.length > 0 ? listNames(parts as string[]) : `${s.runNothing}${since}`;
@@ -216,7 +218,11 @@ export function SourceDetail({ name }: { name: string }) {
         <div>
           <dt className="oik-label">{s.reads}</dt>
           <dd translate="no" title={source.place}>
-            {source.kind === "photos" || source.kind === "notes" ? s.readsFolder(homeRelative(source.place)) : s.readsFile(homeRelative(source.place))}
+            {source.kind === "notion"
+              ? "Notion"
+              : source.kind === "photos" || source.kind === "notes"
+                ? s.readsFolder(homeRelative(source.place))
+                : s.readsFile(homeRelative(source.place))}
             {source.plugin && <span className="screen-facts__note"> · {source.plugin} / {source.capability}</span>}
           </dd>
         </div>
@@ -239,7 +245,7 @@ export function SourceDetail({ name }: { name: string }) {
               {runs.data.map((run) => (
                 <li key={`${run.firstMs}-${run.atMs}`} className="screen-runs__row">
                   <span className="screen-runs__when">{dayAndTime(run.atMs)}</span>
-                  <span className="screen-runs__what">{runText(run)}</span>
+                  <span className="screen-runs__what">{runText(run, source.kind)}</span>
                   <Status kind={run.failure ? "bad" : "ok"}>{run.failure ? s.failed : s.done}</Status>
                 </li>
               ))}

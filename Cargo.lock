@@ -6799,6 +6799,7 @@ dependencies = [
  "bytes",
  "calamine",
  "chrono",
+ "futures",
  "html5ever",
  "oikome-engine",
  "parquet",

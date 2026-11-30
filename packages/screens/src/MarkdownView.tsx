@@ -2,14 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import ReactMarkdown from "react-markdown";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+
+const sanitizeSchema = {
+  ...defaultSchema,
+  tagNames: [...(defaultSchema.tagNames ?? []), "details", "summary"],
+  attributes: {
+    ...defaultSchema.attributes,
+    details: ["open"],
+    summary: [],
+  },
+};
 
 export default function MarkdownView({ text }: { text: string }) {
   return (
     <article className="screen-markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        skipHtml
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema]]}
         components={{
           a: ({ children, href, ...props }) =>
             href ? (

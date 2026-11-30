@@ -648,6 +648,17 @@ fn prompt_command(line: &str) -> Option<Result<PromptCommand, String>> {
     })
 }
 
+/// The prompt, naming the chosen collection as Trino's (`trino:tiny>`) and
+/// psql's do, and the one a statement goes on with, as wide.
+fn prompt_text(collection: Option<&str>) -> (String, String) {
+    let first = match collection {
+        Some(collection) => format!("oiql:{collection}> "),
+        None => "oiql> ".to_string(),
+    };
+    let more = format!("{:>width$}", "-> ", width = first.chars().count());
+    (first, more)
+}
+
 /// `oiql>`: statements typed one after another, each run once it ends with
 /// `;`, a statement going on over lines until then. Up and down go through
 /// those typed before; Ctrl-C drops the one being typed; Ctrl-D or `.quit`
@@ -658,7 +669,8 @@ async fn prompt(session: &OikomeSession, raw: bool) -> Result<(), BoxError> {
     println!("Oikome SQL, as the owner of this node. Enter \".help\" for usage hints.");
     let mut typed = String::new();
     loop {
-        let line = match editor.readline(if typed.is_empty() { "oiql> " } else { "   -> " }) {
+        let (first, more) = prompt_text(session.default_space().as_deref());
+        let line = match editor.readline(if typed.is_empty() { &first } else { &more }) {
             Ok(line) => line,
             Err(ReadlineError::Interrupted) => {
                 typed.clear();
@@ -1437,5 +1449,20 @@ mod tests {
         // Only the line alone: `help` inside SQL is SQL.
         assert_eq!(prompt_command("help me"), None);
         assert_eq!(prompt_command("SELECT help FROM t"), None);
+    }
+
+    #[test]
+    fn the_prompt_names_the_chosen_collection() {
+        assert_eq!(
+            prompt_text(None),
+            ("oiql> ".to_string(), "   -> ".to_string())
+        );
+        assert_eq!(
+            prompt_text(Some("household")),
+            (
+                "oiql:household> ".to_string(),
+                "             -> ".to_string()
+            )
+        );
     }
 }

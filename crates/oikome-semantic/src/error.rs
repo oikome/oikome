@@ -26,10 +26,13 @@ pub enum SemanticError {
     #[error("invalid property: {0}")]
     InvalidProperty(String),
 
-    #[error("table '{0}' is not qualified with a space and no default space is set")]
+    #[error(
+        "'{0}' names no collection and none is chosen: choose one with USE <collection>; \
+         (SHOW COLLECTIONS; lists them), or write <collection>.<table>"
+    )]
     UnqualifiedTable(String),
 
-    #[error("invalid table reference '{0}': expected <space>.<table>")]
+    #[error("invalid table reference '{0}': expected <collection>.<table>")]
     InvalidTableReference(String),
 
     #[error("unsupported statement: {0}")]

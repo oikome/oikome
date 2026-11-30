@@ -60,6 +60,8 @@ mod tests {
         assert!(!caps.contains(Capabilities::TRANSACTIONS));
         let bits = caps.bits();
         assert_eq!(Capabilities::from_bits(bits), Some(caps));
-        assert_eq!(Capabilities::from_bits_truncate(bits | 0xF000), caps);
+        // Bits no capability uses are dropped, however many capabilities there are.
+        let unknown = !Capabilities::all().bits();
+        assert_eq!(Capabilities::from_bits_truncate(bits | unknown), caps);
     }
 }

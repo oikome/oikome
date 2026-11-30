@@ -258,10 +258,11 @@ impl OikomeSession {
         request: CreateSpaceRequest,
     ) -> Result<QueryResult, SessionError> {
         self.deny_principal("CREATE SPACE")?;
-        if request.name == crate::SYSTEM_SCHEMA {
-            return Err(SessionError::AlreadyExists(
-                "information_schema is a reserved system schema".into(),
-            ));
+        if oikome_core::is_reserved_space_name(&request.name) {
+            return Err(SessionError::AlreadyExists(format!(
+                "{} is Oikome's own read-only schema; choose another name for the collection",
+                crate::SYSTEM_SCHEMA
+            )));
         }
         if request.kind == Some(SpaceKind::Remote) {
             return match request.mode.unwrap_or_default() {
@@ -621,7 +622,7 @@ impl OikomeSession {
             ));
         };
         let engine = if name == crate::SYSTEM_SCHEMA {
-            Box::pin(crate::system_catalog::bind(self)).await?;
+            Box::pin(crate::system_catalog::bind(self, &routed.text)).await?;
             self.engines.duckdb()?
         } else {
             let space = self.space(name)?;
@@ -653,7 +654,7 @@ impl OikomeSession {
         text: &str,
     ) -> Result<(SchemaRef, RecordBatchStream), SessionError> {
         if spaces.len() == 1 && spaces.contains(crate::SYSTEM_SCHEMA) {
-            Box::pin(crate::system_catalog::bind(self)).await?;
+            Box::pin(crate::system_catalog::bind(self, text)).await?;
             let engine = self.engines.duckdb()?;
             let (schema, stream) = engine.query(text, &[]).await?;
             return Ok((schema, self.redact_stream(stream)));
@@ -682,7 +683,7 @@ impl OikomeSession {
         if shipped {
             // Always federate, so the SQL each owner receives names its
             // tables by their names on the owner.
-            let coordinator = self.federate(spaces).await?;
+            let coordinator = self.federate(spaces, text).await?;
             let (schema, stream) = coordinator.run(text).await?;
             return Ok((schema, self.redact_stream(stream)));
         }
@@ -694,7 +695,7 @@ impl OikomeSession {
                 self.bind(&space).await?
             }
             _ => {
-                let coordinator = self.federate(spaces).await?;
+                let coordinator = self.federate(spaces, text).await?;
                 let (schema, stream) = coordinator.run(text).await?;
                 return Ok((schema, self.redact_stream(stream)));
             }
@@ -704,12 +705,16 @@ impl OikomeSession {
     }
 
     /// Bind every Space (analytical ones pinned to their current snapshots)
-    /// and build a federation coordinator over them.
-    async fn federate(&self, spaces: &BTreeSet<String>) -> Result<Coordinator, SessionError> {
+    /// and build a federation coordinator over them for the query `text`.
+    async fn federate(
+        &self,
+        spaces: &BTreeSet<String>,
+        text: &str,
+    ) -> Result<Coordinator, SessionError> {
         let mut bound = Vec::with_capacity(spaces.len());
         for name in spaces {
             if name == crate::SYSTEM_SCHEMA {
-                Box::pin(crate::system_catalog::bind(self)).await?;
+                Box::pin(crate::system_catalog::bind(self, text)).await?;
                 let engine: Arc<dyn QueryEngine> = self.engines.duckdb()?;
                 let mut tables = Vec::new();
                 for table in crate::system_catalog::RELATIONS {
@@ -797,7 +802,7 @@ impl OikomeSession {
                 "explain only accepts queries".to_string(),
             ));
         };
-        let coordinator = self.federate(spaces).await?;
+        let coordinator = self.federate(spaces, &routed.text).await?;
         Ok(coordinator.explain(&routed.text).await?)
     }
 
@@ -811,6 +816,15 @@ impl OikomeSession {
             return Err(Self::remote_is_read_only(&space));
         }
         self.require_writable(&space)?;
+        // `_index` is every collection's index, never a table of its own.
+        if let Statement::CreateTable(create) = &routed.stmt {
+            if ddl::table_name(&create.name).eq_ignore_ascii_case(crate::inplace::INDEX) {
+                return Err(SessionError::AlreadyExists(format!(
+                    "{space_name}.{} is the collection's index; choose another name for the table",
+                    crate::inplace::INDEX
+                )));
+            }
+        }
         let index = matches!(
             routed.stmt,
             Statement::CreateIndex(_)

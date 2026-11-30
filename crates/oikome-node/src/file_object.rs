@@ -53,6 +53,25 @@ pub fn schema() -> SchemaRef {
     ]))
 }
 
+/// Spreadsheets: each sheet can become an analysis table of its own.
+const SPREADSHEETS: [&str; 5] = ["xlsx", "xlsm", "xls", "xlsb", "ods"];
+
+fn is_spreadsheet(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| SPREADSHEETS.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
+/// Whether SQL shows a file as a table: whatever Oikome reads as rows (a
+/// data file whose rows read, a dataset, a spreadsheet's sheets); anything
+/// else is a file. `SHOW FILES` and `oikome.files` say the same.
+pub(crate) fn is_table(file: &FileEntry) -> bool {
+    (file.kind == TABLE && !file.unreadable_table)
+        || file.kind == DATASET
+        || is_spreadsheet(&file.path)
+}
+
 /// One file's normalized format: its extension, or a dataset's format.
 pub(crate) fn format_of(file: &FileEntry) -> Option<String> {
     if file.kind == DATASET {
@@ -73,11 +92,21 @@ pub(crate) fn object(
     file: &FileEntry,
     dimensions: Option<(u32, u32)>,
 ) -> Vec<Value> {
-    let table = file.kind == TABLE || file.kind == DATASET;
+    let table = is_table(file);
     let mut metadata = Map::new();
     if table {
-        if let Some(table) = analysis_table(catalog, location, &file.path) {
-            metadata.insert("table".into(), Value::String(table));
+        // The table it became, or a spreadsheet's tables, one a sheet.
+        let direct = file.kind == TABLE && !file.unreadable_table;
+        let mut tables = tables_of(catalog, location, &file.path, direct);
+        if is_spreadsheet(&file.path) {
+            if !tables.is_empty() {
+                metadata.insert(
+                    "tables".into(),
+                    Value::Array(tables.into_iter().map(Value::String).collect()),
+                );
+            }
+        } else if !tables.is_empty() {
+            metadata.insert("table".into(), Value::String(tables.remove(0)));
         }
     }
     for (key, value) in [
@@ -153,11 +182,22 @@ pub(crate) fn batch(schema: SchemaRef, rows: &[Vec<Value>]) -> Result<RecordBatc
     RecordBatch::try_new(schema, columns).map_err(SessionError::from)
 }
 
-fn analysis_table(catalog: &OikomeCatalog, location: &Location, path: &str) -> Option<String> {
-    let space = catalog
+/// The tables made of the file at `path`: the analysis tables whose sources
+/// include it (a spreadsheet's, one a sheet), else, for a data file at the
+/// top that reads as rows (`direct`), the table named by its whole name.
+fn tables_of(
+    catalog: &OikomeCatalog,
+    location: &Location,
+    path: &str,
+    direct: bool,
+) -> Vec<String> {
+    let Some(space) = catalog
         .list_spaces()
         .into_iter()
-        .find(|space| space.location == location.id)?;
+        .find(|space| space.location == location.id)
+    else {
+        return Vec::new();
+    };
     let kept = catalog
         .oikome_dir()
         .join("analysis")
@@ -165,35 +205,44 @@ fn analysis_table(catalog: &OikomeCatalog, location: &Location, path: &str) -> O
     let value = std::fs::read(kept)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-    value
+    let made: Vec<String> = value
         .as_ref()
         .and_then(Value::as_object)
         .and_then(|value| value.get("tables"))
         .and_then(Value::as_object)
         .into_iter()
         .flat_map(|tables| tables.iter())
-        .find_map(|(name, table)| {
+        .filter(|(_, table)| {
             table
                 .get("files")
                 .and_then(Value::as_array)
                 .into_iter()
                 .flat_map(|files| files.iter())
                 .any(|file| file.get("path").and_then(Value::as_str) == Some(path))
-                .then_some(name.clone())
         })
-        .or_else(|| {
-            (Path::new(path)
-                .parent()
-                .is_none_or(|parent| parent == Path::new("")))
-            .then(|| name_of(path).to_string())
-        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    if !made.is_empty() {
+        return made;
+    }
+    let top = Path::new(path)
+        .parent()
+        .is_none_or(|parent| parent == Path::new(""));
+    if direct && top {
+        vec![name_of(path).to_string()]
+    } else {
+        Vec::new()
+    }
 }
 
 fn name_of(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
-fn location_of(location: &Location, path: &str) -> (String, Option<String>) {
+/// Where a file of a folder viewed in place is: the storage it is on
+/// (`local`, or a place's name) and its URI (`file://…`, or
+/// `oikome://<place>/…`), which only the owner may see.
+pub(crate) fn location_of(location: &Location, path: &str) -> (String, Option<String>) {
     let LocationFormat::InPlace {
         place,
         path: root,

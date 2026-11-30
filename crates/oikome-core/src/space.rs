@@ -254,6 +254,31 @@ impl FromStr for RemoteMode {
 /// authorizes this node to read it and `mode` says whether queries are
 /// shipped to the owner or run on a local copy. `Debug` never prints the
 /// token.
+/// Oikome's own read-only schema in SQL (`oikome.tables`, `oikome.columns`,
+/// `oikome.files`). It is a namespace of Oikome's, not a collection, so no
+/// collection may take its name.
+pub const SYSTEM_SCHEMA: &str = "oikome";
+
+/// Whether `name` is kept for Oikome itself, in any case: DuckDB matches
+/// schema names without regard to case.
+pub fn is_reserved_space_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(SYSTEM_SCHEMA)
+}
+
+/// Check the name of a Space being made: a valid name ([`validate_space_name`])
+/// that is not one Oikome keeps for itself. Names given to read an existing
+/// Space are checked with [`validate_space_name`] alone.
+pub fn validate_new_space_name(name: &str) -> Result<(), crate::CatalogError> {
+    validate_space_name(name)?;
+    if is_reserved_space_name(name) {
+        return Err(crate::CatalogError::InvalidProperty(format!(
+            "'{name}' is the name of Oikome's own schema ({SYSTEM_SCHEMA}.tables, \
+             {SYSTEM_SCHEMA}.files…); choose another name for the collection"
+        )));
+    }
+    Ok(())
+}
+
 /// Check a Space name: letters, digits, `_` or `-`, not starting with a
 /// digit, at most 64 bytes. The name becomes part of file paths (a SQLite
 /// file, a Lance directory, an Iceberg namespace), so this is enforced where
@@ -343,6 +368,12 @@ mod tests {
     #[test]
     fn space_names_cannot_leave_their_directory() {
         assert!(validate_space_name("blog").is_ok());
+        // Oikome's own schema is a valid name to read, never one to make.
+        assert!(validate_new_space_name("blog").is_ok());
+        for reserved in ["oikome", "Oikome", "OIKOME"] {
+            assert!(validate_space_name(reserved).is_ok());
+            assert!(validate_new_space_name(reserved).is_err(), "{reserved}");
+        }
         assert!(validate_space_name("my-notes_2").is_ok());
         for bad in ["", "../x", "a/b", "a.b", "1abc", "a b", &"x".repeat(65)] {
             assert!(validate_space_name(bad).is_err(), "{bad}");

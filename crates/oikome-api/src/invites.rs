@@ -415,8 +415,11 @@ impl Api {
 
     /// `space`, or `space-2`, `space-3`… when the name is taken here.
     fn free_name(&self, space: &str) -> String {
+        // Oikome's own schema counts as taken: a contact's collection named
+        // so is added as `oikome-2`.
         let taken = |name: &str| {
-            self.catalog.get_space(name).is_ok()
+            oikome_core::is_reserved_space_name(name)
+                || self.catalog.get_space(name).is_ok()
                 || self.catalog.get_location(name).is_ok()
                 || self.catalog.get_source(name).is_ok()
         };

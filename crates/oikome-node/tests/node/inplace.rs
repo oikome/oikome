@@ -497,11 +497,22 @@ async fn damaged_json_is_isolated_from_files_even_in_an_old_index() {
     n.owner.refresh_in_place("trip").await.unwrap();
     n.sql("SELECT path, kind FROM trip.files ORDER BY path")
         .await;
-    assert!(n
+    // Damaged JSON is a file, not a table that fails: its whole name gives
+    // its one file-object row, never the broken view.
+    let damaged = n
         .owner
-        .sql("SELECT * FROM trip.\"damaged.json\"")
+        .sql("SELECT kind, format FROM trip.\"damaged.json\"")
         .await
-        .is_err());
+        .unwrap();
+    assert_eq!(damaged.num_rows(), 1);
+    let kind = damaged.batches()[0]
+        .column(0)
+        .as_any()
+        .downcast_ref::<arrow_array::StringArray>()
+        .unwrap()
+        .value(0)
+        .to_string();
+    assert_eq!(kind, "file");
 }
 
 #[tokio::test]

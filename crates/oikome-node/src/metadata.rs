@@ -22,7 +22,7 @@ use std::sync::Arc;
 use arrow_array::{
     ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray, TimestampMillisecondArray,
 };
-use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit};
 use futures::TryStreamExt;
 use oikome_catalog::{Location, LocationFormat, OikomeCatalog};
 use oikome_core::CatalogError;
@@ -65,9 +65,13 @@ pub struct ColumnMetadata {
 /// principal; the row count still follows that principal's row policies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableDetail {
-    /// Where the owner reads it; never shown to a principal.
+    /// Where the owner reads it: a file read where it is, a dataset's
+    /// folder, the Iceberg table an analysis table is kept in; never shown
+    /// to a principal.
     pub location: Option<String>,
-    /// Files an analysis table was made from; never shown to a principal.
+    /// The files it is made from, relative to its collection: a file table
+    /// its own file, an analysis table or a dataset its sources; never shown
+    /// to a principal.
     pub source_files: Option<Vec<String>>,
     /// Rows this caller may read, when the count could be obtained.
     pub rows: Option<u64>,
@@ -272,6 +276,10 @@ impl RelationContext {
         if view {
             return ("view".into(), None);
         }
+        // The collection's index: Oikome's own Lance passages of its files.
+        if table == crate::inplace::INDEX {
+            return ("managed".into(), Some("lance".into()));
+        }
         if let Some(analysis) = self.analysis.tables.get(table) {
             return if let Some(dataset) = &analysis.dataset {
                 ("external".into(), Some(dataset.kind.clone()))
@@ -439,10 +447,7 @@ impl OikomeSession {
             modified_ms: folder.modified_ms,
         }));
         entries.extend(listing.files.into_iter().map(|file| {
-            let table = matches!(
-                file.kind.as_str(),
-                crate::inplace::TABLE | crate::inplace::DATASET
-            );
+            let table = crate::file_object::is_table(&file);
             DirectoryEntry {
                 name: file.name,
                 kind: if table { "table".into() } else { "file".into() },
@@ -614,7 +619,11 @@ impl OikomeSession {
                 Field::new("location", DataType::Utf8, true),
                 Field::new("source_files", DataType::Utf8, true),
                 Field::new("rows", DataType::Int64, true),
-                Field::new("built_at_ms", DataType::Int64, true),
+                Field::new(
+                    "built_at",
+                    DataType::Timestamp(TimeUnit::Millisecond, None),
+                    true,
+                ),
             ],
             vec![
                 strings([Some(described.space)]),
@@ -624,7 +633,9 @@ impl OikomeSession {
                 strings([detail.location]),
                 strings([source_files]),
                 Arc::new(Int64Array::from(vec![detail.rows.map(as_i64)])),
-                Arc::new(Int64Array::from(vec![detail.built_at_ms.map(as_i64)])),
+                Arc::new(TimestampMillisecondArray::from(vec![detail
+                    .built_at_ms
+                    .map(as_i64)])),
             ],
         )
     }
@@ -695,16 +706,65 @@ impl OikomeSession {
             _ if owner => analysis.as_ref().and_then(|analysis| analysis.rows),
             _ => None,
         };
+        // Where it is and what it is made from, by what it is: a dataset is
+        // read in its folder; an analysis table is kept in Oikome's Iceberg
+        // under its collection's name; a data file of a folder viewed in
+        // place is its own file (direct tables are named by their file).
+        let place = |path: &str| {
+            location
+                .as_ref()
+                .and_then(|location| crate::file_object::location_of(location, path).1)
+        };
+        let in_place = location
+            .as_ref()
+            .is_some_and(|location| matches!(location.format, LocationFormat::InPlace { .. }));
+        let sources = |analysis: &AnalysisTable| -> Vec<String> {
+            analysis.files.iter().map(|f| f.path.clone()).collect()
+        };
+        let (at, from) = match &analysis {
+            Some(made) if made.dataset.is_some() => (
+                made.files.first().and_then(|file| place(&file.path)),
+                Some(sources(made)),
+            ),
+            Some(made) => (
+                Some(
+                    Path::new(self.catalog.root_path())
+                        .join(space)
+                        .join(table)
+                        .display()
+                        .to_string(),
+                ),
+                Some(sources(made)),
+            ),
+            None if table == crate::inplace::INDEX => (
+                Some(
+                    self.catalog
+                        .oikome_dir()
+                        .join("knowledge")
+                        .join(space)
+                        .join("lance")
+                        .join("chunks.lance")
+                        .display()
+                        .to_string(),
+                ),
+                None,
+            ),
+            None if in_place && table != crate::inplace::FILES => {
+                (place(table), Some(vec![table.to_string()]))
+            }
+            None => (
+                Some(location_path(
+                    self.catalog.root_path(),
+                    space,
+                    location.as_ref(),
+                    table,
+                )),
+                None,
+            ),
+        };
         TableDetail {
-            location: owner
-                .then(|| location_path(self.catalog.root_path(), space, location.as_ref(), table)),
-            source_files: if owner {
-                analysis
-                    .as_ref()
-                    .map(|analysis| analysis.files.iter().map(|f| f.path.clone()).collect())
-            } else {
-                None
-            },
+            location: if owner { at } else { None },
+            source_files: if owner { from } else { None },
             rows,
             built_at_ms: if owner {
                 analysis.and_then(|analysis| analysis.built_at_ms)

@@ -55,6 +55,9 @@ use crate::secrets::SecretKind;
 
 /// The Space's table of its files.
 pub const FILES: &str = "files";
+/// A collection's index in SQL: the passages (and vectors) Build Index made
+/// of its files, read only. No table of a collection may take the name.
+pub const INDEX: &str = "_index";
 pub const IMAGE: &str = "image";
 pub const NOTE: &str = "note";
 pub const TABLE: &str = "table";
@@ -1308,7 +1311,7 @@ fn export(
     let mut stmt = conn
         .prepare(
             "SELECT f.path, f.folder, f.name, f.kind, f.size, f.modified_ms, f.title, f.taken, \
-             f.written, f.place, f.credit, f.text, t.width, t.height FROM files f \
+             f.written, f.place, f.credit, f.text, t.width, t.height, f.state FROM files f \
              LEFT JOIN thumbs t ON t.path = f.path ORDER BY f.path",
         )
         .map_err(sql)?;
@@ -1329,6 +1332,7 @@ fn export(
             credit: row.get(10).map_err(sql)?,
             text: row.get(11).map_err(sql)?,
             thumbnail: false,
+            unreadable_table: row.get::<_, i64>(14).map_err(sql)? == INVALID_TABLE,
         };
         let width = row.get::<_, Option<u32>>(12).map_err(sql)?;
         let height = row.get::<_, Option<u32>>(13).map_err(sql)?;
@@ -1725,11 +1729,12 @@ pub async fn bound(
         // The whole file name is the relation: rows.jsonl and rows.csv must
         // not collapse into an unstable rows / rows_2 pair.
         let name = name_of(&path).to_string();
-        let source = if state == INVALID_TABLE {
-            TableSource::Unavailable {
-                message: format!("{path} is not a readable table"),
-            }
-        } else if !reachable {
+        // A data file whose rows cannot be read (a JSON file that is no
+        // table) is a file, not a table that fails: it is not listed.
+        if state == INVALID_TABLE {
+            continue;
+        }
+        let source = if !reachable {
             TableSource::Unavailable {
                 message: format!("{} can't be reached right now", place.label()),
             }
@@ -2110,6 +2115,9 @@ pub struct FileEntry {
     /// A note's text: the start of it in a listing, all of it for one file.
     pub text: Option<String>,
     pub thumbnail: bool,
+    /// A data file whose rows cannot be read (a JSON file that is not a
+    /// table): SQL shows it as a file, and it is no table of its collection.
+    pub unreadable_table: bool,
 }
 
 /// A folder inside the folder listed, with the files under it: how many,
@@ -2173,11 +2181,12 @@ pub struct Listing {
 }
 
 const ENTRY_COLUMNS: &str = "f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, \
-     f.written, f.place, f.credit, f.text, t.path IS NOT NULL, f.modified_ms";
+     f.written, f.place, f.credit, f.text, t.path IS NOT NULL, f.modified_ms, f.state";
 
 /// The newest photos with a thumbnail under each folder inside `?1` (the
 /// top when `''`; `?2` its `LIKE` prefix), at most `?3` a folder, newest
-/// first, each with that folder's name as column 13.
+/// first, each with that folder's name as column 14 (after the entry's
+/// columns, [`ENTRY_COLUMNS`]).
 const COVER_PHOTOS: &str = "
 WITH under AS (
   SELECT f.rowid AS id, coalesce(f.taken, f.modified) AS at,
@@ -2191,7 +2200,7 @@ WITH under AS (
   SELECT id, child, row_number() OVER (PARTITION BY child ORDER BY at DESC, id) AS n FROM ranked
 )
 SELECT f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, f.written, f.place, f.credit,
-       f.text, t.path IS NOT NULL, f.modified_ms, n.child
+       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child
 FROM numbered n JOIN files f ON f.rowid = n.id LEFT JOIN thumbs t ON t.path = f.path
 WHERE n.n <= ?3 ORDER BY n.child, n.n";
 
@@ -2209,7 +2218,7 @@ WITH under AS (
   SELECT id, child, row_number() OVER (PARTITION BY child ORDER BY at DESC, id) AS n FROM ranked
 )
 SELECT f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, f.written, f.place, f.credit,
-       f.text, t.path IS NOT NULL, f.modified_ms, n.child
+       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child
 FROM numbered n JOIN files f ON f.rowid = n.id LEFT JOIN thumbs t ON t.path = f.path
 WHERE n.n <= ?3 ORDER BY n.child, n.n";
 
@@ -2228,7 +2237,7 @@ WITH under AS (
   SELECT id, child, row_number() OVER (PARTITION BY child ORDER BY at DESC, id) AS n FROM ranked
 )
 SELECT f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, f.written, f.place, f.credit,
-       f.text, t.path IS NOT NULL, f.modified_ms, n.child
+       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child
 FROM numbered n JOIN files f ON f.rowid = n.id LEFT JOIN thumbs t ON t.path = f.path
 WHERE n.n <= ?3 ORDER BY n.child, n.n";
 
@@ -2251,6 +2260,7 @@ fn entry_of(r: &rusqlite::Row<'_>, excerpt: Option<usize>) -> rusqlite::Result<F
         },
         thumbnail: r.get(11)?,
         modified_ms: r.get(12)?,
+        unreadable_table: r.get::<_, i64>(13)? == INVALID_TABLE,
     })
 }
 
@@ -2344,7 +2354,7 @@ pub fn list(
             let mut stmt = conn.prepare(sql_text).map_err(sql)?;
             let rows = stmt
                 .query_map(params![folder, prefix, per], |r| {
-                    Ok((r.get::<_, String>(13)?, entry_of(r, Some(240))?))
+                    Ok((r.get::<_, String>(14)?, entry_of(r, Some(240))?))
                 })
                 .map_err(sql)?;
             let mut taken: HashSet<String> = HashSet::new();
@@ -2525,7 +2535,11 @@ pub(crate) fn file_object_entry(
     let Some(file) = file(catalog, location, path)? else {
         return Ok(None);
     };
-    Ok((!matches!(file.kind.as_str(), TABLE | DATASET)).then_some(file))
+    // What reads as rows is a table of its own; a spreadsheet's sheets are
+    // read through the analysis tables made of them, so it answers as a file
+    // object that lists them.
+    let readable = (file.kind == TABLE && !file.unreadable_table) || file.kind == DATASET;
+    Ok((!readable).then_some(file))
 }
 
 pub fn file(

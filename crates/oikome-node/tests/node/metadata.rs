@@ -201,7 +201,20 @@ async fn describe_shows_analysis_types_and_detail_without_leaking_paths_to_princ
     assert!(strings(&detail, 4)[0].contains("blog"));
     assert_eq!(strings(&detail, 5), ["data/posts.csv"]);
     assert_eq!(integers(&detail, 6), [2]);
-    assert_eq!(integers(&detail, 7), [123]);
+    // When it was built, as a time rather than milliseconds.
+    let built = detail.batches()[0].column(7);
+    assert_eq!(
+        built.data_type(),
+        &arrow_schema::DataType::Timestamp(arrow_schema::TimeUnit::Millisecond, None)
+    );
+    assert_eq!(
+        built
+            .as_any()
+            .downcast_ref::<arrow_array::TimestampMillisecondArray>()
+            .unwrap()
+            .value(0),
+        123
+    );
 
     let alice = n.principal("alice");
     let detail = alice.sql("DESCRIBE DETAIL blog.posts").await.unwrap();
@@ -456,6 +469,10 @@ async fn every_file_has_one_fixed_schema_and_non_tabular_files_return_file_objec
     std::fs::write(source.join("xx.mp3"), b"audio").unwrap();
     std::fs::write(source.join("xx.jpg"), b"image").unwrap();
     std::fs::write(source.join("unknown.xyz"), b"unknown").unwrap();
+    // A spreadsheet is a table (its sheets become analysis tables); a JSON
+    // file that is no table is a file.
+    std::fs::write(source.join("book.xlsx"), b"sheets").unwrap();
+    std::fs::write(source.join("broken.json"), "not json").unwrap();
     n.owner
         .sql(&format!(
             "CREATE SPACE objects WITH PLACE = 'local', PATH = '{}'",
@@ -480,7 +497,7 @@ async fn every_file_has_one_fixed_schema_and_non_tabular_files_return_file_objec
         "path", "name", "folder", "kind", "format", "size", "modified", "storage", "uri", "text",
         "metadata",
     ];
-    for file in ["xx.txt", "xx.mp3", "xx.jpg", "unknown.xyz"] {
+    for file in ["xx.txt", "xx.mp3", "xx.jpg", "unknown.xyz", "broken.json"] {
         let result = n
             .owner
             .sql(&format!("SELECT * FROM \"{file}\""))
@@ -568,7 +585,50 @@ async fn every_file_has_one_fixed_schema_and_non_tabular_files_return_file_objec
     assert_eq!(strings(&columns, 1), ["BIGINT", "VARCHAR"]);
     let system = n.owner.sql("SHOW TABLES FROM oikome").await.unwrap();
     assert_eq!(strings(&system, 0), ["columns", "files", "tables"]);
-    assert!(n.owner.sql("CREATE SPACE oikome").await.is_err());
+    // Oikome's own schema is no collection's name, in any case.
+    for reserved in ["oikome", "Oikome"] {
+        let refused = n
+            .owner
+            .sql(&format!("CREATE SPACE {reserved}"))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("oikome"), "{refused}");
+        assert!(!refused.contains("information_schema"), "{refused}");
+    }
+
+    // A spreadsheet is a table in every listing, and no table of its own.
+    let book = n
+        .owner
+        .sql(
+            "SELECT kind, format FROM oikome.files \
+             WHERE collection = 'objects' AND path = 'book.xlsx'",
+        )
+        .await
+        .unwrap();
+    assert_eq!(strings(&book, 0), ["table"]);
+    assert_eq!(strings(&book, 1), ["xlsx"]);
+    let listed = n.owner.sql("SHOW FILES FROM objects").await.unwrap();
+    let kinds: std::collections::BTreeMap<String, String> = strings(&listed, 0)
+        .into_iter()
+        .zip(strings(&listed, 1))
+        .collect();
+    assert_eq!(kinds["book.xlsx"], "table");
+    assert_eq!(kinds["broken.json"], "file");
+    assert_eq!(kinds["rows.csv"], "table");
+
+    // A file table's detail: its own file, where it is.
+    let detail = n
+        .owner
+        .sql("DESCRIBE DETAIL objects.\"rows.csv\"")
+        .await
+        .unwrap();
+    let location = strings(&detail, 4).remove(0);
+    assert!(
+        location.starts_with("file://") && location.ends_with("/objects/rows.csv"),
+        "{location}"
+    );
+    assert_eq!(strings(&detail, 5), ["rows.csv"]);
 
     n.owner
         .sql("GRANT SELECT ON objects.files TO alice")

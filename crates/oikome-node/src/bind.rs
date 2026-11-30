@@ -136,6 +136,11 @@ pub async fn bind_space(
             // under its name; one stands in for the file table it was made of.
             let analysis = catalog.tables_in(&space.name).await?;
             let mut names = vec![crate::inplace::FILES.to_string()];
+            // Its index, when Build Index has made one: `<space>._index`.
+            #[cfg(feature = "knowledge")]
+            if crate::knowledge::attach_index(catalog, &engine, &space.name).await {
+                names.push(crate::inplace::INDEX.to_string());
+            }
             names.extend(bound.tables.iter().map(|(name, _)| name.clone()));
             names.extend(analysis.iter().map(|(name, _)| name.clone()));
             for attached in engine.table_names(&space.name).await? {

@@ -133,7 +133,9 @@ pub async fn bind_space(
             // statement binds its Spaces.
             let bound = Box::pin(crate::inplace::bound(catalog, engines, &location)).await?;
             // Its analysis tables, made from its files and kept in Iceberg
-            // under its name; one stands in for the file table it was made of.
+            // under its name, beside the file tables. These keep their
+            // complete filenames, which analysis names never are; should a
+            // dataset share an analysis table's name, the analysis table is read.
             let analysis = catalog.tables_in(&space.name).await?;
             let mut names = vec![crate::inplace::FILES.to_string()];
             // Its index, when Build Index has made one: `<space>._index`.

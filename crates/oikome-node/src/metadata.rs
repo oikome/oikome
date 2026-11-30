@@ -653,6 +653,29 @@ impl OikomeSession {
             .ok_or(SessionError::NoDefaultSpace)
     }
 
+    /// Whether `space.table` has the hidden `_source_file` column: a folder
+    /// collection's analysis tables (not its datasets) and the tables of the
+    /// data files at its top do; `files`, `_index`, datasets and views don't.
+    pub(crate) fn has_source_file(&self, space: &str, table: &str) -> bool {
+        if table == crate::inplace::FILES
+            || table == crate::inplace::INDEX
+            || self.catalog.get_view(space, table).is_some()
+            || !matches!(self.in_place_location(space), Ok(Some(_)))
+        {
+            return false;
+        }
+        if let Some(analysis) = self
+            .analysis_file(space)
+            .ok()
+            .and_then(|file| file.tables.get(table).cloned())
+        {
+            return analysis.dataset.is_none();
+        }
+        table != oikome_connect::folder::CAPTIONS
+            && file_format(table)
+                .is_some_and(|ext| oikome_engine::FileFormat::of_extension(&ext).is_some())
+    }
+
     fn analysis_file(&self, space: &str) -> Result<AnalysisFile, SessionError> {
         let path = self
             .catalog

@@ -438,12 +438,49 @@ async fn direct_file_tables_expose_only_their_relative_source_path() {
         .unwrap();
     n.owner.sql("USE objects").await.unwrap();
 
+    // `_source_file` is hidden: `SELECT *` leaves it out, as DESCRIBE
+    // does, and a query that names it has it.
+    let names = |result: &QueryResult| -> Vec<String> {
+        let QueryResult::Batches { schema, .. } = result else {
+            panic!("expected rows");
+        };
+        schema.fields().iter().map(|f| f.name().clone()).collect()
+    };
     let rows = n.owner.sql("SELECT * FROM \"rows.jsonl\"").await.unwrap();
+    assert_eq!(names(&rows), ["id"]);
     assert_eq!(integers(&rows, 0), [1, 2]);
+    let rows = n
+        .owner
+        .sql("SELECT r.* FROM \"rows.jsonl\" r")
+        .await
+        .unwrap();
+    assert_eq!(names(&rows), ["id"]);
+    let described = n.owner.sql("DESCRIBE \"rows.jsonl\"").await.unwrap();
+    assert_eq!(strings(&described, 0), ["id"]);
+    let rows = n
+        .owner
+        .sql("SELECT id, _source_file FROM \"rows.jsonl\" ORDER BY id")
+        .await
+        .unwrap();
     assert_eq!(strings(&rows, 1), ["rows.jsonl", "rows.jsonl"]);
-    let existing = n.owner.sql("SELECT * FROM \"existing.csv\"").await.unwrap();
+    let existing = n
+        .owner
+        .sql("SELECT id, _source_file FROM \"existing.csv\"")
+        .await
+        .unwrap();
     assert_eq!(integers(&existing, 0), [3]);
     assert_eq!(strings(&existing, 1), ["existing.csv"]);
+    // Across collections, DataFusion reads the star the same way.
+    let across = n
+        .owner
+        .sql(
+            "SELECT * FROM \"rows.jsonl\" r JOIN oikome.files f \
+             ON f.collection = 'objects' AND f.path = 'rows.jsonl' ORDER BY r.id",
+        )
+        .await
+        .unwrap();
+    assert!(!names(&across).iter().any(|name| name == "_source_file"));
+    assert!(names(&across).iter().any(|name| name == "path"));
     let joined = n
         .owner
         .sql(
@@ -581,8 +618,9 @@ async fn every_file_has_one_fixed_schema_and_non_tabular_files_return_file_objec
         )
         .await
         .unwrap();
-    assert_eq!(strings(&columns, 0), ["id", "_source_file"]);
-    assert_eq!(strings(&columns, 1), ["BIGINT", "VARCHAR"]);
+    // `_source_file` is hidden here too, as DESCRIBE hides it.
+    assert_eq!(strings(&columns, 0), ["id"]);
+    assert_eq!(strings(&columns, 1), ["BIGINT"]);
     let system = n.owner.sql("SHOW TABLES FROM oikome").await.unwrap();
     assert_eq!(strings(&system, 0), ["columns", "files", "tables"]);
     // Oikome's own schema is no collection's name, in any case.

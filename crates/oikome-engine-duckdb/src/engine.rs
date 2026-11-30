@@ -533,9 +533,13 @@ impl QueryEngine for DuckDbEngine {
                 if self.already_attached(name, &what) {
                     return Ok(());
                 }
+                // It has the hidden `_source_file` the node leaves out of
+                // `*` (`* EXCLUDE (_source_file)`), so a star over a file's
+                // table that can't be read still reaches its reason.
                 let sql = format!(
                     "CREATE SCHEMA IF NOT EXISTS {};\n\
-                     CREATE OR REPLACE VIEW {} AS SELECT error({}) AS unavailable;",
+                     CREATE OR REPLACE VIEW {} AS \
+                     SELECT error({}) AS unavailable, NULL::VARCHAR AS _source_file;",
                     quote_ident(&name.space),
                     name.quoted(),
                     quote_literal(&message)

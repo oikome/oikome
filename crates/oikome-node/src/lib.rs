@@ -48,6 +48,7 @@ pub mod search;
 pub mod secrets;
 pub mod session;
 pub mod snapshot;
+pub mod source_file;
 pub mod sources;
 pub mod storage;
 pub mod subscribe;

@@ -361,6 +361,8 @@ impl OikomeSession {
     /// names the Spaces of the base tables actually read.
     fn route(&self, mut stmt: Statement, original: &str) -> Result<Routed, SessionError> {
         let before = stmt.to_string();
+        // `_source_file` is there only when the statement names it.
+        let source_file = crate::source_file::named(&before);
         let default = self.default_space();
         let mut class = classify(&mut stmt, default.as_deref())?;
         let searches = !search_tables(&stmt).is_empty();
@@ -405,6 +407,11 @@ impl OikomeSession {
         {
             inline_views(&mut stmt, &CatalogViews(&self.catalog))?;
             *spaces = collect_spaces(&stmt);
+            if !source_file {
+                crate::source_file::hide(&mut stmt, &|space, table| {
+                    self.has_source_file(space, table)
+                });
+            }
         }
         if searches {
             self.bind_search_calls(&mut stmt, &class)?;

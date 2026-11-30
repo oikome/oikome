@@ -602,6 +602,8 @@ Oikome's own statements:
   SHOW FILES [FROM <collection>] [IN '<folder>'] [LIMIT <n>];
   DESCRIBE [DETAIL] [<collection>.]<table>;
   SELECT ... FROM oikome.files | oikome.tables | oikome.columns;
+A table made from files also has _source_file, the file each row came from:
+SELECT * leaves it out, so name it to have it.
 Everything else is DuckDB's SQL. End a statement with ; to run it.";
 
 /// A line typed at the start of a statement that is oiql's, not SQL.
@@ -1438,6 +1440,7 @@ mod tests {
             );
         }
         assert!(PROMPT_HELP.contains(".files") && PROMPT_HELP.contains("SHOW COLLECTIONS"));
+        assert!(PROMPT_HELP.contains("_source_file"));
         // A command oiql does not know says so, instead of waiting for a `;`.
         for line in [".abc", ".filesx", ".tablesfoo", ".help me"] {
             let err = prompt_command(line).unwrap().unwrap_err();

@@ -1164,6 +1164,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* What a choice means, after its name: quieter, kept whole. */
+.oik-menu__hint {
+  flex: none;
+  color: var(--ink3);
+  font: var(--text-small);
+}
 /* A chip that opens a menu: what is chosen, then a chevron. */
 .oik-menu__chip {
   display: inline-flex;

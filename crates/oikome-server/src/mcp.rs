@@ -622,7 +622,7 @@ fn chart_spec_schema() -> Value {
     });
     json!({
         "type": "object",
-        "description": "A chart, described. The rows are grouped by the time at its grain and every dimension together; the groups are in the time's own order unless sort orders them by a metric, and limit (1000 when left out) cuts them. To look into a period, filter on it (period) and choose a finer grain; to break a group down, filter on its values and group by another column.",
+        "description": "A chart, described. The rows are grouped by the time at its grain and every dimension together; the groups are in the time's own order unless sort orders them (by metrics or columns along, rule by rule), and limit (1000 when left out) cuts them. To look into a period, filter on it (period) and choose a finer grain; to break a group down, filter on its values and group by another column.",
         "properties": {
             "chart": { "enum": ["table", "column", "bar", "line", "area", "pie", "treemap"], "description": "How the owner sees it drawn." },
             "time": {
@@ -650,8 +650,8 @@ fn chart_spec_schema() -> Value {
                         "column": { "type": "string", "description": "Left out to count rows." },
                         "aggregate": { "enum": ["sum", "average", "median", "min", "max", "count", "distinct"], "description": "count and distinct work on any column; the others on numbers." },
                         "show": {
-                            "enum": ["shareOfAll", "shareOfRow", "shareOfColumn", "changeFromPrevious", "growthFromPrevious", "changeFromYearBefore", "growthFromYearBefore", "runningTotal", "movingAverage", "rank"],
-                            "description": "How the total is shown beside the others on the chart: a share of all, of its row or of its column (a fraction, 0.25 for a quarter); its change from the period before or the same period a year before, as a difference or a growth rate (a fraction; these need a time); a running total; a moving average of three; its rank, largest first. Left out, the total as it is."
+                            "enum": ["shareOfAll", "shareOfRow", "shareOfColumn", "valueOfPrevious", "changeFromPrevious", "growthFromPrevious", "valueOfWeekBefore", "changeFromWeekBefore", "growthFromWeekBefore", "valueOfMonthBefore", "changeFromMonthBefore", "growthFromMonthBefore", "valueOfYearBefore", "changeFromYearBefore", "growthFromYearBefore", "runningTotal", "movingAverage", "rank"],
+                            "description": "How the total is shown beside the others on the chart: a share of all, of its row or of its column (a fraction, 0.25 for a quarter); compared with an earlier period, as that period's value (valueOf…), the difference (changeFrom…) or the difference as a fraction of it (growthFrom…), against the period before at the time's grain (…Previous), the same day a week or a month before (…WeekBefore, …MonthBefore; by the day only) or the same period a year before (…YearBefore) (these need a time by the day or coarser); a running total; a moving average of three; its rank, largest first. Left out, the total as it is."
                         }
                     },
                     "required": ["aggregate"],
@@ -667,9 +667,11 @@ fn chart_spec_schema() -> Value {
                     "properties": {
                         "column": { "type": "string" },
                         "values": { "type": "array", "items": { "type": "string" }, "maxItems": 500 },
-                        "exclude": { "type": "boolean", "description": "With values: keep the rows whose value is none of them (empty ones too)." },
+                        "exclude": { "type": "boolean", "description": "With values: keep the rows whose value is none of them (empty ones too). With min and max: the rows outside them (min = max = v with exclude is ≠ v)." },
                         "min": { "type": "string" },
                         "max": { "type": "string" },
+                        "minExclusive": { "type": "boolean", "description": "min itself left out: > instead of ≥." },
+                        "maxExclusive": { "type": "boolean", "description": "max itself left out: < instead of ≤." },
                         "text": {
                             "type": "object",
                             "description": "Text that matches, whatever its case; a text column only.",
@@ -707,17 +709,24 @@ fn chart_spec_schema() -> Value {
                 "description": "Groups kept by a metric's total, after grouping (SQL's HAVING): the metric by its place in metrics, and a range with either end open.",
                 "items": {
                     "type": "object",
-                    "properties": { "metric": { "type": "integer", "minimum": 0 }, "min": { "type": "string" }, "max": { "type": "string" } },
+                    "properties": { "metric": { "type": "integer", "minimum": 0 }, "min": { "type": "string" }, "max": { "type": "string" }, "minExclusive": { "type": "boolean" }, "maxExclusive": { "type": "boolean" }, "exclude": { "type": "boolean" } },
                     "required": ["metric"],
                     "additionalProperties": false
                 }
             },
             "sort": {
-                "type": "object",
-                "description": "The groups along the chart (its time and dimensions) ordered by a metric (its place in metrics), totalled over the whole group; else they are in the time's own order, then their values'.",
-                "properties": { "metric": { "type": "integer", "minimum": 0 }, "descending": { "type": "boolean" } },
-                "required": ["metric", "descending"],
-                "additionalProperties": false
+                "type": "array",
+                "maxItems": 8,
+                "description": "How the groups along the chart (its time and dimensions) are ordered, rule by rule: the first orders them, each next one orders what those before leave equal. A rule is by a metric (its place in metrics, totalled over the whole group) or by a column along the chart (the time or a dimension) by its own values. Left out, they are in the time's own order, then their values'.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "metric": { "type": "integer", "minimum": 0 },
+                        "column": { "type": "string" },
+                        "descending": { "type": "boolean" }
+                    },
+                    "additionalProperties": false
+                }
             },
             "limit": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "const": "all" }], "description": "How many groups along the chart (its time and dimensions) to show, the first in the chart's order; 1000 when left out, \"all\" for every one of them." }
         },

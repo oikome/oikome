@@ -830,6 +830,8 @@ export interface MenuItem {
   section?: string;
   /** An action set apart from the choices above it by a line (Clear Calculation after the calculations). */
   apart?: boolean;
+  /** A few words after the label, in a quieter color: what a choice means (vs. the month before). */
+  hint?: string;
 }
 
 /** A menu's items in their groups, as they come: each run of one section together. */
@@ -997,6 +999,7 @@ export function Menu({
                 >
                   {item.icon && <Icon name={item.icon} />}
                   <span className="oik-menu__label">{item.label}</span>
+                  {item.hint && <span className="oik-menu__hint">{item.hint}</span>}
                   {item.checked && <Icon name="check" />}
                 </button>
               </li>,

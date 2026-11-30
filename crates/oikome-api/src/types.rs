@@ -727,18 +727,31 @@ pub struct ChartMetric {
 
 /// A metric's total shown beside the others on the chart: its share of all
 /// of them, of its row (the group along) or of its column (the pivoted
-/// value); its change from the period before at the chart's grain, or from
-/// the same period a year before, as a difference or a growth rate (these
-/// need the time along); a running total or a moving average of three
-/// periods (along the time, else the groups' order); its rank, largest first.
+/// value); a running total or a moving average of three periods (along the
+/// time, else the groups' order); its rank, largest first.
+///
+/// Or compared with an earlier period, as Quick BI's comparisons are (PR
+/// 36): the period before at the chart's grain (日环比, 月环比…), the same
+/// day a week or a month before (周同比, 月同比; by the day only), or the same
+/// period a year before (年同比); shown as that period's value (具体数值),
+/// the difference (对比差值) or the difference as a share of it (差值百分比).
+/// These need the time along, by the day or coarser.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum MetricShow {
     ShareOfAll,
     ShareOfRow,
     ShareOfColumn,
+    ValueOfPrevious,
     ChangeFromPrevious,
     GrowthFromPrevious,
+    ValueOfWeekBefore,
+    ChangeFromWeekBefore,
+    GrowthFromWeekBefore,
+    ValueOfMonthBefore,
+    ChangeFromMonthBefore,
+    GrowthFromMonthBefore,
+    ValueOfYearBefore,
     ChangeFromYearBefore,
     GrowthFromYearBefore,
     RunningTotal,
@@ -758,7 +771,8 @@ pub struct ChartFilter {
     #[serde(default)]
     pub values: Vec<String>,
     /// With `values`: keep the rows whose value is none of them (empty ones
-    /// included).
+    /// included); with a range, the rows outside it (≠ is a range of one
+    /// value, left out).
     #[serde(default)]
     #[ts(optional)]
     pub exclude: Option<bool>,
@@ -766,6 +780,14 @@ pub struct ChartFilter {
     pub min: Option<String>,
     #[serde(default)]
     pub max: Option<String>,
+    /// `min` itself left out: greater than it (>), not at least it (≥).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub min_exclusive: Option<bool>,
+    /// `max` itself left out: less than it (<), not at most it (≤).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_exclusive: Option<bool>,
     #[serde(default)]
     #[ts(optional)]
     pub period: Option<ChartPeriod>,
@@ -825,6 +847,18 @@ pub struct ChartMetricFilter {
     pub min: Option<String>,
     #[serde(default)]
     pub max: Option<String>,
+    /// `min` itself left out (>), as on a column's filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub min_exclusive: Option<bool>,
+    /// `max` itself left out (<).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_exclusive: Option<bool>,
+    /// The groups outside the range (≠ a total).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub exclude: Option<bool>,
 }
 
 /// A period of time, written as a chart's groups write it at its grain:
@@ -836,13 +870,46 @@ pub struct ChartPeriod {
     pub key: String,
 }
 
-/// The order of a chart's groups: by one of its metrics (its place in
-/// `metrics`), totalled over the whole group.
+/// One rule of the order of a chart's groups, as Metabase and Notion keep
+/// several (PR 36): by one of its metrics (its place in `metrics`),
+/// totalled over the whole group, or by a column along the chart (the time
+/// or a dimension) by its own values; ascending unless `descending`. The
+/// first rule orders the groups; each next one orders what those before it
+/// leave equal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChartSort {
-    pub metric: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub metric: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub column: Option<String>,
+    #[serde(default)]
     pub descending: bool,
+}
+
+/// The rules of a chart's order, in order. Read as a list, or, as a chart
+/// saved before PR 36 keeps its order, one rule or none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+pub struct ChartOrder(pub Vec<ChartSort>);
+
+impl<'de> Deserialize<'de> for ChartOrder {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // A list first: serde reads a struct from an array too, so `[]`
+        // tried as one rule would be a rule of nothing.
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Kept {
+            Many(Vec<ChartSort>),
+            One(ChartSort),
+        }
+        Ok(ChartOrder(match Option::<Kept>::deserialize(d)? {
+            None => Vec::new(),
+            Some(Kept::One(rule)) => vec![rule],
+            Some(Kept::Many(rules)) => rules,
+        }))
+    }
 }
 
 /// A chart, described: never SQL. The node writes the query from it.
@@ -875,8 +942,10 @@ pub struct ChartSpec {
     /// Groups kept by a metric's total, after the rows are grouped.
     #[serde(default)]
     pub metric_filters: Vec<ChartMetricFilter>,
+    /// The order of the groups along, rule by rule; the time's own order,
+    /// then the values', when there is none.
     #[serde(default)]
-    pub sort: Option<ChartSort>,
+    pub sort: ChartOrder,
     /// How many groups to show, the first in the chart's order: a number
     /// (1000 when left out), or `"all"`.
     #[serde(default)]
@@ -923,6 +992,12 @@ pub struct AnalysisChart {
 pub struct ChartSeries {
     pub pivot: Vec<Option<String>>,
     pub metric: u32,
+    /// For a metric compared with an earlier period: how many of its groups
+    /// had no rows in that period, so the chart can say so rather than draw
+    /// nothing there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub missing: Option<u32>,
 }
 
 /// One group of a chart's result: its value of each of the result's

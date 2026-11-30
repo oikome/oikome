@@ -5231,6 +5231,110 @@ tr.screen-source {
   min-height: 440px;
   padding: var(--space-4);
 }
+/* The filter bar: above the chart and its panel, across both, as Metabase's
+   and Notion's filters are; each filter as wide as what it keeps, wrapped
+   when longer than the bar, never cut short. */
+.screen-explorer__filterbar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--bw) solid var(--line2);
+}
+.screen-explorer__filterbar .screen-explorer__chip {
+  width: auto;
+  max-width: 100%;
+}
+/* The bar named first, as Power BI's Filters pane and Metabase's Filter
+   button are, with how many filters are in effect. */
+.screen-explorer__filterbar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--ink);
+  font: var(--text-small);
+  font-weight: 600;
+}
+.screen-explorer__filterbar-title svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.screen-explorer__filterbar-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--on-accent);
+  font: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+}
+/* A filter in effect, set apart from one that keeps everything (All Time,
+   Any), as Metabase's and Notion's filters in effect are. */
+.screen-explorer__chip--on {
+  border-color: var(--ink);
+  background: var(--active);
+}
+.screen-explorer__body:fullscreen:has(> .screen-explorer__filterbar),
+.screen-explorer__body:popover-open:has(> .screen-explorer__filterbar) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+/* One rule of the order: a handle to drag it by, what by, which way, and ×. */
+.screen-explorer__rule {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+.screen-explorer__rule > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--ink3);
+  cursor: grab;
+}
+.screen-explorer__panel .screen-explorer__rule .oik-field:nth-of-type(2) .oik-select {
+  width: auto;
+}
+/* Moving a field: the one dragged fades, and a line shows where it goes. */
+.screen-explorer [draggable="true"] {
+  cursor: grab;
+}
+.screen-explorer [data-dragged="true"] {
+  opacity: 0.4;
+}
+.screen-explorer [data-drop="before"] {
+  box-shadow: 0 -2px 0 0 var(--ink);
+}
+.screen-explorer [data-drop="end"] {
+  box-shadow: inset 0 -2px 0 0 var(--ink);
+}
+/* What a comparison could not be drawn against: one line under the chart, cut short (the whole on hover). */
+.screen-explorer__missing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: var(--space-2) 0 0;
+  color: var(--ink2);
+  font: var(--text-small);
+}
+.screen-explorer__missing svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.screen-explorer__missing span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .screen-explorer__facts {
   display: inline-flex;
   flex-wrap: wrap;
@@ -5731,6 +5835,10 @@ tr.screen-source {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-3);
   margin-top: var(--space-3);
+}
+/* One value (= ≠ > ≥ < ≤): its field as wide as the dialog. */
+.screen-explorer__range:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
 }
 /* On a phone every control is a whole finger high. */
 @media (max-width: 480px) {

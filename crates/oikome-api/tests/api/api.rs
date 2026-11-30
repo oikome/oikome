@@ -7461,6 +7461,76 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
     assert_eq!(value_of(&months, "2026-10", 4), None);
     assert!(months.query.sql.contains("- INTERVAL 1 MONTH"));
     assert!(months.query.sql.contains("- INTERVAL 1 YEAR"));
+    // Named by what with, then what of it (月环比-差值).
+    assert!(months
+        .query
+        .sql
+        .contains("AS \"SUM(amount) (Month over Month - Difference)\""));
+    assert!(months
+        .query
+        .sql
+        .contains("AS \"SUM(amount) (Same Month Last Year - % Difference)\""));
+    // The earlier period's value itself (具体数值), and how many groups had
+    // no earlier period to compare with: July and September have no month
+    // before with rows, and no month has a year before.
+    let values = shown(serde_json::json!({
+        "chart": "column",
+        "time": {"column": "date", "grain": "month"},
+        "metrics": [
+            {"column": "amount", "aggregate": "sum"},
+            {"column": "amount", "aggregate": "sum", "show": "valueOfPrevious"},
+            {"column": "amount", "aggregate": "sum", "show": "valueOfYearBefore"}
+        ]
+    }))
+    .await
+    .unwrap();
+    near(value_of(&values, "2026-10", 1), 52.0);
+    assert_eq!(value_of(&values, "2026-09", 1), None);
+    assert_eq!(value_of(&values, "2026-10", 2), None);
+    let missing: Vec<Option<u32>> = values.series.iter().map(|s| s.missing).collect();
+    assert_eq!(missing, [None, Some(2), Some(3)]);
+    // By the day, also the same day a week and a month before (周同比,
+    // 月同比): no day here has either, so each of the six days with rows
+    // says so (the days between, with no rows, are not counted).
+    let days = shown(serde_json::json!({
+        "chart": "line",
+        "time": {"column": "date", "grain": "day"},
+        "metrics": [
+            {"column": "amount", "aggregate": "sum", "show": "valueOfWeekBefore"},
+            {"column": "amount", "aggregate": "sum", "show": "growthFromMonthBefore"}
+        ]
+    }))
+    .await
+    .unwrap();
+    assert!(days.query.sql.contains(
+        "LEFT JOIN g AS week_before ON week_before.\"__start\" = g.\"__start\" - INTERVAL 7 DAY"
+    ));
+    assert!(days.query.sql.contains(
+        "LEFT JOIN g AS month_before ON month_before.\"__start\" = g.\"__start\" - INTERVAL 1 MONTH"
+    ));
+    assert!(days
+        .query
+        .sql
+        .contains("AS \"SUM(amount) (Same Day Last Week - Value)\""));
+    let missing: Vec<Option<u32>> = days.series.iter().map(|s| s.missing).collect();
+    assert_eq!(missing, [Some(6), Some(6)]);
+    // The same day a week or a month before is by the day only, and no
+    // comparison is finer than a day.
+    for (grain, show) in [
+        ("month", "valueOfWeekBefore"),
+        ("week", "growthFromMonthBefore"),
+        ("hour", "changeFromPrevious"),
+        ("hour", "valueOfYearBefore"),
+    ] {
+        let err = shown(serde_json::json!({
+            "chart": "column",
+            "time": {"column": "date", "grain": grain},
+            "metrics": [{"column": "amount", "aggregate": "sum", "show": show}]
+        }))
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Invalid, "{grain} {show}: {err:?}");
+    }
     // A share of its row: each category's part of its month.
     let parts = shown(serde_json::json!({
         "chart": "table",
@@ -7533,6 +7603,35 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
     let percent = text("contains", "%").await.unwrap();
     assert_eq!(percent.matched, 0);
     assert_eq!(percent.query.params, ["'%\\%%'"]);
+    // A number above or below a value, the value itself left out (>, <), as
+    // well as kept (≥, ≤); or anything but it (≠), the empty ones kept.
+    let above = kept(serde_json::json!([
+        {"column": "amount", "min": "20", "minExclusive": true}
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(above.matched, 2);
+    assert!(above.query.sql.contains("\"amount\" > ?"));
+    let at_least = kept(serde_json::json!([{"column": "amount", "min": "20"}]))
+        .await
+        .unwrap();
+    assert_eq!(at_least.matched, 3);
+    let below = kept(serde_json::json!([
+        {"column": "amount", "max": "12", "maxExclusive": true}
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(below.matched, 2);
+    let not_twenty = kept(serde_json::json!([
+        {"column": "amount", "min": "20", "max": "20", "exclude": true}
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(not_twenty.matched, 5);
+    assert!(not_twenty
+        .query
+        .sql
+        .contains("IS NULL OR NOT (\"amount\" >= ?"));
     // Empty or not.
     let empty = |is: bool| kept(serde_json::json!([{"column": "merchant", "empty": is}]));
     assert_eq!(empty(true).await.unwrap().matched, 0);
@@ -7557,6 +7656,17 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
     };
     let forty = by_total("40").await.unwrap();
     assert_eq!(firsts(&forty), ["Groceries", "Books"]);
+    // A total above a value, the value itself left out: Books' 42 is not.
+    let above_42 = compute(serde_json::json!({
+        "chart": "table",
+        "dimensions": [{"column": "category"}],
+        "metrics": [{"column": "amount", "aggregate": "sum"}],
+        "metricFilters": [{"metric": 0, "min": "42", "minExclusive": true}]
+    }))
+    .await
+    .unwrap();
+    assert_eq!(firsts(&above_42), ["Groceries"]);
+    assert!(above_42.query.sql.contains("HAVING SUM(\"amount\") > ?"));
     assert!(forty.query.sql.contains("HAVING SUM(\"amount\") >= ?"));
     assert_eq!(forty.matched, 6);
     assert_eq!(firsts(&by_total("50").await.unwrap()), ["Groceries"]);
@@ -7631,6 +7741,78 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
     assert_eq!(pivoted.groups[0].values, [Some(50.5), Some(9.5)]);
     // Each value is bound once, however often the query reads it.
     assert_eq!(pivoted.query.params, ["'Groceries'", "'Books'"]);
+    // Several rules, as Metabase and Notion keep them: by a column along,
+    // its own values (the categories, last first), then, where they are
+    // equal, by a metric (a category's merchants, smallest first).
+    let rules = compute(serde_json::json!({
+        "chart": "table",
+        "dimensions": [{"column": "category"}, {"column": "merchant"}],
+        "metrics": [{"column": "amount", "aggregate": "sum"}],
+        "sort": [
+            {"column": "category", "descending": true},
+            {"metric": 0, "descending": false}
+        ]
+    }))
+    .await
+    .unwrap();
+    assert_eq!(
+        keys(&rules)
+            .into_iter()
+            .map(|k| k[1].clone())
+            .collect::<Vec<_>>(),
+        ["Somewhere", "Pingo Doce", "Lidl", "Bertrand"]
+    );
+    assert!(rules
+        .query
+        .sql
+        .contains("ORDER BY 1 DESC, \"SUM(amount)\" ASC, 1, 2"));
+    // With pivots, the groups picked first go by the rules too.
+    let picked = compute(serde_json::json!({
+        "chart": "bar",
+        "dimensions": [{"column": "category"}],
+        "pivots": [{"column": "merchant"}],
+        "metrics": [{"column": "amount", "aggregate": "sum"}],
+        "sort": [{"column": "category"}, {"metric": 0, "descending": true}],
+        "limit": 2
+    }))
+    .await
+    .unwrap();
+    assert_eq!(firsts(&picked), ["Books", "Groceries"]);
+    assert!(picked.query.sql.contains("ORDER BY 1 ASC, total0 DESC, 1"));
+    // No rule is the time's own order; one rule kept as an object, as
+    // charts saved before PR 36 keep it, is read as a list of one.
+    let none = compute(serde_json::json!({
+        "chart": "column",
+        "time": {"column": "date", "grain": "month"},
+        "sort": []
+    }))
+    .await
+    .unwrap();
+    assert_eq!(firsts(&none), ["2026-07", "2026-08", "2026-09", "2026-10"]);
+    let kept: ChartSpec = serde_json::from_value(serde_json::json!({
+        "chart": "bar",
+        "dimensions": [{"column": "category"}],
+        "sort": {"metric": 0, "descending": true}
+    }))
+    .unwrap();
+    assert_eq!(kept.sort.0.len(), 1);
+    // A rule is by a metric or by a column along, one of them.
+    for sort in [
+        serde_json::json!([{"column": "merchant"}]),
+        serde_json::json!([{"metric": 0, "column": "category"}]),
+        serde_json::json!([{}]),
+    ] {
+        let err = compute(serde_json::json!({
+            "chart": "bar",
+            "dimensions": [{"column": "category"}],
+            "pivots": [{"column": "merchant"}],
+            "metrics": [{"column": "amount", "aggregate": "sum"}],
+            "sort": sort
+        }))
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Invalid, "{sort}: {err:?}");
+    }
 
     // A number by its values, in their order; a date by its days; and a
     // value of either kept as it is shown.

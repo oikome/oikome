@@ -212,6 +212,7 @@ fn bindings() -> String {
         ColumnType,
         SetAnalysisType,
         ChartSort,
+        ChartOrder,
         ChartSpec,
         AnalysisChart,
         ChartSeries,

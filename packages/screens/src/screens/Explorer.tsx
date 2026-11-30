@@ -27,6 +27,7 @@
 // who made them.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   Button,
   Card,
@@ -56,6 +57,7 @@ import type {
   ChartMetricFilter,
   ChartQuery,
   ChartResult,
+  ChartSort,
   ChartSpec,
   ChartTime,
   DateGrain,
@@ -153,65 +155,105 @@ const metricName = (m: ChartMetric) =>
 const sameMetric = (a: ChartMetric, b: ChartMetric) => a.column === b.column && a.aggregate === b.aggregate && (a.show ?? null) === (b.show ?? null);
 /**
  * How a metric's total can be shown, as Excel's and Power BI's Show Value As
- * offer it, in this order: its share of all, of its row or its column; its
- * change from the period before or the same one a year before; a running
- * total, a moving average, a rank.
+ * offer it, in this order: its share of all, of its row or its column; a
+ * running total, a moving average, a rank. Comparisons with an earlier
+ * period are a group of their own (`COMPARED`).
  */
-const SHOWS: MetricShow[] = [
-  "shareOfAll",
-  "shareOfRow",
-  "shareOfColumn",
-  "changeFromPrevious",
-  "growthFromPrevious",
-  "changeFromYearBefore",
-  "growthFromYearBefore",
-  "runningTotal",
-  "movingAverage",
-  "rank",
-];
-/** Shown as a part of a whole or a rate of change: a percentage. */
-const PERCENTS: MetricShow[] = ["shareOfAll", "shareOfRow", "shareOfColumn", "growthFromPrevious", "growthFromYearBefore"];
+const SHOWS: MetricShow[] = ["shareOfAll", "shareOfRow", "shareOfColumn", "runningTotal", "movingAverage", "rank"];
+/**
+ * What a metric is compared with, as Quick BI offers it (PR 36): the period
+ * before at the time's grain (日环比, 月环比…), the same day a week or a month
+ * before (周同比, 月同比), or the same period a year before (年同比).
+ */
+type Against = "previous" | "weekBefore" | "monthBefore" | "yearBefore";
+/** And what is shown of it: its value (具体数值), the difference (对比差值), the difference as a share of it (差值百分比). */
+type Compared = "value" | "difference" | "percentDifference";
+const COMPARED: Record<Against, Record<Compared, MetricShow>> = {
+  previous: { value: "valueOfPrevious", difference: "changeFromPrevious", percentDifference: "growthFromPrevious" },
+  weekBefore: { value: "valueOfWeekBefore", difference: "changeFromWeekBefore", percentDifference: "growthFromWeekBefore" },
+  monthBefore: { value: "valueOfMonthBefore", difference: "changeFromMonthBefore", percentDifference: "growthFromMonthBefore" },
+  yearBefore: { value: "valueOfYearBefore", difference: "changeFromYearBefore", percentDifference: "growthFromYearBefore" },
+};
+const COMPARED_AS: Compared[] = ["value", "difference", "percentDifference"];
+/** A way of showing as a comparison: with what, and what of it; none for the others. */
+function comparisonOf(show: MetricShow | null | undefined): { against: Against; as: Compared } | undefined {
+  if (!show) return undefined;
+  for (const against of Object.keys(COMPARED) as Against[]) {
+    const as = COMPARED_AS.find((c) => COMPARED[against][c] === show);
+    if (as) return { against, as };
+  }
+  return undefined;
+}
+/**
+ * The comparisons a chart offers, by its time's grain, as Quick BI's:
+ * by the day, the day before, the same day a week, a month and a year
+ * before; by the week, month or quarter, the one before and the same one a
+ * year before; by the year, the year before. A day is the finest: none by
+ * the hour or finer, none without the time along, none on a pie or a
+ * treemap.
+ */
+function comparisonsFor(spec: ChartSpec): Against[] {
+  if (!spec.time || sliced(spec.chart)) return [];
+  switch (spec.time.grain) {
+    case "day":
+      return ["previous", "weekBefore", "monthBefore", "yearBefore"];
+    case "week":
+    case "month":
+    case "quarter":
+      return ["previous", "yearBefore"];
+    case "year":
+      return ["previous"];
+    default:
+      return [];
+  }
+}
+/** Shown as a part of a whole or a difference as a share: a percentage. */
+const PERCENTS: MetricShow[] = ["shareOfAll", "shareOfRow", "shareOfColumn", "growthFromPrevious", "growthFromWeekBefore", "growthFromMonthBefore", "growthFromYearBefore"];
 /**
  * The ways the chart's metrics can be shown: a share of the total once
  * anything is grouped; with dimensions both along and across, a share of a
  * row's or a column's total in a table, of a group's (the colours at one
- * place along) in a chart; a change over time with the time along (by the
- * year, the period before is the year before, so only that); a running
- * total, a moving average and a rank over the groups along.
+ * place along) in a chart; the comparisons its time's grain offers; a
+ * running total, a moving average and a rank over the groups along.
  */
 function showsFor(spec: ChartSpec): MetricShow[] {
   const along = spec.time !== null || spec.dimensions.length > 0;
   const across = spec.pivots.length > 0 && !sliced(spec.chart);
-  return SHOWS.filter((show) => {
+  const plain = SHOWS.filter((show) => {
     if (show === "shareOfAll") return along || across;
     if (show === "shareOfRow") return along && across;
     if (show === "shareOfColumn") return along && across && spec.chart === "table";
-    if (show === "changeFromPrevious" || show === "growthFromPrevious") return spec.time !== null && spec.time.grain !== "year";
-    if (show === "changeFromYearBefore" || show === "growthFromYearBefore") return spec.time !== null;
     return along;
   });
+  return [...plain, ...comparisonsFor(spec).flatMap((against) => COMPARED_AS.map((as) => COMPARED[against][as]))];
 }
-/** Where a metric is shown: the chart, and the grain of its time, which names a change from the period before (MoM). */
+/** Where a metric is shown: the chart, and the grain of its time, which names a comparison (月环比). */
 interface Shown {
   chart: ChartKind;
   grain?: DateGrain;
 }
 const shownOf = (spec: ChartSpec): Shown => ({ chart: spec.chart, grain: spec.time?.grain });
-/**
- * A way of showing, in the words BI tools use (FineBI, Quick BI, Excel): a
- * share of a row in a table is of a group in a chart; a change from the
- * period before is named by the grain.
- */
+/** A comparison's name at the time's grain: 月环比, 年同比 (Month over Month, Same Month Last Year). */
+const againstName = (against: Against, where: Shown) => x.against[against]?.[where.grain ?? "day"] ?? against;
+/** What a comparison is with, at the time's grain: 上个月 (the month before). */
+const earlierName = (against: Against, where: Shown) => x.earlier[against]?.[where.grain ?? "day"] ?? against;
+/** A way of showing, in the words BI tools use (FineBI, Quick BI, Excel): a share of a row in a table is of a group in a chart. */
 function showName(show: MetricShow, where: Shown): string {
   if (show === "shareOfRow" && where.chart !== "table") return x.shows.shareOfGroup ?? show;
-  if (show === "changeFromPrevious") return x.changeFrom[where.grain ?? "other"] ?? x.changeFrom.other ?? show;
-  if (show === "growthFromPrevious") return x.growthFrom[where.grain ?? "other"] ?? x.growthFrom.other ?? show;
   return x.shows[show] ?? show;
 }
-/** A metric as the chart shows it: its total, and how it is shown when it is not as it is. */
-const shownName = (m: ChartMetric, where: Shown) => (m.show ? x.shownAs(metricName(m), showName(m.show, where)) : metricName(m));
+/**
+ * A metric as the chart shows it: its total, and how it is shown when it is
+ * not as it is; a comparison as Quick BI names it (GMV_日环比（具体数值）):
+ * SUM(amount) 月环比（差值百分比）.
+ */
+function shownName(m: ChartMetric, where: Shown): string {
+  const compared = comparisonOf(m.show);
+  if (compared) return x.comparedAs(metricName(m), againstName(compared.against, where), x.compared[compared.as] ?? compared.as);
+  return m.show ? x.shownAs(metricName(m), showName(m.show, where)) : metricName(m);
+}
 const percent = (value: number) => new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 1 }).format(value);
-/** How a metric's values are written: a share or a rate of change as a percentage. */
+/** How a metric's values are written: a share or a difference as a share as a percentage. */
 const formatOf = (m: ChartMetric | undefined) => (m?.show && PERCENTS.includes(m.show) ? percent : number);
 /** An aggregate function as a choice: its name, and what it does in words. */
 const functionName = (a: ChartAggregate) => `${a === "distinct" ? "COUNT DISTINCT" : FUNCTIONS[a]} · ${x.aggregates[a] ?? a}`;
@@ -234,8 +276,8 @@ const levelName = (level: ChartLevel) => (level.grain ? x.colAt(level.column, x.
 function newChart(table: AnalysisTable): ChartSpec {
   const time = shownFields(table).find((f) => isTime(f));
   return time
-    ? { chart: "column", time: { column: time.name, grain: "month", range: "all" }, dimensions: [], pivots: [], metrics: [COUNT_ROWS], filters: [], metricFilters: [], sort: null, limit: null }
-    : { chart: "table", time: null, dimensions: [], pivots: [], metrics: [], filters: [], metricFilters: [], sort: null, limit: null };
+    ? { chart: "column", time: { column: time.name, grain: "month", range: "all" }, dimensions: [], pivots: [], metrics: [COUNT_ROWS], filters: [], metricFilters: [], sort: [], limit: null }
+    : { chart: "table", time: null, dimensions: [], pivots: [], metrics: [], filters: [], metricFilters: [], sort: [], limit: null };
 }
 
 /** A chart's description with every part present, or nothing if it is not one. */
@@ -279,9 +321,45 @@ function chartOf(raw: unknown): ChartSpec | undefined {
         : {}),
     })),
     metricFilters: list(given.metricFilters).map((f) => ({ metric: f.metric, min: f.min ?? null, max: f.max ?? null })),
-    sort: given.sort ? { metric: given.sort.metric, descending: given.sort.descending } : null,
+    // Rules in order; a chart saved before PR 36 kept one rule, or none.
+    sort: rulesOf(given.sort as unknown),
     limit: given.limit === "all" || (typeof given.limit === "number" && given.limit > 0) ? given.limit : null,
   };
+}
+
+/**
+ * A list of fields in the panel whose order can be changed, as Power BI's,
+ * Tableau's and Superset's can: by dragging a field onto another, or with
+ * Alt+↑ and Alt+↓. The two places of the dimensions take each other's.
+ */
+type FieldList = "dimensions" | "pivots" | "metrics" | "filters" | "metricFilters" | "sort";
+const together = (a: FieldList, b: FieldList) => a === b || ((a === "dimensions" || a === "pivots") && (b === "dimensions" || b === "pivots"));
+/** What a field takes to be moved: dragged, dropped on, and the keys. */
+type Movable = {
+  draggable: boolean;
+  onDragStart: (event: ReactDragEvent) => void;
+  onDragEnd: () => void;
+  onDragOver: (event: ReactDragEvent) => void;
+  onDrop: (event: ReactDragEvent) => void;
+  onKeyDown: (event: ReactKeyboardEvent) => void;
+  "data-drop"?: string;
+  "data-dragged"?: string;
+};
+
+/** A rule of an order as a choice: `m:0` a metric by its place, `c:date` a column. */
+const ruleKey = (rule: ChartSort) => (rule.metric !== undefined ? `m:${rule.metric}` : `c:${rule.column ?? ""}`);
+const ruleOf = (key: string): Omit<ChartSort, "descending"> => (key.startsWith("m:") ? { metric: Number(key.slice(2)) } : { column: key.slice(2) });
+
+/** An order as kept: rules in order, or one rule as charts saved before PR 36 keep it. */
+function rulesOf(kept: unknown): ChartSort[] {
+  const rules = Array.isArray(kept) ? kept : kept && typeof kept === "object" ? [kept] : [];
+  return rules.flatMap((rule: Partial<ChartSort>): ChartSort[] =>
+    typeof rule.metric === "number"
+      ? [{ metric: rule.metric, descending: Boolean(rule.descending) }]
+      : typeof rule.column === "string"
+        ? [{ column: rule.column, descending: Boolean(rule.descending) }]
+        : [],
+  );
 }
 
 function viewsOf(table: AnalysisTable): View[] {
@@ -311,13 +389,69 @@ function filterText(filter: ChartFilter): string {
     const shown = filter.values.length <= 2 ? filter.values.join(", ") : x.chosenCount(filter.values.length);
     return filter.exclude ? x.notChip(shown) : shown;
   }
-  // A range in words, as Looker writes one (5 to 10): a dash reads as a minus beside a negative number.
-  if (filter.min !== null && filter.max !== null) return x.rangeOf(exact(filter.min), exact(filter.max));
-  if (filter.min !== null) return `≥ ${exact(filter.min)}`;
-  if (filter.max !== null) return `≤ ${exact(filter.max)}`;
-  return x.anyValue;
+  return boundsText(filter) ?? x.anyValue;
 }
+
+/**
+ * A number's condition, as Notion and Airtable write one: its symbol
+ * (= ≠ > ≥ < ≤), or between two values (both kept).
+ */
+type NumberOp = "eq" | "ne" | "gt" | "ge" | "lt" | "le" | "between";
+const NUMBER_OPS: NumberOp[] = ["eq", "ne", "gt", "ge", "lt", "le", "between"];
+const SYMBOLS: Partial<Record<NumberOp, string>> = { eq: "=", ne: "≠", gt: ">", ge: "≥", lt: "<", le: "≤" };
+/** A number's ends as a filter keeps them: either open, each kept or left out; or outside them. */
+interface Bounds {
+  min: string | null;
+  max: string | null;
+  minExclusive?: boolean;
+  maxExclusive?: boolean;
+  exclude?: boolean;
+}
+/** The condition a number's ends are: one value (=, ≠), one end (> ≥ < ≤), or both (between). */
+function opOf(b: Bounds): NumberOp | undefined {
+  if (b.min !== null && b.max !== null) return b.min === b.max && !b.minExclusive && !b.maxExclusive ? (b.exclude ? "ne" : "eq") : "between";
+  if (b.min !== null) return b.minExclusive ? "gt" : "ge";
+  if (b.max !== null) return b.maxExclusive ? "lt" : "le";
+  return undefined;
+}
+/** A condition as the ends a filter keeps; none when it asks nothing yet. */
+function boundsOf(op: NumberOp, value: string, upTo: string): Omit<Bounds, "exclude"> & { exclude?: true } | undefined {
+  const v = value.trim();
+  const to = upTo.trim();
+  if (op === "between") return v === "" && to === "" ? undefined : { min: v === "" ? null : v, max: to === "" ? null : to };
+  if (v === "") return undefined;
+  switch (op) {
+    case "eq":
+      return { min: v, max: v };
+    case "ne":
+      return { min: v, max: v, exclude: true };
+    case "gt":
+      return { min: v, max: null, minExclusive: true };
+    case "ge":
+      return { min: v, max: null };
+    case "lt":
+      return { min: null, max: v, maxExclusive: true };
+    case "le":
+      return { min: null, max: v };
+  }
+}
+/**
+ * A number's condition in a few characters: > 10, ≠ 0; between two values in
+ * words, as Looker writes one (5 to 10), a dash reading as a minus beside a
+ * negative number.
+ */
+function boundsText(b: Bounds): string | undefined {
+  const op = opOf(b);
+  if (!op) return undefined;
+  if (op === "between") return b.min !== null && b.max !== null ? x.rangeOf(exact(b.min), exact(b.max)) : undefined;
+  return `${SYMBOLS[op]} ${exact((op === "lt" || op === "le" ? b.max : b.min) ?? "")}`;
+}
+/** A filter in the filter bar: its column, then what it keeps (amount > 10, city: Porto). */
+const pillText = (name: string, kept: string) => (/^[=≠<>≤≥]/.test(kept) ? `${name} ${kept}` : x.pill(name, kept));
 const emptyFilter = (column: string): ChartFilter => ({ column, values: [], min: null, max: null });
+/** Whether a filter keeps only some rows: one just added, with no condition yet, keeps every row. */
+const asks = (f: ChartFilter) =>
+  f.values.length > 0 || f.min !== null || f.max !== null || Boolean(f.period || f.text || f.dates) || typeof f.empty === "boolean";
 /** Days from one to another, either end open, in words: 2026-11-19 to 2026-11-25, on or after 2026-11-19. */
 function daysText(from?: string | null, to?: string | null): string {
   if (from && to) return x.rangeOf(from, to);
@@ -345,7 +479,7 @@ function drilled(spec: ChartSpec, step: Step): ChartSpec {
   for (const [column, value] of step.keep) only({ ...emptyFilter(column), values: [value] });
   if (step.period) only({ ...emptyFilter(step.period.column), period: { grain: step.period.grain, key: step.period.key } });
   const metrics = spec.metrics.length > 0 ? spec.metrics : [COUNT_ROWS];
-  return { ...spec, filters, metrics, time: null, dimensions: [{ column: step.by }], limit: null, sort: spec.sort ?? { metric: 0, descending: true } };
+  return { ...spec, filters, metrics, time: null, dimensions: [{ column: step.by }], limit: null, sort: spec.sort.length > 0 ? spec.sort : [{ metric: 0, descending: true }] };
 }
 
 /**
@@ -360,24 +494,33 @@ function settle(made: ChartSpec): ChartSpec {
   }
   // An order and a number of groups are for what is along: the time, the dimensions.
   if (next.time === null && next.dimensions.length === 0) {
-    next.sort = null;
+    next.sort = [];
     next.limit = null;
   }
   const grouped = next.time !== null || next.dimensions.length > 0 || next.pivots.length > 0;
   if (grouped && next.metrics.length === 0) next.metrics = [COUNT_ROWS];
-  // By the year, a change from the period before is one from the year before.
-  if (next.time?.grain === "year" && next.metrics.some((m) => m.show === "changeFromPrevious" || m.show === "growthFromPrevious")) {
-    const yearly: Partial<Record<MetricShow, MetricShow>> = { changeFromPrevious: "changeFromYearBefore", growthFromPrevious: "growthFromYearBefore" };
-    next.metrics = next.metrics.map((m) => (m.show && yearly[m.show] ? { ...m, show: yearly[m.show] } : m));
+  // By the year, the same period a year before is the year before: one
+  // comparison, 年环比 (charts saved by PR 34 kept it as the year before).
+  if (next.time?.grain === "year" && next.metrics.some((m) => comparisonOf(m.show)?.against === "yearBefore")) {
+    next.metrics = next.metrics.map((m) => {
+      const compared = comparisonOf(m.show);
+      return compared?.against === "yearBefore" ? { ...m, show: COMPARED.previous[compared.as] } : m;
+    });
   }
-  // A way of showing a metric that the chart no longer allows goes: a change over time without the time.
+  // A way of showing a metric that the chart no longer allows goes: a
+  // comparison without the time, or by the hour; the same day a week or a
+  // month before once the time is not by the day. The period before and
+  // the year before follow the grain (日环比 becomes 月环比).
   const shows = showsFor(next);
   if (next.metrics.some((m) => m.show && !shows.includes(m.show))) {
     next.metrics = next.metrics.map((m) => (m.show && !shows.includes(m.show) ? { column: m.column, aggregate: m.aggregate } : m));
   }
   // A filter on a metric goes with its metric.
   next.metricFilters = next.metricFilters.filter((f) => f.metric < next.metrics.length);
-  if (next.sort && next.sort.metric >= next.metrics.length) next.sort = next.metrics.length > 0 ? { ...next.sort, metric: 0 } : null;
+  // A rule of the order goes by a metric the chart has or a column along it
+  // (the time, a dimension); one that no longer does goes.
+  const along = new Set([next.time?.column, ...next.dimensions.map((d) => d.column)]);
+  next.sort = next.sort.filter((rule) => (rule.metric !== undefined ? rule.metric < next.metrics.length : rule.column !== undefined && along.has(rule.column)));
   return next;
 }
 
@@ -423,11 +566,14 @@ function fitted(spec: ChartSpec, table: AnalysisTable): ChartSpec {
 function Chip({
   text,
   over,
+  wraps,
+  on,
   label,
   items,
   onOpen,
   onRemove,
   removeLabel,
+  movable,
 }: {
   text: string;
   /**
@@ -436,19 +582,26 @@ function Chip({
    * chevron on its first line, as a select has its arrow by its value.
    */
   over?: string;
+  /** Its text wraps as long as it is, with no name above (a filter in the filter bar). */
+  wraps?: boolean;
+  /** In effect (a filter that keeps only some rows): set apart, as Metabase's and Notion's filters are. */
+  on?: boolean;
   label: string;
   items?: MenuItem[];
   onOpen?: () => void;
   /** None when it can't be removed (the one metric of a grouped chart). */
   onRemove?: () => void;
   removeLabel: string;
+  /** What moves it: dragged onto another field, or Alt+↑ and Alt+↓. */
+  movable?: Movable;
 }) {
-  const wrap = over !== undefined;
+  const wrap = over !== undefined || Boolean(wraps);
   const chip = (
     <span
-      className={wrap ? "screen-explorer__chip screen-explorer__chip--wrap" : "screen-explorer__chip"}
+      className={["screen-explorer__chip", wrap && "screen-explorer__chip--wrap", on && "screen-explorer__chip--on"].filter(Boolean).join(" ")}
       // On a field the × is inside its box, before the chevron when there is one.
       data-x={wrap && onRemove ? (items || onOpen ? "beside" : "end") : undefined}
+      {...(over === undefined ? movable : undefined)}
     >
       {items ? (
         <Menu label={label} trigger={{ chip: true, text, wrap }} items={items} />
@@ -472,9 +625,9 @@ function Chip({
       )}
     </span>
   );
-  if (!wrap) return chip;
+  if (over === undefined) return chip;
   return (
-    <div className="screen-explorer__field">
+    <div className="screen-explorer__field" {...movable}>
       {/* The box's own label says it again, with what choosing does. */}
       <span className="screen-explorer__field-name" aria-hidden="true">
         {over}
@@ -657,7 +810,7 @@ function RangeDialog({
 }
 
 /** How a filter keeps rows: a condition, as BI tools ask for one. */
-type FilterHow = "is" | "isNot" | TextMatch | "empty" | "notEmpty" | "between" | "dates";
+type FilterHow = "is" | "isNot" | TextMatch | "empty" | "notEmpty" | NumberOp | "dates";
 /** The ranges a column of dates is filtered by: "all" would keep everything. */
 const DATE_RANGES = RANGES.filter((r) => r !== "all");
 
@@ -683,7 +836,7 @@ function FilterDialog({
   const client = useClient();
   const field = fieldOf(table, was.column);
   const hows: FilterHow[] = isNumber(field)
-    ? ["between", "empty", "notEmpty"]
+    ? [...NUMBER_OPS, "empty", "notEmpty"]
     : isTime(field)
       ? ["dates", "empty", "notEmpty"]
       : isText(field)
@@ -698,16 +851,19 @@ function FilterDialog({
         ? was.text.match
         : was.dates
           ? "dates"
-          : was.exclude
-            ? "isNot"
-            : hows[0]!,
+          : was.values.length > 0
+            ? was.exclude
+              ? "isNot"
+              : "is"
+            : (opOf(was) ?? hows[0]!),
   );
   const listing = how === "is" || how === "isNot";
   const [values, setValues] = useState(was.values);
   const [offered, setOffered] = useState<string[]>();
   const [sought, setSought] = useState("");
-  const [min, setMin] = useState(was.min ?? "");
-  const [max, setMax] = useState(was.max ?? "");
+  // One value, or the first of two (between); the second, up to which.
+  const [value, setValue] = useState((opOf(was) === "lt" || opOf(was) === "le" ? was.max : was.min) ?? "");
+  const [upTo, setUpTo] = useState(was.max ?? "");
   const [typed, setTyped] = useState(was.text?.value ?? "");
   const [range, setRange] = useState<TimeRange>(was.dates?.range ?? "last30Days");
   const [days, setDays] = useState<{ from?: string; to?: string }>({ from: was.dates?.from, to: was.dates?.to });
@@ -736,9 +892,15 @@ function FilterDialog({
         return onApply({ ...base, empty: true });
       case "notEmpty":
         return onApply({ ...base, empty: false });
+      case "eq":
+      case "ne":
+      case "gt":
+      case "ge":
+      case "lt":
+      case "le":
       case "between": {
-        const ends = { min: min.trim() === "" ? null : min.trim(), max: max.trim() === "" ? null : max.trim() };
-        return onApply(ends.min === null && ends.max === null ? undefined : { ...base, ...ends });
+        const bounds = boundsOf(how, value, upTo);
+        return onApply(bounds ? { ...base, ...bounds } : undefined);
       }
       case "dates": {
         if (range === "custom" && !days.from && !days.to) return onApply(undefined);
@@ -770,7 +932,7 @@ function FilterDialog({
       }
     >
       <div className="screen-explorer__filter">
-        <Select label={x.filterHow} value={how} onChange={(value) => setHow(value as FilterHow)} options={hows.map((h) => ({ value: h, label: x.ops[h] ?? h }))} />
+        <Select label={x.filterHow} value={how} onChange={(next) => setHow(next as FilterHow)} options={hows.map((h) => ({ value: h, label: SYMBOLS[h as NumberOp] ?? x.ops[h] ?? h }))} />
         {listing ? (
           <>
             {all.length > 8 && <TextField label={x.searchValues} name="filter-search" value={sought} onChange={setSought} />}
@@ -789,20 +951,8 @@ function FilterDialog({
               </ul>
             )}
           </>
-        ) : how === "between" ? (
-          <div className="screen-explorer__range">
-            {(
-              [
-                [x.atLeast, min, setMin],
-                [x.atMost, max, setMax],
-              ] as const
-            ).map(([label, value, set]) => (
-              <label key={label} className="oik-field">
-                <span className="oik-field__label">{label}</span>
-                <input className="oik-input" type="text" inputMode="decimal" value={value} placeholder={x.anyValue} onChange={(event) => set(event.target.value)} />
-              </label>
-            ))}
-          </div>
+        ) : NUMBER_OPS.includes(how as NumberOp) ? (
+          <NumberFields op={how as NumberOp} value={value} upTo={upTo} onValue={setValue} onUpTo={setUpTo} />
         ) : how === "dates" ? (
           <>
             <Select label={x.range} value={range} onChange={(value) => setRange(value as TimeRange)} options={DATE_RANGES.map((r) => ({ value: r, label: x.ranges[r] ?? r }))} />
@@ -838,7 +988,48 @@ function FilterDialog({
   );
 }
 
-/** Keep the groups whose total of a metric is within a range, either end open: after grouping, as SQL's HAVING. */
+/** A number's value, or two for between: typed as the reader writes numbers. */
+function NumberFields({
+  op,
+  value,
+  upTo,
+  onValue,
+  onUpTo,
+}: {
+  op: NumberOp;
+  value: string;
+  upTo: string;
+  onValue: (value: string) => void;
+  onUpTo: (value: string) => void;
+}) {
+  const fields: [string, string, (value: string) => void][] =
+    op === "between"
+      ? [
+          [x.numberFrom, value, onValue],
+          [x.numberTo, upTo, onUpTo],
+        ]
+      : [[x.numberValue, value, onValue]];
+  return (
+    <div className="screen-explorer__range">
+      {fields.map(([label, typed, set], i) => (
+        <label key={label} className="oik-field">
+          <span className="oik-field__label">{label}</span>
+          <input
+            className="oik-input"
+            type="text"
+            inputMode="decimal"
+            value={typed}
+            placeholder={op === "between" ? x.anyValue : undefined}
+            autoFocus={i === 0}
+            onChange={(event) => set(event.target.value)}
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** Keep the groups whose total of a metric meets a condition (= ≠ > ≥ < ≤, between): after grouping, as SQL's HAVING. */
 function MetricFilterDialog({
   name,
   was,
@@ -850,11 +1041,12 @@ function MetricFilterDialog({
   onApply: (next: ChartMetricFilter | undefined) => void;
   onClose: () => void;
 }) {
-  const [min, setMin] = useState(was.min ?? "");
-  const [max, setMax] = useState(was.max ?? "");
+  const [op, setOp] = useState<NumberOp>(opOf(was) ?? "ge");
+  const [value, setValue] = useState((opOf(was) === "lt" || opOf(was) === "le" ? was.max : was.min) ?? "");
+  const [upTo, setUpTo] = useState(was.max ?? "");
   const apply = () => {
-    const ends = { min: min.trim() === "" ? null : min.trim(), max: max.trim() === "" ? null : max.trim() };
-    onApply(ends.min === null && ends.max === null ? undefined : { metric: was.metric, ...ends });
+    const bounds = boundsOf(op, value, upTo);
+    onApply(bounds ? { metric: was.metric, ...bounds } : undefined);
   };
   return (
     <Dialog
@@ -873,19 +1065,8 @@ function MetricFilterDialog({
     >
       <div className="screen-explorer__filter">
         <p className="screen-help">{x.metricFilterNote}</p>
-        <div className="screen-explorer__range">
-          {(
-            [
-              [x.atLeast, min, setMin],
-              [x.atMost, max, setMax],
-            ] as const
-          ).map(([label, value, set]) => (
-            <label key={label} className="oik-field">
-              <span className="oik-field__label">{label}</span>
-              <input className="oik-input" type="text" inputMode="decimal" value={value} placeholder={x.anyValue} onChange={(event) => set(event.target.value)} />
-            </label>
-          ))}
-        </div>
+        <Select label={x.filterHow} value={op} onChange={(next) => setOp(next as NumberOp)} options={NUMBER_OPS.map((o) => ({ value: o, label: SYMBOLS[o] ?? x.ops[o] ?? o }))} />
+        <NumberFields op={op} value={value} upTo={upTo} onValue={setValue} onUpTo={setUpTo} />
       </div>
     </Dialog>
   );
@@ -1134,8 +1315,11 @@ interface Axis {
   labels: string[];
   columns: ChartLevel[];
   keys: (string | null)[][];
-  series: { name: string; values: (number | null)[]; format: (value: number) => string }[];
+  series: Drawing["series"];
 }
+
+/** Longest a metric's own name is in a legend before it is cut. */
+const LEGEND_NAME = 28;
 
 /**
  * A chart's result as what is drawn: along its axis every group, the time
@@ -1146,17 +1330,69 @@ function axisOf(result: ChartResult, metrics: ChartMetric[], where: Shown): Axis
   const many = metrics.length > 1;
   const named = (parts: string[], metric: ChartMetric) =>
     parts.length === 0 ? shownName(metric, where) : many ? `${shownName(metric, where)}, ${parts.join(" / ")}` : parts.join(" / ");
+  // In the legend, a long metric name is cut, and what tells its series
+  // apart (月环比（具体数值）, the pivoted value) is kept.
+  const legendOf = (parts: string[], metric: ChartMetric) => {
+    const own = metricName(metric);
+    if (own.length <= LEGEND_NAME || (parts.length > 0 && !many)) return undefined;
+    const kept = `${own.slice(0, LEGEND_NAME - 1)}…${shownName(metric, where).slice(own.length)}`;
+    return parts.length === 0 ? kept : `${kept}, ${parts.join(" / ")}`;
+  };
   const shown = (values: (string | null)[]) => values.map((v) => v ?? x.blank);
   return {
     labels: result.groups.map((g) => (result.columns.length === 0 ? x.total : result.columns.map((c, j) => keyName(c, g.keys[j] ?? null)).join(" / "))),
     columns: result.columns,
     keys: result.groups.map((g) => g.keys),
-    series: result.series.map((s, i) => ({
-      name: named(shown(s.pivot), metrics[s.metric] ?? COUNT_ROWS),
-      values: result.groups.map((g) => g.values[i] ?? null),
-      format: formatOf(metrics[s.metric]),
-    })),
+    series: result.series.map((s, i) => {
+      const metric = metrics[s.metric] ?? COUNT_ROWS;
+      // An earlier period's value is drawn as the series it is the value of,
+      // when that is on the chart too: the same total, as it is, pivoted alike.
+      const compared = comparisonOf(metric.show)?.as === "value";
+      const of = compared
+        ? result.series.findIndex(
+            (o) =>
+              o.pivot.join("\u0000") === s.pivot.join("\u0000") &&
+              metrics[o.metric]?.column === metric.column &&
+              metrics[o.metric]?.aggregate === metric.aggregate &&
+              !metrics[o.metric]?.show,
+          )
+        : -1;
+      const format = formatOf(metric);
+      return {
+        name: named(shown(s.pivot), metric),
+        values: result.groups.map((g) => g.values[i] ?? null),
+        format,
+        compared,
+        of: of >= 0 ? of : undefined,
+        percent: format === percent,
+        legend: legendOf(shown(s.pivot), metric),
+      };
+    }),
   };
+}
+
+/**
+ * What the chart says of the earlier periods it could not compare with: for
+ * each comparison on it, how many groups had none (12 个月没有去年同月的数据，
+ * 不画年同比。); or, when nothing on it can be drawn for that reason, that
+ * alone, in the middle of the chart.
+ */
+function missingOf(result: ChartResult, metrics: ChartMetric[], where: Shown): { notes: string[]; empty?: string } {
+  const most = new Map<Against, number>();
+  for (const s of result.series) {
+    const compared = comparisonOf(metrics[s.metric]?.show);
+    if (compared && s.missing) most.set(compared.against, Math.max(most.get(compared.against) ?? 0, s.missing));
+  }
+  const notes = [...most].map(([against, count]) => x.missingNote(count, where.grain ?? "day", earlierName(against, where), againstName(against, where)));
+  // Every series a comparison, and none with a value: nothing to draw but why.
+  const nothing =
+    result.series.length > 0 &&
+    result.series.every((s) => comparisonOf(metrics[s.metric]?.show)) &&
+    result.groups.every((g) => g.values.every((v) => v === null)) &&
+    most.size > 0;
+  if (!nothing) return { notes };
+  const [against] = [...most.keys()];
+  return { notes: [], empty: x.missingAll(earlierName(against!, where), againstName(against!, where)) };
 }
 
 export function Explorer({
@@ -1345,12 +1581,27 @@ export function Explorer({
   const filterItems: MenuItem[] = [
     ...fields
       .filter((f) => f.name !== spec.time?.column && !spec.filters.some((filter) => filter.column === f.name))
-      .map((f) => ({ label: f.name, onSelect: () => setFiltering(emptyFilter(f.name)) })),
+      .map((f) => ({
+        label: f.name,
+        onSelect: () => {
+          change({ filters: [...spec.filters, emptyFilter(f.name)] });
+          setFiltering(emptyFilter(f.name));
+        },
+      })),
     // A filter is on a metric's total, however it is shown: one for each total.
     ...(grouped ? spec.metrics : []).flatMap((m, at): MenuItem[] =>
       spec.metricFilters.some((f) => f.metric === at) || spec.metrics.findIndex((o) => o.column === m.column && o.aggregate === m.aggregate) !== at
         ? []
-        : [{ label: metricName(m), icon: "sliders", onSelect: () => setFilteringMetric({ metric: at, min: null, max: null }) }],
+        : [
+            {
+              label: metricName(m),
+              icon: "sliders",
+              onSelect: () => {
+                change({ metricFilters: [...spec.metricFilters, { metric: at, min: null, max: null }] });
+                setFilteringMetric({ metric: at, min: null, max: null });
+              },
+            },
+          ],
     ),
   ];
   // A metric's menu: how its column is totalled, then how the total is shown
@@ -1369,31 +1620,67 @@ export function Explorer({
     // Calculation is; the calculations below it, set apart by a line.
     const asIs: ChartMetric = { column: m.column, aggregate: m.aggregate };
     const none = shows.length > 0 && free(asIs);
+    const where = shownOf(spec);
     const ways: MenuItem[] = [
       ...(none ? [{ label: x.noShow, checked: !m.show, section: x.showAs, onSelect: () => put(asIs) }] : []),
       ...shows
-        .filter((show) => show === m.show || free({ ...asIs, show }))
+        .filter((show) => !comparisonOf(show) && (show === m.show || free({ ...asIs, show })))
         .map((show, i) => ({
-          label: showName(show, shownOf(spec)),
+          label: showName(show, where),
           checked: show === m.show,
           apart: none && i === 0,
           section: x.showAs,
           onSelect: () => put({ ...asIs, show }),
         })),
     ];
-    const items = [...totals, ...ways];
+    // Comparisons as Quick BI has them: first what with, each saying what
+    // it is (vs. the month before); then, once one is chosen, what is shown
+    // of it, the difference as a share of it unless chosen otherwise.
+    const compared = comparisonOf(m.show);
+    const as = compared?.as ?? "percentDifference";
+    const comparisons: MenuItem[] = comparisonsFor(spec)
+      .filter((against) => against === compared?.against || free({ ...asIs, show: COMPARED[against][as] }))
+      .map((against) => ({
+        label: againstName(against, where),
+        hint: x.againstHint(earlierName(against, where)),
+        checked: against === compared?.against,
+        section: x.comparison,
+        onSelect: () => put({ ...asIs, show: COMPARED[against][as] }),
+      }));
+    const settings: MenuItem[] = compared
+      ? COMPARED_AS.filter((c) => c === compared.as || free({ ...asIs, show: COMPARED[compared.against][c] })).map((c) => ({
+          label: x.compared[c] ?? c,
+          hint: x.comparedHints[c],
+          checked: c === compared.as,
+          section: x.dataSettings,
+          onSelect: () => put({ ...asIs, show: COMPARED[compared.against][c] }),
+        }))
+      : [];
+    const items = [...totals, ...ways, ...comparisons, ...settings, ...moveItems("metrics", at, spec.metrics.length)];
     return items.length > 0 ? items : undefined;
   };
+  // A dimension: up, down, or to the other place (along or across), as
+  // Power BI's field wells move a field; or dragged.
   const dimensionChips = (list: "dimensions" | "pivots") =>
-    spec[list].map((d: ChartDimension, at) => (
-      <Chip
-        key={d.column}
-        text={d.column}
-        label={d.column}
-        removeLabel={x.removeItem(d.column)}
-        onRemove={() => change({ [list]: spec[list].filter((_, i) => i !== at) })}
-      />
-    ));
+    spec[list].map((d: ChartDimension, at) => {
+      const other = list === "dimensions" ? "pivots" : "dimensions";
+      const otherPlace = list === "dimensions" ? places.across : places.along;
+      const items: MenuItem[] = [
+        ...moveItems(list, at, spec[list].length),
+        ...(otherPlace ? [{ label: x.moveTo(otherPlace), apart: spec[list].length === 1, onSelect: () => move({ list, at }, { list: other, at: spec[other].length }) }] : []),
+      ];
+      return (
+        <Chip
+          key={d.column}
+          text={d.column}
+          label={x.dimensionActions(d.column)}
+          items={items.length > 0 ? items : undefined}
+          removeLabel={x.removeItem(d.column)}
+          onRemove={() => change(list === "dimensions" ? { dimensions: spec.dimensions.filter((_, i) => i !== at) } : { pivots: spec.pivots.filter((_, i) => i !== at) })}
+          movable={movable(list, at, spec[list].length)}
+        />
+      );
+    });
   const adding = (label: string, items: MenuItem[]) =>
     items.length > 0 ? <Menu label={label} trigger={{ icon: "plus", text: label }} items={items} /> : <p className="screen-explorer__none">{x.allUsed}</p>;
   // A column chosen as the time leaves the dimensions: it is grouped once, at its grain.
@@ -1403,6 +1690,118 @@ export function Explorer({
       dimensions: spec.dimensions.filter((d) => d.column !== next?.column),
       pivots: spec.pivots.filter((d) => d.column !== next?.column),
     });
+
+  // How many filters keep only some rows: the time's range, the columns', the totals'.
+  const inEffect =
+    (spec.time && spec.time.range !== "all" ? 1 : 0) +
+    spec.filters.filter(asks).length +
+    spec.metricFilters.filter((f) => f.min !== null || f.max !== null).length;
+
+  // What an order can go by: the time, a dimension along, a metric.
+  const orderFields = [
+    ...(spec.time ? [{ value: `c:${spec.time.column}`, label: levelName({ column: spec.time.column, grain: spec.time.grain }) }] : []),
+    ...spec.dimensions.map((d) => ({ value: `c:${d.column}`, label: d.column })),
+    ...metrics.map((m, i) => ({ value: `m:${i}`, label: shownName(m, shownOf(spec)) })),
+  ];
+
+  // ---- Moving a field: dragged onto another (before it), or to a list's end; or Alt+↑/↓ ----
+  const [dragged, setDragged] = useState<{ list: FieldList; at: number }>();
+  const [dropAt, setDropAt] = useState<{ list: FieldList; at: number }>();
+  /** Move the field at `from` to before the one at `to` (or to the end, at the list's length). */
+  const move = (from: { list: FieldList; at: number }, to: { list: FieldList; at: number }) => {
+    if (from.list === to.list && (to.at === from.at || to.at === from.at + 1)) return;
+    const moved = <T,>(items: T[]): T[] => {
+      const next = [...items];
+      const [item] = next.splice(from.at, 1);
+      next.splice(to.at > from.at ? to.at - 1 : to.at, 0, item!);
+      return next;
+    };
+    switch (from.list) {
+      case "dimensions":
+      case "pivots": {
+        if (to.list === from.list) return change(from.list === "dimensions" ? { dimensions: moved(spec.dimensions) } : { pivots: moved(spec.pivots) });
+        // From along to across, or back: it leaves one place and goes into the other.
+        const item = spec[from.list][from.at]!;
+        const left = spec[from.list].filter((_, i) => i !== from.at);
+        const into = [...spec[to.list as "dimensions" | "pivots"]];
+        into.splice(to.at, 0, item);
+        return change(from.list === "dimensions" ? { dimensions: left, pivots: into } : { pivots: left, dimensions: into });
+      }
+      case "metrics": {
+        // What refers to a metric by its place follows it: its filter, an order by it.
+        const order = moved(spec.metrics.map((_, i) => i));
+        const place = (was: number) => order.indexOf(was);
+        return change({
+          metrics: order.map((i) => spec.metrics[i]!),
+          metricFilters: spec.metricFilters.map((f) => ({ ...f, metric: place(f.metric) })),
+          sort: spec.sort.map((rule) => (rule.metric === undefined ? rule : { ...rule, metric: place(rule.metric) })),
+        });
+      }
+      case "filters":
+        return change({ filters: moved(spec.filters) });
+      case "metricFilters":
+        return change({ metricFilters: moved(spec.metricFilters) });
+      case "sort":
+        return change({ sort: moved(spec.sort) });
+    }
+  };
+  const dropped = () => {
+    setDragged(undefined);
+    setDropAt(undefined);
+  };
+  /** A field that moves: dragged, dropped on (before it), and Alt+↑/↓ within its list. */
+  const movable = (list: FieldList, at: number, count: number): Movable => ({
+    draggable: true,
+    onDragStart: (event) => {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", "");
+      setDragged({ list, at });
+    },
+    onDragEnd: dropped,
+    onDragOver: (event) => {
+      if (!dragged || !together(dragged.list, list)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "move";
+      if (dropAt?.list !== list || dropAt.at !== at) setDropAt({ list, at });
+    },
+    onDrop: (event) => {
+      if (!dragged || !together(dragged.list, list)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      move(dragged, { list, at });
+      dropped();
+    },
+    onKeyDown: (event) => {
+      if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+      const to = at + (event.key === "ArrowUp" ? -1 : 1);
+      if (to < 0 || to >= count) return;
+      event.preventDefault();
+      move({ list, at }, { list, at: to > at ? to + 1 : to });
+    },
+    "data-drop": dropAt?.list === list && dropAt.at === at ? "before" : undefined,
+    "data-dragged": dragged?.list === list && dragged.at === at ? "true" : undefined,
+  });
+  /** A list's end: a field dropped there goes last (into an empty place too). */
+  const listEnd = (list: FieldList, count: number) => ({
+    onDragOver: (event: ReactDragEvent) => {
+      if (!dragged || !together(dragged.list, list)) return;
+      event.preventDefault();
+      if (dropAt?.list !== list || dropAt.at !== count) setDropAt({ list, at: count });
+    },
+    onDrop: (event: ReactDragEvent) => {
+      if (!dragged || !together(dragged.list, list)) return;
+      event.preventDefault();
+      move(dragged, { list, at: count });
+      dropped();
+    },
+    "data-drop": dropAt?.list === list && dropAt.at === count ? "end" : undefined,
+  });
+  /** Up and down in a field's menu, for those not dragging. */
+  const moveItems = (list: FieldList, at: number, count: number): MenuItem[] => [
+    ...(at > 0 ? [{ label: x.moveUp, apart: true, onSelect: () => move({ list, at }, { list, at: at - 1 }) }] : []),
+    ...(at < count - 1 ? [{ label: x.moveDown, apart: at === 0, onSelect: () => move({ list, at }, { list, at: at + 2 }) }] : []),
+  ];
 
   // ---- What is drawn, and what a click on a group does ----
   const axis = useMemo(
@@ -1448,6 +1847,8 @@ export function Explorer({
   // A group is clicked only when something can be done with it: at the finest grain, with no column left to go by, nothing.
   const clickable = Boolean(axis && axis.columns.length > 0 && (finer || drillBy.length > 0));
   const named = axis ? JSON.stringify(axis) : "";
+  // The earlier periods the chart could not compare with: said under it, or in it when nothing else is drawn.
+  const missing = result && !result.rows ? missingOf(result, metrics, shownOf(spec)) : undefined;
   const drawing = useMemo((): Drawing | undefined => {
     if (!axis || spec.chart === "table") return undefined;
     return {
@@ -1455,8 +1856,9 @@ export function Explorer({
       groups: axis.labels,
       series: axis.series,
       valueName: metrics.length === 1 ? shownName(metrics[0]!, shownOf(spec)) : undefined,
+      emptyNote: missing?.empty,
       // In time's own order, the newest are seen first when not all fit.
-      newest: Boolean(spec.time && !spec.sort),
+      newest: Boolean(spec.time && spec.sort.length === 0),
       full,
       format: number,
       onPick: clickable
@@ -1468,7 +1870,7 @@ export function Explorer({
     };
     // `pointAt` stands for the chart shown, which `axis` follows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [named, spec.chart, clickable, spec.time, spec.sort, full]);
+  }, [named, spec.chart, clickable, spec.time, spec.sort, full, missing?.empty]);
   const empty = result !== undefined && (result.rows ? result.rows.rows.length === 0 : result.groups.length === 0);
   const facts = result
     ? [
@@ -1476,7 +1878,7 @@ export function Explorer({
         result.rows && result.truncated ? x.firstRows(result.rows.rows.length) : undefined,
         // Too many periods in time's own order: the newest are shown.
         !result.rows && result.truncated
-          ? spec.time && !spec.sort && spec.limit === null
+          ? spec.time && spec.sort.length === 0 && spec.limit === null
             ? x.latestGroups(result.groups.length)
             : x.firstGroups(result.groups.length)
           : undefined,
@@ -1484,7 +1886,6 @@ export function Explorer({
     : [];
   const shownCount = typeof spec.limit === "number" ? spec.limit : GROUPS;
   const countChoice = spec.limit === "all" ? "all" : customCount || !LIMITS.includes(shownCount) ? "custom" : String(shownCount);
-  const sortValue = spec.sort ? `${spec.sort.metric}:${spec.sort.descending ? "desc" : "asc"}` : "";
 
   return (
     <>
@@ -1577,6 +1978,76 @@ export function Explorer({
           </div>
         )}
         {!none && <div ref={body} className="screen-explorer__body">
+          {/* The filter bar, above the chart and its panel, as Metabase's,
+              Notion's and Tableau's filters are: the time's range, then each
+              filter, what it keeps written out; clicked to be set. */}
+          {(spec.time || spec.filters.length > 0 || spec.metricFilters.length > 0) && (
+            <div className="screen-explorer__filterbar" role="group" aria-label={x.filterBar}>
+              {/* Named, with how many are in effect, as Power BI's Filters pane and Metabase's Filter button are. */}
+              <span className="screen-explorer__filterbar-title" aria-hidden="true">
+                <Icon name="sliders" />
+                {x.filterBar}
+                {inEffect > 0 && <span className="screen-explorer__filterbar-count">{inEffect}</span>}
+              </span>
+              {spec.time && (
+                <Chip
+                  wraps
+                  on={spec.time.range !== "all"}
+                  text={pillText(spec.time.column, rangeText(spec.time))}
+                  label={x.rangeFor(spec.time.column)}
+                  items={RANGES.map((r) => ({
+                    label: r === "custom" ? `${x.ranges[r] ?? r}…` : (x.ranges[r] ?? r),
+                    checked: r === spec.time!.range,
+                    onSelect: () => {
+                      if (r === "custom") return setDialog("range");
+                      // A range of its own keeps its days; another has none.
+                      const { from: _from, to: _to, ...rest } = spec.time!;
+                      setTime({ ...rest, range: r });
+                    },
+                  }))}
+                  removeLabel={x.removeItem(x.rangeFor(spec.time.column))}
+                  onRemove={
+                    spec.time.range === "all"
+                      ? undefined
+                      : () => {
+                          const { from: _from, to: _to, ...rest } = spec.time!;
+                          setTime({ ...rest, range: "all" });
+                        }
+                  }
+                />
+              )}
+              {spec.filters.map((filter, at) => (
+                <Chip
+                  key={filter.column}
+                  wraps
+                  on={asks(filter)}
+                  text={pillText(filter.column, filterText(filter))}
+                  label={x.filterOn(filter.column)}
+                  onOpen={filter.period ? undefined : () => setFiltering(filter)}
+                  removeLabel={x.removeItem(filter.column)}
+                  onRemove={() => {
+                    change({ filters: spec.filters.filter((_, i) => i !== at) });
+                    setTrail(undefined);
+                  }}
+                />
+              ))}
+              {spec.metricFilters.map((f, at) => {
+                const name = metricName(spec.metrics[f.metric] ?? COUNT_ROWS);
+                return (
+                  <Chip
+                    key={`metric:${f.metric}`}
+                    wraps
+                    on={f.min !== null || f.max !== null}
+                    text={pillText(name, boundsText(f) ?? x.anyValue)}
+                    label={x.filterOn(name)}
+                    onOpen={() => setFilteringMetric(f)}
+                    removeLabel={x.removeItem(name)}
+                    onRemove={() => change({ metricFilters: spec.metricFilters.filter((_, i) => i !== at) })}
+                  />
+                );
+              })}
+            </div>
+          )}
           <div className="screen-explorer__stage" aria-busy={result === undefined && failed === undefined}>
             <div className="screen-explorer__where">
               <div className="screen-explorer__whereabouts">
@@ -1647,6 +2118,13 @@ export function Explorer({
                 }
               />
             )}
+            {/* The earlier periods there was nothing to compare with: one line under the chart. */}
+            {!empty && !failed && missing && missing.notes.length > 0 && (
+              <p className="screen-explorer__missing" title={missing.notes.join(" ")}>
+                <Icon name="info" />
+                <span>{missing.notes.join(" ")}</span>
+              </p>
+            )}
           </div>
           <div className="screen-explorer__panel" role="group" aria-label={x.settings}>
             <Select
@@ -1658,7 +2136,7 @@ export function Explorer({
             {/* The dimensions, each in its place: along (the time first, at its grain), and across. */}
             <div className="screen-explorer__part" role="group" aria-label={x.dimensions}>
               <span className="oik-field__label">{x.dimensions}</span>
-              <div className="screen-explorer__slot" role="group" aria-label={places.along}>
+              <div className="screen-explorer__slot" role="group" aria-label={places.along} {...listEnd("dimensions", spec.dimensions.length)}>
                 <span className="screen-explorer__slot-name">{places.along}</span>
                 {spec.time && (
                   <Chip
@@ -1677,7 +2155,7 @@ export function Explorer({
                 {adding(x.addTo(places.along), offered("dimensions"))}
               </div>
               {places.across && (
-                <div className="screen-explorer__slot" role="group" aria-label={places.across}>
+                <div className="screen-explorer__slot" role="group" aria-label={places.across} {...listEnd("pivots", spec.pivots.length)}>
                   <span className="screen-explorer__slot-name">
                     {places.across}
                     <span className="screen-explorer__note">{places.acrossNote}</span>
@@ -1687,7 +2165,7 @@ export function Explorer({
                 </div>
               )}
             </div>
-            <div className="screen-explorer__part" role="group" aria-label={x.metrics}>
+            <div className="screen-explorer__part" role="group" aria-label={x.metrics} {...listEnd("metrics", spec.metrics.length)}>
               <span className="oik-field__label">{x.metrics}</span>
               {spec.metrics.map((m, at) => (
                 <Chip
@@ -1695,6 +2173,7 @@ export function Explorer({
                   text={shownName(m, shownOf(spec))}
                   label={m.column ? x.aggregateOf(m.column) : x.rowCount}
                   items={metricItems(m, at)}
+                  movable={movable("metrics", at, spec.metrics.length)}
                   removeLabel={x.removeItem(shownName(m, shownOf(spec)))}
                   onRemove={
                     spec.metrics.length === 1 && m.column === null && (grouped || spec.pivots.length > 0)
@@ -1706,6 +2185,9 @@ export function Explorer({
                             metricFilters: spec.metricFilters
                               .filter((f) => f.metric !== at)
                               .map((f) => (f.metric > at ? { ...f, metric: f.metric - 1 } : f)),
+                            sort: spec.sort
+                              .filter((rule) => rule.metric !== at)
+                              .map((rule) => (rule.metric !== undefined && rule.metric > at ? { ...rule, metric: rule.metric - 1 } : rule)),
                           })
                   }
                 />
@@ -1714,40 +2196,14 @@ export function Explorer({
                 {x.addMetric}
               </Button>
             </div>
-            <div className="screen-explorer__part" role="group" aria-label={x.filter}>
+            {/* The filters' fields, as Tableau's Filters shelf has them: added
+                here, set in the filter bar above, moved and removed here too. */}
+            <div className="screen-explorer__part" role="group" aria-label={x.filter} {...listEnd("filters", spec.filters.length)}>
               <span className="oik-field__label">{x.filter}</span>
-              {/* Each filter is a card, as in Power BI's filter pane: its column above, what it keeps below, wrapped as long as it is. The time's range is one of them: its menu has the ranges; one's own days open the calendar. */}
-              {spec.time && (
-                <Chip
-                  over={spec.time.column}
-                  text={rangeText(spec.time)}
-                  label={x.rangeFor(spec.time.column)}
-                  items={RANGES.map((r) => ({
-                    label: r === "custom" ? `${x.ranges[r] ?? r}…` : (x.ranges[r] ?? r),
-                    checked: r === spec.time!.range,
-                    onSelect: () => {
-                      if (r === "custom") return setDialog("range");
-                      // A range of its own keeps its days; another has none.
-                      const { from: _from, to: _to, ...rest } = spec.time!;
-                      setTime({ ...rest, range: r });
-                    },
-                  }))}
-                  removeLabel={x.removeItem(x.rangeFor(spec.time.column))}
-                  onRemove={
-                    spec.time.range === "all"
-                      ? undefined
-                      : () => {
-                          const { from: _from, to: _to, ...rest } = spec.time!;
-                          setTime({ ...rest, range: "all" });
-                        }
-                  }
-                />
-              )}
               {spec.filters.map((filter, at) => (
                 <Chip
                   key={filter.column}
-                  over={filter.column}
-                  text={filterText(filter)}
+                  text={filter.column}
                   label={x.filterOn(filter.column)}
                   // A period kept by a zoom or a breakdown is removed, not edited.
                   onOpen={filter.period ? undefined : () => setFiltering(filter)}
@@ -1756,6 +2212,7 @@ export function Explorer({
                     change({ filters: spec.filters.filter((_, i) => i !== at) });
                     setTrail(undefined);
                   }}
+                  movable={movable("filters", at, spec.filters.length)}
                 />
               ))}
               {spec.metricFilters.map((f, at) => {
@@ -1763,33 +2220,55 @@ export function Explorer({
                 return (
                   <Chip
                     key={`metric:${f.metric}`}
-                    over={name}
-                    text={filterText({ ...emptyFilter(name), min: f.min, max: f.max })}
+                    text={name}
                     label={x.filterOn(name)}
                     onOpen={() => setFilteringMetric(f)}
                     removeLabel={x.removeItem(name)}
                     onRemove={() => change({ metricFilters: spec.metricFilters.filter((_, i) => i !== at) })}
+                    movable={movable("metricFilters", at, spec.metricFilters.length)}
                   />
                 );
               })}
               {adding(x.addFilter, filterItems)}
             </div>
+            {/* The order, rule by rule, as Metabase and Notion keep it: what by
+                (the time, a dimension, a metric), then which way; the first
+                orders, the next ones order what is left equal. */}
             {grouped && (
-              <Select
-                label={x.order}
-                value={sortValue}
-                onChange={(value) => {
-                  const [metric, direction] = value.split(":");
-                  change({ sort: value === "" ? null : { metric: Number(metric), descending: direction === "desc" } });
-                }}
-                options={[
-                  { value: "", label: spec.time ? x.orderTime : x.orderDefault },
-                  ...metrics.flatMap((m, i) => [
-                    { value: `${i}:desc`, label: x.orderBy(shownName(m, shownOf(spec)), x.descending) },
-                    { value: `${i}:asc`, label: x.orderBy(shownName(m, shownOf(spec)), x.ascending) },
-                  ]),
-                ]}
-              />
+              <div className="screen-explorer__part" role="group" aria-label={x.order} {...listEnd("sort", spec.sort.length)}>
+                <span className="oik-field__label">{x.order}</span>
+                {spec.sort.length === 0 && <span className="screen-explorer__note">{spec.time ? x.orderTime : x.orderDefault}</span>}
+                {spec.sort.map((rule, at) => (
+                  <div key={ruleKey(rule)} className="screen-explorer__rule" {...movable("sort", at, spec.sort.length)}>
+                    <Icon name="drag" />
+                    <Select
+                      hideLabel
+                      label={x.sortBy}
+                      value={ruleKey(rule)}
+                      onChange={(key) => change({ sort: spec.sort.map((r, i) => (i === at ? { ...ruleOf(key), descending: r.descending } : r)) })}
+                      options={orderFields.filter((f) => f.value === ruleKey(rule) || !spec.sort.some((r) => ruleKey(r) === f.value))}
+                    />
+                    <Select
+                      hideLabel
+                      label={x.sortDirection}
+                      value={rule.descending ? "desc" : "asc"}
+                      onChange={(way) => change({ sort: spec.sort.map((r, i) => (i === at ? { ...r, descending: way === "desc" } : r)) })}
+                      options={[
+                        { value: "asc", label: x.ascending },
+                        { value: "desc", label: x.descending },
+                      ]}
+                    />
+                    <IconButton icon="close" label={x.removeItem(orderFields.find((f) => f.value === ruleKey(rule))?.label ?? "")} onClick={() => change({ sort: spec.sort.filter((_, i) => i !== at) })} />
+                  </div>
+                ))}
+                {adding(
+                  x.addSort,
+                  orderFields
+                    .filter((f) => !spec.sort.some((r) => ruleKey(r) === f.value))
+                    // A metric largest first, a column in its own order, as BI tools start one.
+                    .map((f) => ({ label: f.label, onSelect: () => change({ sort: [...spec.sort, { ...ruleOf(f.value), descending: f.value.startsWith("m:") }] }) })),
+                )}
+              </div>
             )}
             {/* How many rows (a table's rows, a chart's groups): 1000 unless chosen, shown as chosen; all of them; or a number of one's own. */}
             {grouped && (
@@ -1835,9 +2314,9 @@ export function Explorer({
           was={filtering}
           onClose={() => setFiltering(undefined)}
           onApply={(next) => {
-            const others = spec.filters.filter((f) => f.column !== filtering.column);
             const at = spec.filters.findIndex((f) => f.column === filtering.column);
-            const filters = next === undefined ? others : at < 0 ? [...spec.filters, next] : spec.filters.map((f, i) => (i === at ? next : f));
+            const kept = next ?? emptyFilter(filtering.column);
+            const filters = at < 0 ? [...spec.filters, kept] : spec.filters.map((f, i) => (i === at ? kept : f));
             setFiltering(undefined);
             change({ filters });
           }}
@@ -1862,9 +2341,10 @@ export function Explorer({
           was={filteringMetric}
           onClose={() => setFilteringMetric(undefined)}
           onApply={(next) => {
-            const others = spec.metricFilters.filter((f) => f.metric !== filteringMetric.metric);
+            const at = spec.metricFilters.findIndex((f) => f.metric === filteringMetric.metric);
+            const kept = next ?? { metric: filteringMetric.metric, min: null, max: null };
             setFilteringMetric(undefined);
-            change({ metricFilters: next ? [...others, next] : others });
+            change({ metricFilters: at < 0 ? [...spec.metricFilters, kept] : spec.metricFilters.map((f, i) => (i === at ? kept : f)) });
           }}
         />
       )}

@@ -1855,12 +1855,17 @@ show?: MetricShow, };
 /**
  * A metric's total shown beside the others on the chart: its share of all
  * of them, of its row (the group along) or of its column (the pivoted
- * value); its change from the period before at the chart's grain, or from
- * the same period a year before, as a difference or a growth rate (these
- * need the time along); a running total or a moving average of three
- * periods (along the time, else the groups' order); its rank, largest first.
+ * value); a running total or a moving average of three periods (along the
+ * time, else the groups' order); its rank, largest first.
+ *
+ * Or compared with an earlier period, as Quick BI's comparisons are (PR
+ * 36): the period before at the chart's grain (日环比, 月环比…), the same
+ * day a week or a month before (周同比, 月同比; by the day only), or the same
+ * period a year before (年同比); shown as that period's value (具体数值),
+ * the difference (对比差值) or the difference as a share of it (差值百分比).
+ * These need the time along, by the day or coarser.
  */
-export type MetricShow = "shareOfAll" | "shareOfRow" | "shareOfColumn" | "changeFromPrevious" | "growthFromPrevious" | "changeFromYearBefore" | "growthFromYearBefore" | "runningTotal" | "movingAverage" | "rank";
+export type MetricShow = "shareOfAll" | "shareOfRow" | "shareOfColumn" | "valueOfPrevious" | "changeFromPrevious" | "growthFromPrevious" | "valueOfWeekBefore" | "changeFromWeekBefore" | "growthFromWeekBefore" | "valueOfMonthBefore" | "changeFromMonthBefore" | "growthFromMonthBefore" | "valueOfYearBefore" | "changeFromYearBefore" | "growthFromYearBefore" | "runningTotal" | "movingAverage" | "rank";
 
 /**
  * A filter on one column, of one kind, as BI tools have them: any of
@@ -1872,9 +1877,18 @@ export type MetricShow = "shareOfAll" | "shareOfRow" | "shareOfColumn" | "change
 export type ChartFilter = { column: string, values: Array<string>,
 /**
  * With `values`: keep the rows whose value is none of them (empty ones
- * included).
+ * included); with a range, the rows outside it (≠ is a range of one
+ * value, left out).
  */
-exclude?: boolean, min: string | null, max: string | null, period?: ChartPeriod, text?: ChartText,
+exclude?: boolean, min: string | null, max: string | null,
+/**
+ * `min` itself left out: greater than it (>), not at least it (≥).
+ */
+minExclusive?: boolean,
+/**
+ * `max` itself left out: less than it (<), not at most it (≤).
+ */
+maxExclusive?: boolean, period?: ChartPeriod, text?: ChartText,
 /**
  * The empty values (`true`; for text, empty text too) or the others.
  */
@@ -1907,7 +1921,19 @@ export type ChartDates = { range: TimeRange, from?: string, to?: string, };
  * Groups kept by a metric's total (SQL's HAVING): the metric by its place
  * in `metrics`, and a range with either end open.
  */
-export type ChartMetricFilter = { metric: number, min: string | null, max: string | null, };
+export type ChartMetricFilter = { metric: number, min: string | null, max: string | null,
+/**
+ * `min` itself left out (>), as on a column's filter.
+ */
+minExclusive?: boolean,
+/**
+ * `max` itself left out (<).
+ */
+maxExclusive?: boolean,
+/**
+ * The groups outside the range (≠ a total).
+ */
+exclude?: boolean, };
 
 /**
  * How many groups a chart shows: the first so many, in its order, or all
@@ -1944,10 +1970,20 @@ precision?: number,
 scale?: number, };
 
 /**
- * The order of a chart's groups: by one of its metrics (its place in
- * `metrics`), totalled over the whole group.
+ * One rule of the order of a chart's groups, as Metabase and Notion keep
+ * several (PR 36): by one of its metrics (its place in `metrics`),
+ * totalled over the whole group, or by a column along the chart (the time
+ * or a dimension) by its own values; ascending unless `descending`. The
+ * first rule orders the groups; each next one orders what those before it
+ * leave equal.
  */
-export type ChartSort = { metric: number, descending: boolean, };
+export type ChartSort = { metric?: number, column?: string, descending: boolean, };
+
+/**
+ * The rules of a chart's order, in order. Read as a list, or, as a chart
+ * saved before PR 36 keeps its order, one rule or none.
+ */
+export type ChartOrder = Array<ChartSort>;
 
 /**
  * A chart, described: never SQL. The node writes the query from it.
@@ -1968,7 +2004,12 @@ export type ChartSpec = { chart: ChartKind, time: ChartTime | null, dimensions: 
 /**
  * Groups kept by a metric's total, after the rows are grouped.
  */
-metricFilters: Array<ChartMetricFilter>, sort: ChartSort | null,
+metricFilters: Array<ChartMetricFilter>,
+/**
+ * The order of the groups along, rule by rule; the time's own order,
+ * then the values', when there is none.
+ */
+sort: ChartOrder,
 /**
  * How many groups to show, the first in the chart's order: a number
  * (1000 when left out), or `"all"`.
@@ -1984,7 +2025,13 @@ export type AnalysisChart = { space: string, table: string, spec: ChartSpec, };
  * One series of a chart's result: a value of each pivot (none when nothing
  * is pivoted) and the metric totalled, by its place.
  */
-export type ChartSeries = { pivot: Array<string | null>, metric: number, };
+export type ChartSeries = { pivot: Array<string | null>, metric: number,
+/**
+ * For a metric compared with an earlier period: how many of its groups
+ * had no rows in that period, so the chart can say so rather than draw
+ * nothing there.
+ */
+missing?: number, };
 
 /**
  * One group of a chart's result: its value of each of the result's

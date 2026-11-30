@@ -11,10 +11,10 @@
 
 import * as echarts from "echarts/core";
 import { BarChart, LineChart, PieChart, TreemapChart } from "echarts/charts";
-import { DataZoomComponent, GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
+import { DataZoomComponent, GraphicComponent, GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 
-echarts.use([BarChart, LineChart, PieChart, TreemapChart, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
+echarts.use([BarChart, LineChart, PieChart, TreemapChart, DataZoomComponent, GraphicComponent, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
 /** More groups than this along the axis, and a slider under it shows which part is seen (always on the whole screen). */
 const ZOOMED = 40;
@@ -26,13 +26,27 @@ export interface Drawing {
   kind: "column" | "bar" | "line" | "area" | "pie" | "treemap";
   groups: string[];
   /** Each series' values, and how they are written when not as `format` writes them (a share as a percentage). */
-  series: { name: string; values: (number | null)[]; format?: (value: number) => string }[];
+  series: {
+    name: string;
+    values: (number | null)[];
+    format?: (value: number) => string;
+    /** An earlier period's value (具体数值): drawn in its own series' colour, lighter, or as a dashed line. */
+    compared?: boolean;
+    /** The series it is the earlier value of, when that is drawn too: its colour. */
+    of?: number;
+    /** A percentage (a share, a difference as a share): on its own axis, on the right, beside values. */
+    percent?: boolean;
+    /** Its name in the legend when the whole is too long: the metric's name cut, what tells it apart kept. */
+    legend?: string;
+  }[];
   /** Whether the groups are in time's order: then the newest are seen first when not all fit. */
   newest?: boolean;
   /** Whether the chart fills the screen: then the wheel zooms, and both axes have a slider. */
   full?: boolean;
   /** What the values are, for the value axis, when there is no legend. */
   valueName?: string;
+  /** Said in the middle of the chart when nothing in it can be drawn: no earlier period to compare with. */
+  emptyNote?: string;
   /** A number in the reader's words. */
   format: (value: number) => string;
   /** A group clicked (its place in `groups`), and where, in the window's coordinates. */
@@ -44,6 +58,32 @@ const PALETTES: Record<string, string[]> = {
   ink: ["#141310", "#8b8a86", "#c9c8c4", "#4a4944", "#e2e1dd", "#6f6e6a", "#a7a6a2", "#2f2e2a"],
   bold: ["#ff3d81", "#3ddc97", "#ffd23f", "#c8a2ff", "#ff6b5e", "#111111"],
 };
+
+/** A round step for about `parts` intervals over `span`: 1, 2, 2.5 or 5 times a power of ten. */
+function niceStep(span: number, parts: number, whole: boolean): number {
+  const raw = span > 0 ? span / parts : 1;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 2.5, 5, 10].find((f) => f * power >= raw) ?? 10) * power;
+  return whole ? Math.max(1, Math.round(step)) : step;
+}
+
+/**
+ * Two value axes whose zeros are at one height, as Looker Studio's "Align
+ * both axes to 0": each with round steps, as many below zero and above it
+ * as the other, so a growth below zero on the right reads against the
+ * values' zero on the left.
+ */
+function levelled(axes: { values: number[]; whole: boolean }[]): { min: number; max: number; interval: number }[] {
+  const ranges = axes.map(({ values, whole }) => {
+    const lo = Math.min(0, ...values);
+    const hi = Math.max(0, ...values);
+    const step = niceStep(hi - lo || 1, 5, whole);
+    return { step, below: Math.ceil(-lo / step - 1e-9), above: Math.max(1, Math.ceil(hi / step - 1e-9)) };
+  });
+  const below = Math.max(...ranges.map((r) => r.below));
+  const above = Math.max(...ranges.map((r) => r.above));
+  return ranges.map((r) => ({ min: -below * r.step, max: above * r.step, interval: r.step }));
+}
 
 function option(drawing: Drawing, host: HTMLElement): echarts.EChartsCoreOption {
   const style = getComputedStyle(host);
@@ -59,7 +99,18 @@ function option(drawing: Drawing, host: HTMLElement): echarts.EChartsCoreOption 
     color: PALETTES[theme],
     textStyle: text,
     animationDuration: 240,
-    legend: { show: many, type: "scroll", top: 0, left: 0, icon: "rect", itemWidth: 10, itemHeight: 10, textStyle: { ...text, color: ink } },
+    legend: {
+      show: many,
+      type: "scroll",
+      top: 0,
+      left: 0,
+      icon: "rect",
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { ...text, color: ink },
+      formatter: (name: string) => drawing.series.find((series) => series.name === name)?.legend ?? name,
+      tooltip: { show: drawing.series.some((series) => series.legend), confine: true },
+    },
   };
   // Each series' values as it writes them; the value axis's as all its series do, when they agree.
   const formatOf = (series: Drawing["series"][number] | undefined) => series?.format ?? drawing.format;
@@ -131,18 +182,41 @@ function option(drawing: Drawing, host: HTMLElement): echarts.EChartsCoreOption 
     axisLine: { lineStyle: { color: rule } },
     axisLabel: { ...text, hideOverlap: true },
   };
+  // Values and percentages on one chart: the percentages on an axis of
+  // their own, on the right (above a bar chart), as Power BI's line and
+  // clustered column chart and Quick BI's 双Y轴 draw them, both zeros level.
+  const dual = drawing.series.some((series) => series.percent) && drawing.series.some((series) => !series.percent);
+  const sides = dual ? [drawing.series.filter((series) => !series.percent), drawing.series.filter((series) => series.percent)] : [drawing.series];
   // Counts are whole: no ticks between them.
-  const whole = drawing.series.every((series) => series.values.every((v) => v === null || Number.isInteger(v)));
-  const values = {
-    type: "value",
-    minInterval: whole ? 1 : undefined,
-    name: drawing.valueName,
-    nameLocation: "end",
-    nameTextStyle: { ...text, align: across ? "right" : "left", padding: across ? [0, 0, 0, 0] : [0, 0, 4, 0] },
-    axisLabel: { ...text, formatter: (value: number) => axisFormat(value) },
-    splitLine: { lineStyle: { color: faint } },
-  };
+  const wholeOf = (list: Drawing["series"]) => list.every((series) => series.values.every((v) => v === null || Number.isInteger(v)));
+  const numbersOf = (list: Drawing["series"]) => list.flatMap((series) => series.values.filter((v): v is number => v !== null));
+  const level = dual ? levelled(sides.map((list) => ({ values: numbersOf(list), whole: wholeOf(list) }))) : [];
+  const valueAxes = sides.map((list, side) => {
+    const format = new Set(list.map(formatOf)).size === 1 ? formatOf(list[0]) : axisFormat;
+    // An axis whose values are never below zero says nothing below it, even
+    // when it goes there to keep the zeros level.
+    const floor = Math.min(0, ...numbersOf(list));
+    return {
+      type: "value",
+      minInterval: wholeOf(list) ? 1 : undefined,
+      name: side === 0 ? drawing.valueName : undefined,
+      nameLocation: "end",
+      nameTextStyle: { ...text, align: across ? "right" : "left", padding: across ? [0, 0, 0, 0] : [0, 0, 4, 0] },
+      axisLabel: { ...text, formatter: (value: number) => (value < floor - 1e-9 ? "" : format(value)) },
+      splitLine: side === 0 ? { lineStyle: { color: faint } } : { show: false },
+      ...(dual ? { ...level[side], position: across ? (side === 0 ? "bottom" : "top") : side === 0 ? "left" : "right" } : {}),
+    };
+  });
+  const values = dual ? valueAxes : valueAxes[0];
   const lines = drawing.kind === "line" || drawing.kind === "area";
+  // Each series a colour of the palette in turn; an earlier period's value
+  // takes the colour of the series it is the earlier value of.
+  const palette = PALETTES[theme]!;
+  let next = 0;
+  const colors = drawing.series.map((series) => (series.compared && series.of !== undefined ? undefined : palette[next++ % palette.length]!));
+  drawing.series.forEach((series, i) => {
+    if (colors[i] === undefined) colors[i] = colors[series.of!] ?? palette[next++ % palette.length]!;
+  });
   // Any chart along an axis zooms: by dragging it pans, and with Ctrl and
   // the wheel (a trackpad's pinch) it zooms, so the page still scrolls with
   // the wheel alone; on the whole screen the wheel zooms by itself. A slider
@@ -191,15 +265,47 @@ function option(drawing: Drawing, host: HTMLElement): echarts.EChartsCoreOption 
     dataZoom,
     xAxis: across ? values : groups,
     yAxis: across ? groups : values,
-    series: drawing.series.map((series) => ({
-      name: series.name,
-      type: lines ? "line" : "bar",
-      data: series.values,
-      tooltip: { valueFormatter: written(formatOf(series)) },
-      ...(lines
-        ? { showSymbol: drawing.groups.length <= 31, symbolSize: 5, lineStyle: { width: 2 }, ...(drawing.kind === "area" ? { areaStyle: { opacity: 0.14 } } : {}) }
-        : { barMaxWidth: 44, ...(theme === "bold" ? { itemStyle: { borderColor: "#111111", borderWidth: 1.5 } } : {}) }),
-    })),
+    series: drawing.series.map((series, i) => {
+      const color = colors[i];
+      // A percentage beside values is a line on its own axis; above a bar chart, bars.
+      const line = lines || (dual && series.percent && !across);
+      const onAxis = dual && series.percent ? (across ? { xAxisIndex: 1 } : { yAxisIndex: 1 }) : {};
+      const lighter = series.compared ? (theme === "bold" ? 0.45 : 0.3) : 1;
+      return {
+        name: series.name,
+        type: line ? "line" : "bar",
+        data: series.values,
+        ...onAxis,
+        tooltip: { valueFormatter: written(formatOf(series)) },
+        ...(line
+          ? {
+              showSymbol: drawing.groups.length <= 31,
+              symbolSize: 5,
+              itemStyle: { color, opacity: series.compared ? 0.6 : 1 },
+              // An earlier period's value: the same colour, dashed, as Superset draws a time shift.
+              lineStyle: { width: 2, color, ...(series.compared ? { type: "dashed", opacity: 0.6 } : {}) },
+              ...(drawing.kind === "area" && !series.compared && !series.percent ? { areaStyle: { color, opacity: 0.14 } } : {}),
+            }
+          : {
+              barMaxWidth: 44,
+              // An earlier period's value: a column beside its own, the same colour, lighter.
+              itemStyle: { color, opacity: lighter, ...(theme === "bold" ? { borderColor: "#111111", borderWidth: 1.5 } : {}) },
+            }),
+      };
+    }),
+    // Nothing to draw: said where the chart would be.
+    ...(drawing.emptyNote
+      ? {
+          graphic: [
+            {
+              type: "text",
+              left: "center",
+              top: "middle",
+              style: { text: drawing.emptyNote, fill: soft, font: `13px ${style.fontFamily}`, backgroundColor: token("--raised", "#ffffff"), padding: [6, 10] },
+            },
+          ],
+        }
+      : {}),
   };
 }
 

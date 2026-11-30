@@ -1798,7 +1798,7 @@ pub async fn bound(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatasetTable {
     /// Its table's name: after its folder, unique beside `files` and the
-    /// tables of the data files at the top.
+    /// names the analysis tables of the data files at the top take.
     pub name: String,
     /// Its folder within the viewed folder.
     pub path: String,
@@ -1814,7 +1814,9 @@ pub fn dataset_tables(
     location: &Location,
 ) -> Result<Vec<DatasetTable>, SessionError> {
     let conn = open_index(&catalog.index_dir(location))?;
-    // The names the data files at the top have, as `bound` gives them.
+    // The names the analysis tables of the data files at the top take (the
+    // file's name without its extension: `rows` for `rows.csv`), kept for
+    // them; the file tables themselves keep their whole names.
     let mut taken: BTreeSet<String> = BTreeSet::from([FILES.to_string()]);
     let mut stmt = conn
         .prepare("SELECT path FROM files WHERE folder = '' AND kind = ?1 ORDER BY path")

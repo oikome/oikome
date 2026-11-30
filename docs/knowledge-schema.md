@@ -39,7 +39,6 @@ Each collection has its own derived data, because grants, sharing, subscriptions
 .oikome/knowledge/<space>/
   catalog.sqlite        control plane: assets, conversions, jobs, skills, table profiles
   lance/chunks.lance    chunks (§5.1), one Lance dataset per table
-  lance/media.lance     media (§5.2, K4)
 <Space's analytical storage>/<table>/   analysis tables (Iceberg + Parquet), as today
 ```
 
@@ -81,13 +80,13 @@ One row per asset and target. The previous version keeps serving until a new one
 | Column | Meaning |
 |--------|---------|
 | `conversion_id`, `asset_id`, `asset_blake3` | Which original, at which version |
-| `target` | `knowledge`, `media`, `table` |
+| `target` | `knowledge` (media included, §5.2), `table` |
 | `converter`, `converter_version`, `params_hash` | What did it and with which settings (chunk mode, page range, column usage) |
 | `model_ids` | JSON list of models used (§4.3) |
 | `status` | `queued`, `reading`, `splitting`, `embedding`, `ready`, `failed`, `stale` |
 | `stage_ms` | JSON of stage → time, for the progress line |
 | `channels` | Requested and produced channels with their status (`text`, `ocr`, `asr`, `caption`, `image_vector`): an empty transcript is a result, a failed recognizer is an error |
-| `produced` | Counts: chunks, media rows, table rows |
+| `produced` | Counts: chunks, table rows |
 | `error` | Why it failed, in words for the owner |
 | `lance_version` | The knowledge dataset version this conversion's rows were committed in |
 
@@ -150,20 +149,20 @@ Typed columns rather than a metadata blob: LlamaIndex and LangChain hide provena
 
 **In SQL (PR 35).** The chunks are `<collection>._index`, a read-only view of what search finds: each file's current conversion, without the chunks turned off, and only `chunk_id`, `channel`, `path`, `seq`, `heading`, `text`, `page`, `line_start`, `line_end` and the `vec_<model>` columns. `path` joins `oikome.files.path` and `_source_file`. The owner reads it; anyone else needs a grant on the whole collection and a collection without row policies (§9). The `_` prefix marks what Oikome adds, as on `_source_file`, and as Elasticsearch's `_id` and `_source` and ClickHouse's `_file` mark what the system adds.
 
-### 5.2 `media`
+### 5.2 Media, as chunks
 
-| Column | Meaning |
-|--------|---------|
-| `media_id`, `asset_id`, `asset_blake3` | An image, or a clip of a video or recording |
-| `kind` | `image`, `video_clip`, `audio_clip` |
-| `t_start_ms`, `t_end_ms` | A clip's span (a clip is identified by asset, clip id, start and end) |
-| `width`, `height`, `duration_ms`, `taken_at`, `place` | From the file and EXIF |
-| `gps` | STRUCT NULL. Location is personal data: kept for the owner, removed from public shares (architecture §7.9) |
-| `exif` | STRING (JSON text; the `lance` extension cannot write JSON-typed columns) |
-| `thumbnail` | Blob v2, at most 64 KiB so it stays inline |
-| `img_<model>` | FLOAT[N] NULL, one per image model |
+Decided 2026-11-30, in the PR 35 discussion of `_index`; for when media recognition (K4) is taken up again, which is still not planned. There is no `media` table of its own: an image and a clip of a recording are chunks (§5.1), in the same Lance dataset and the same `<collection>._index`, so one table is searched, read in SQL, joined to its file by `path` and later trained from, as Elasticsearch keeps every document of an index in one place. What K4 adds to `chunks`:
 
-OCR text, captions and transcript segments are chunks (§5.1) with a `loc` that points into the media row's time or box, so one text search finds what was said in a video and what is written on a photo.
+| Column | Type | Meaning |
+|--------|------|---------|
+| `channel` | | `image` beside the others: a photo, or a key frame of a video, its `text` the caption when there is one |
+| `t_start_ms`, `t_end_ms` | INT64 NULL | A transcript segment's or a clip's span in the recording, so a hit opens at the moment it was said |
+| `speaker` | STRING NULL | Who speaks in a transcript segment: the recognizer's label (`speaker 1`) until the owner names it (Mum) |
+| `img_<model>` | FLOAT[N] NULL | One column per image model, beside the text models' `vec_<model>`; empty on text chunks |
+
+What belongs to the file stays with the file: width, height, duration, when it was taken and where are `oikome.files.metadata` keys (PR 35's file object; the GPS position is the owner's only), not repeated on every chunk; the thumbnail stays in the in-place index. OCR text keeps its page and box (`page`, `bbox`).
+
+So "what did Mum say in last year's recordings" is one query: `_index` where `channel = 'transcript'` and `speaker = 'Mum'`, joined to `oikome.files` on `path` for the recordings of last year, each hit with its file and `t_start_ms`.
 
 ## 6. Analysis tables (Iceberg)
 
@@ -195,8 +194,8 @@ In K2 skills come with Prepare: in a collection prepared for AI, every folder ho
 | Markdown, text, code, notes | Split by headings, then paragraphs, keeping the heading path | `text` chunks | Node (Rust) |
 | PDF with a text layer | Text per page with positions | `text` chunks with page and box | Node |
 | Scanned PDF, photos of documents | OCR | `ocr` chunks with page and box | Not planned (K4) |
-| Photos | EXIF, thumbnail (exists), optional caption, image vector | `media` row, `caption` chunk | Node for EXIF; captions and vectors not planned (K4) |
-| Audio, video | Speech to text, keyframes | `media` clips, `transcript` chunks with times | Not planned (K4) |
+| Photos | EXIF, thumbnail (exists), optional caption, image vector | EXIF in `oikome.files.metadata`; an `image` chunk with its caption and `img_<model>` (§5.2) | Node for EXIF; captions and vectors not planned (K4) |
+| Audio, video | Speech to text, keyframes | `transcript` chunks with times and speakers, `image` chunks for key frames (§5.2) | Not planned (K4) |
 | CSV, TSV, Parquet, JSON Lines, Excel | Sniff types, infer roles, write Iceberg | Analysis table; `table_row` chunks for text fields | Node (DuckDB) |
 | Connector records (flomo memos) | Long text fields become chunks | `text` chunks | Node |
 | Skill folders | Parse front matter | Skill registry, `skill` chunks | Node |
@@ -284,6 +283,6 @@ Still open:
 | K1 (done) | `assets`, `conversions` as jobs, `chunk_overrides`; Markdown, text, code and PDF text to `chunks`; full-text search over chunks; retrieval test; MCP `search` and `read` over chunks | Prepare a collection of documents and let an assistant read it with sources |
 | K2 (done) | Qwen3-Embedding-0.6B in the node, `vec_<model>`, hybrid search, model download and rebuild; skills in prepared collections and Oikome's own, MCP `list_skills` and `get_skill` | Search by meaning; give assistants skills |
 | K3 | Table profiles (PR 27) extended with units and column usage; `table_row` chunks; `query_table` | Analyze a spreadsheet as a table and ask about it |
-| K4 | OCR, speech to text, captions, image vectors; `media` (runtime decided when it starts) | Find what is written on photos and said in recordings (not planned, 2026-11-19) |
+| K4 | OCR, speech to text, captions, image vectors, as chunks (§5.2; runtime decided when it starts) | Find what is written on photos and said in recordings (not planned, 2026-11-19) |
 
 The acceptance workspace's `oikome-docs` collection (this project's own documents) is the first real knowledge base for K1 and K2.

@@ -364,7 +364,8 @@ fn sources_of(
         };
         groups.entry(key).or_default().push(file);
     }
-    // Top-level files first: theirs are the names their file tables have.
+    // Top-level files first: theirs are the names datasets leave free for
+    // them (`rows` for `rows.csv`).
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_by_key(|((key, format), _)| (!format.is_empty(), key.clone()));
     let mut taken: Vec<String> = vec![inplace::FILES.to_string()];

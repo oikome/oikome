@@ -664,19 +664,45 @@ pub enum ChartAggregate {
     Distinct,
 }
 
-/// What part of its time a chart covers.
+/// What part of its time a chart covers, as BI tools offer it (PR 36): the
+/// recent days up to today, today itself included; a whole calendar period,
+/// this one or the one before; the last `count` of a `unit`; or from one day
+/// (or moment) to another. Relative to today, or to the latest day in the
+/// data when `latest` is set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum TimeRange {
     #[default]
     All,
+    Today,
+    Yesterday,
     Last7Days,
     Last30Days,
     Last90Days,
     Last365Days,
+    ThisWeek,
+    LastWeek,
+    ThisMonth,
+    LastMonth,
+    ThisQuarter,
+    LastQuarter,
     ThisYear,
-    /// From `from` to `to`, whole days, either end open.
+    LastYear,
+    /// The last `count` days, weeks, months or years, today included.
+    Last,
+    /// From `from` to `to`, whole days (or from and to a moment of a
+    /// timestamp, `2026-08-01 18:30`), either end open.
     Custom,
+}
+
+/// What a range of the last few is counted in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum RangeUnit {
+    Day,
+    Week,
+    Month,
+    Year,
 }
 
 /// A chart's time: a column of time (a date or a timestamp, as DuckDB read
@@ -698,6 +724,19 @@ pub struct ChartTime {
     #[serde(default)]
     #[ts(optional)]
     pub to: Option<String>,
+    /// With `range: "last"`: how many of `unit` back, today's included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unit: Option<RangeUnit>,
+    /// A relative range counted back from the latest day in the data rather
+    /// than today, as Power BI's date picker can: data brought in now and
+    /// then has nothing in "the last 30 days" otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub latest: Option<bool>,
 }
 
 /// A dimension: a column the rows are grouped by, together with the time and
@@ -835,6 +874,19 @@ pub struct ChartDates {
     #[serde(default)]
     #[ts(optional)]
     pub to: Option<String>,
+    /// With `range: "last"`: how many of `unit` back, today's included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unit: Option<RangeUnit>,
+    /// A relative range counted back from the latest day in the data rather
+    /// than today, as Power BI's date picker can: data brought in now and
+    /// then has nothing in "the last 30 days" otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub latest: Option<bool>,
 }
 
 /// Groups kept by a metric's total (SQL's HAVING): the metric by its place
@@ -1100,6 +1152,11 @@ pub struct AnalysisValues {
     pub space: String,
     pub table: String,
     pub column: String,
+    /// Only the values containing this, whatever its case: a search over
+    /// all of them, not just the first offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub search: Option<String>,
 }
 
 /// `file_analysis`: what a folder collection's files can make and has made.

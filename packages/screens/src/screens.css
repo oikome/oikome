@@ -5247,6 +5247,16 @@ tr.screen-source {
   width: auto;
   max-width: 100%;
 }
+/* Another filter, always at the bar's end: as quiet as a link until pointed at. */
+.screen-explorer__filterbar > .oik-menu .oik-button {
+  height: 30px;
+  border-style: dashed;
+  background: transparent;
+  color: var(--ink2);
+}
+.screen-explorer__filterbar > .oik-menu .oik-button:hover {
+  color: var(--ink);
+}
 /* The bar named first, as Power BI's Filters pane and Metabase's Filter
    button are, with how many filters are in effect. */
 .screen-explorer__filterbar-title {
@@ -5275,12 +5285,6 @@ tr.screen-source {
   font: var(--text-meta);
   font-variant-numeric: tabular-nums;
 }
-/* A filter in effect, set apart from one that keeps everything (All Time,
-   Any), as Metabase's and Notion's filters in effect are. */
-.screen-explorer__chip--on {
-  border-color: var(--ink);
-  background: var(--active);
-}
 .screen-explorer__body:fullscreen:has(> .screen-explorer__filterbar),
 .screen-explorer__body:popover-open:has(> .screen-explorer__filterbar) {
   grid-template-rows: auto minmax(0, 1fr);
@@ -5288,15 +5292,53 @@ tr.screen-source {
 /* One rule of the order: a handle to drag it by, what by, which way, and ×. */
 .screen-explorer__rule {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-2);
 }
-.screen-explorer__rule > svg {
+/* A field that moves (a dimension, a metric, a filter's field, a rule of
+   the order): its handle in the margin to its left, shown when it is
+   pointed at, focused in or dragged, as Notion's blocks show theirs; where
+   nothing can be pointed at, its menu's Move Up and Move Down do. */
+.screen-explorer__movable,
+.screen-explorer__rule {
+  position: relative;
+  min-width: 0;
+}
+.screen-explorer__grip {
+  position: absolute;
+  top: 50%;
+  left: -16px;
+  display: grid;
+  place-items: center;
   width: 16px;
-  height: 16px;
+  height: 24px;
+  margin-top: -12px;
   color: var(--ink3);
   cursor: grab;
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+.screen-explorer__grip svg {
+  width: 16px;
+  height: 16px;
+}
+.screen-explorer__grip:hover {
+  color: var(--ink);
+}
+[draggable="false"] > .screen-explorer__grip {
+  display: none;
+}
+@media (hover: hover) {
+  .screen-explorer__movable:hover > .screen-explorer__grip,
+  .screen-explorer__rule:hover > .screen-explorer__grip {
+    opacity: 1;
+  }
+}
+.screen-explorer__movable:focus-within > .screen-explorer__grip,
+.screen-explorer__rule:focus-within > .screen-explorer__grip,
+[data-dragged="true"] > .screen-explorer__grip {
+  opacity: 1;
 }
 .screen-explorer__panel .screen-explorer__rule .oik-field:nth-of-type(2) .oik-select {
   width: auto;
@@ -5308,12 +5350,37 @@ tr.screen-source {
 .screen-explorer [data-dragged="true"] {
   opacity: 0.4;
 }
-.screen-explorer [data-drop="before"] {
-  box-shadow: 0 -2px 0 0 var(--ink);
+/* The line where it goes: in the gap before a field, or after the last, as
+   Power BI's field wells and Notion's lists draw it; an empty place's add
+   button is outlined instead. */
+.screen-explorer [data-drop="before"],
+.screen-explorer [data-drop="after"] {
+  position: relative;
 }
-.screen-explorer [data-drop="end"] {
-  box-shadow: inset 0 -2px 0 0 var(--ink);
+.screen-explorer [data-drop="before"]::before,
+.screen-explorer [data-drop="after"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+  pointer-events: none;
 }
+.screen-explorer [data-drop="before"]::before {
+  top: -4px;
+}
+.screen-explorer [data-drop="after"]::after {
+  bottom: -4px;
+}
+.screen-explorer [data-drop="end"] > .oik-menu .oik-button,
+.screen-explorer [data-drop="end"] > .screen-explorer__add {
+  border-style: solid;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
 /* What a comparison could not be drawn against: one line under the chart, cut short (the whole on hover). */
 .screen-explorer__missing {
   display: flex;
@@ -5508,6 +5575,12 @@ tr.screen-source {
   border-radius: var(--r-btn);
   background: var(--raised);
   overflow: hidden;
+}
+/* A filter in effect, set apart from one that keeps everything (All Time,
+   Any), as Metabase's and Notion's filters in effect are. */
+.screen-explorer__chip.screen-explorer__chip--on {
+  border-color: var(--ink);
+  background: var(--active);
 }
 .screen-explorer__chip .oik-menu {
   display: flex;
@@ -5717,11 +5790,33 @@ tr.screen-source {
   font: var(--text-small);
   font-weight: 500;
 }
-/* A range of its own: its first and last day, side by side. */
+/* A range of its own: its first and last day, side by side, each with its time for a timestamp. */
 .screen-explorer__days {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-2);
+}
+.screen-explorer__moment {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  min-width: 0;
+}
+/* The last few of a unit: how many, and of what. */
+.screen-explorer__last {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.screen-explorer__last .oik-input {
+  width: 100%;
+  min-width: 0;
+}
+/* What is wrong with what was typed, under it. */
+.screen-explorer__wrong {
+  margin: 0;
+  color: var(--signal);
+  font: var(--text-small);
 }
 .screen-explorer__days .oik-input {
   width: 100%;
@@ -5826,6 +5921,11 @@ tr.screen-source {
   overflow-y: auto;
   list-style: none;
 }
+/* Select All, set apart from the values by a line. */
+.screen-explorer__all {
+  padding-bottom: var(--space-2);
+  border-bottom: var(--bw) solid var(--line2);
+}
 .screen-explorer__filter-loading {
   height: 96px;
   border-radius: var(--r-btn);
@@ -5834,7 +5934,6 @@ tr.screen-source {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-3);
-  margin-top: var(--space-3);
 }
 /* One value (= ≠ > ≥ < ≤): its field as wide as the dialog. */
 .screen-explorer__range:has(> :only-child) {

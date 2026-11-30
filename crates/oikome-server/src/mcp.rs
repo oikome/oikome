@@ -631,9 +631,12 @@ fn chart_spec_schema() -> Value {
                 "properties": {
                     "column": { "type": "string" },
                     "grain": { "enum": ["year", "quarter", "month", "week", "day", "hour", "minute", "second"], "description": "hour, minute and second for a timestamp only." },
-                    "range": { "enum": ["all", "last7Days", "last30Days", "last90Days", "last365Days", "thisYear", "custom"], "description": "all when left out; custom is from from to to." },
-                    "from": { "type": "string", "description": "The first day of a custom range: 2026-08-01. Either end may be left out." },
-                    "to": { "type": "string", "description": "The last day of a custom range, itself included." }
+                    "range": { "enum": ["all", "today", "yesterday", "last7Days", "last30Days", "last90Days", "last365Days", "thisWeek", "lastWeek", "thisMonth", "lastMonth", "thisQuarter", "lastQuarter", "thisYear", "lastYear", "last", "custom"], "description": "all when left out. Recent days include today; this/last week, month, quarter and year are whole calendar periods; last is the last count of unit, today included; custom is from from to to." },
+                    "from": { "type": "string", "description": "The first day of a custom range: 2026-08-01, or a moment of a timestamp: 2026-08-01 18:30. Either end may be left out." },
+                    "to": { "type": "string", "description": "The last day of a custom range, itself included, or a moment." },
+                    "count": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "With last: how many of unit." },
+                    "unit": { "enum": ["day", "week", "month", "year"], "description": "With last." },
+                    "latest": { "type": "boolean", "description": "Count a relative range back from the latest day in the data instead of today." }
                 },
                 "required": ["column", "grain"],
                 "additionalProperties": false
@@ -684,9 +687,12 @@ fn chart_spec_schema() -> Value {
                             "type": "object",
                             "description": "Days of a column of time, as the time's range has them; from and to only with custom.",
                             "properties": {
-                                "range": { "enum": ["all", "last7Days", "last30Days", "last90Days", "last365Days", "thisYear", "custom"] },
+                                "range": { "enum": ["all", "today", "yesterday", "last7Days", "last30Days", "last90Days", "last365Days", "thisWeek", "lastWeek", "thisMonth", "lastMonth", "thisQuarter", "lastQuarter", "thisYear", "lastYear", "last", "custom"] },
                                 "from": { "type": "string" },
-                                "to": { "type": "string" }
+                                "to": { "type": "string" },
+                                "count": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                                "unit": { "enum": ["day", "week", "month", "year"] },
+                                "latest": { "type": "boolean" }
                             },
                             "required": ["range"],
                             "additionalProperties": false

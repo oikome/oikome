@@ -1802,9 +1802,18 @@ export type DateGrain = "year" | "quarter" | "month" | "week" | "day" | "hour" |
 export type ChartAggregate = "sum" | "average" | "median" | "min" | "max" | "count" | "distinct";
 
 /**
- * What part of its time a chart covers.
+ * What part of its time a chart covers, as BI tools offer it (PR 36): the
+ * recent days up to today, today itself included; a whole calendar period,
+ * this one or the one before; the last `count` of a `unit`; or from one day
+ * (or moment) to another. Relative to today, or to the latest day in the
+ * data when `latest` is set.
  */
-export type TimeRange = "all" | "last7Days" | "last30Days" | "last90Days" | "last365Days" | "thisYear" | "custom";
+export type TimeRange = "all" | "today" | "yesterday" | "last7Days" | "last30Days" | "last90Days" | "last365Days" | "thisWeek" | "lastWeek" | "thisMonth" | "lastMonth" | "thisQuarter" | "lastQuarter" | "thisYear" | "lastYear" | "last" | "custom";
+
+/**
+ * What a range of the last few is counted in.
+ */
+export type RangeUnit = "day" | "week" | "month" | "year";
 
 /**
  * A chart's time: a column of time (a date or a timestamp, as DuckDB read
@@ -1820,7 +1829,17 @@ from?: string,
 /**
  * The last day of a custom range, itself included.
  */
-to?: string, };
+to?: string,
+/**
+ * With `range: "last"`: how many of `unit` back, today's included.
+ */
+count?: number, unit?: RangeUnit,
+/**
+ * A relative range counted back from the latest day in the data rather
+ * than today, as Power BI's date picker can: data brought in now and
+ * then has nothing in "the last 30 days" otherwise.
+ */
+latest?: boolean, };
 
 /**
  * A dimension: a column the rows are grouped by, together with the time and
@@ -1915,7 +1934,17 @@ export type TextMatch = "contains" | "notContains" | "startsWith" | "endsWith";
  * Days of a column of time, as a chart's time range has them: recent
  * days, this year, or from one day to another (`custom`, either end open).
  */
-export type ChartDates = { range: TimeRange, from?: string, to?: string, };
+export type ChartDates = { range: TimeRange, from?: string, to?: string,
+/**
+ * With `range: "last"`: how many of `unit` back, today's included.
+ */
+count?: number, unit?: RangeUnit,
+/**
+ * A relative range counted back from the latest day in the data rather
+ * than today, as Power BI's date picker can: data brought in now and
+ * then has nothing in "the last 30 days" otherwise.
+ */
+latest?: boolean, };
 
 /**
  * Groups kept by a metric's total (SQL's HAVING): the metric by its place
@@ -2077,7 +2106,12 @@ truncated: boolean, };
  * `analysis_values`: the values a column of an analysis table holds, to
  * choose a filter's from.
  */
-export type AnalysisValues = { space: string, table: string, column: string, };
+export type AnalysisValues = { space: string, table: string, column: string,
+/**
+ * Only the values containing this, whatever its case: a search over
+ * all of them, not just the first offered.
+ */
+search?: string, };
 
 /**
  * Why a derived analysis can be rebuilt, and whether its source shape changed.

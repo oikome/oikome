@@ -195,6 +195,7 @@ fn bindings() -> String {
         DateGrain,
         ChartAggregate,
         TimeRange,
+        RangeUnit,
         ChartTime,
         ChartDimension,
         ChartLevel,

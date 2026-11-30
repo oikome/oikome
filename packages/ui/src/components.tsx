@@ -577,7 +577,8 @@ export function Select({
 }: FieldProps & {
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string; disabled?: boolean }[];
+  /** `group`: options of one group named together (an optgroup), as they come. */
+  options: { value: string; label: string; disabled?: boolean; group?: string }[];
   /** A tile or avatar for the chosen option, shown inside the control. */
   leading?: ReactNode;
   /** The label beside the control, for a filter in a header. */
@@ -594,11 +595,21 @@ export function Select({
       <span className={cx("oik-select-wrap", leading !== undefined && "oik-select-wrap--leading")}>
         {leading !== undefined && <span className="oik-select-wrap__leading">{leading}</span>}
         <select id={id} className="oik-select" value={value} onChange={(e) => onChange(e.target.value)}>
-          {options.map((o) => (
-            <option key={o.value} value={o.value} disabled={o.disabled}>
-              {o.label}
-            </option>
-          ))}
+          {options
+            .reduce<{ group?: string; options: typeof options }[]>((runs, o) => {
+              const last = runs[runs.length - 1];
+              if (last && last.group === o.group) last.options.push(o);
+              else runs.push({ group: o.group, options: [o] });
+              return runs;
+            }, [])
+            .map((run, i) => {
+              const each = run.options.map((o) => (
+                <option key={o.value} value={o.value} disabled={o.disabled}>
+                  {o.label}
+                </option>
+              ));
+              return run.group === undefined ? each : <optgroup key={`${run.group}:${i}`} label={run.group}>{each}</optgroup>;
+            })}
         </select>
         <span className="oik-select-wrap__chevron" aria-hidden="true">
           <Icon name="updown" />
@@ -834,6 +845,111 @@ export interface MenuItem {
   hint?: string;
 }
 
+/**
+ * A small panel by the element that opened it, as Metabase's and Notion's
+ * filters open by their pills: a form, so Enter does what its primary
+ * button does; Escape or a click outside it closes it without doing it.
+ * `anchor` is the element, or how to find it once it is drawn.
+ */
+export function Popover({
+  anchor,
+  label,
+  onSubmit,
+  onClose,
+  footer,
+  children,
+}: {
+  anchor: HTMLElement | null | (() => HTMLElement | null);
+  label: string;
+  onSubmit: () => void;
+  onClose: () => void;
+  footer: ReactNode;
+  children: ReactNode;
+}) {
+  const pop = useRef<HTMLFormElement>(null);
+  // The latest anchor, however it is given, without placing it again on every draw.
+  const anchorRef = useRef(anchor);
+  anchorRef.current = anchor;
+  // And what closing it does as it is now, not as it was when it opened.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const find = () => {
+    const at = anchorRef.current;
+    return typeof at === "function" ? at() : at;
+  };
+  useLayoutEffect(() => {
+    const el = pop.current;
+    if (!el) return;
+    el.showPopover?.();
+    const place = () => {
+      const at = find()?.getBoundingClientRect();
+      if (!at) return;
+      el.style.maxHeight = "";
+      const natural = el.scrollHeight;
+      const roomBelow = window.innerHeight - 8 - (at.bottom + 6);
+      const roomAbove = at.top - 6 - 8;
+      const below = natural <= roomBelow || roomBelow >= roomAbove;
+      const room = Math.max(200, below ? roomBelow : roomAbove);
+      el.style.maxHeight = `${room}px`;
+      const height = Math.min(natural, room);
+      el.style.top = `${below ? at.bottom + 6 : at.top - 6 - height}px`;
+      el.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - 8 - el.offsetWidth))}px`;
+      el.dataset.side = below ? "below" : "above";
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    watch.observe(el);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+    // Placed once it opens, and again as it or the window changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    // Its first field takes the keyboard, as a dialog's does.
+    pop.current?.querySelector<HTMLElement>("input, select, textarea, button")?.focus();
+    const away = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!pop.current?.contains(target) && !find()?.contains(target)) closeRef.current();
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+    // Once, when it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // When it closes, the keyboard goes back to what opened it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => () => find()?.focus({ preventScroll: true }), []);
+  return (
+    <form
+      ref={pop}
+      className="oik-popover"
+      role="dialog"
+      aria-label={label}
+      popover="manual"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <div className="oik-popover__body">{children}</div>
+      <div className="oik-popover__foot">{footer}</div>
+    </form>
+  );
+}
+
 /** A menu's items in their groups, as they come: each run of one section together. */
 function sectionsOf(items: MenuItem[]): { section?: string; items: MenuItem[] }[] {
   const runs: { section?: string; items: MenuItem[] }[] = [];
@@ -857,9 +973,12 @@ export function Menu({
   label,
   items,
   trigger: shown,
+  search,
 }: {
   label: string;
   items: MenuItem[];
+  /** With more than eight items, a box above them that narrows them by name, named this. */
+  search?: string;
   /**
    * A named button instead of More. `chip`: a chosen item in a list (a
    * dimension, a metric), its text first and a chevron after, `label`
@@ -874,6 +993,10 @@ export function Menu({
   const list = useRef<HTMLUListElement>(null);
   const listId = useId();
   const named = shown !== undefined;
+  const [query, setQuery] = useState("");
+  const searchable = search !== undefined && items.length > 8;
+  const sought = query.trim().toLocaleLowerCase();
+  const visible = searchable && sought ? items.filter((item) => item.label.toLocaleLowerCase().includes(sought)) : items;
 
   useLayoutEffect(() => {
     const ul = list.current;
@@ -882,8 +1005,16 @@ export function Menu({
     ul.showPopover?.();
     const place = () => {
       const at = button.getBoundingClientRect();
-      const height = ul.offsetHeight;
-      const below = at.bottom + 6 + height <= window.innerHeight - 8 || at.top - 6 - height < 8;
+      // Below unless there is more room above; never taller than the
+      // room there is, the rest scrolled to.
+      ul.style.maxHeight = "";
+      const natural = ul.scrollHeight;
+      const roomBelow = window.innerHeight - 8 - (at.bottom + 6);
+      const roomAbove = at.top - 6 - 8;
+      const below = natural <= roomBelow || roomBelow >= roomAbove;
+      const room = Math.max(120, below ? roomBelow : roomAbove);
+      ul.style.maxHeight = `${room}px`;
+      const height = Math.min(natural, room);
       ul.style.top = `${below ? at.bottom + 6 : at.top - 6 - height}px`;
       // A More button sits at the end of a row: its list ends where it
       // does. A named button starts a toolbar: its list starts with it.
@@ -902,9 +1033,14 @@ export function Menu({
 
   useEffect(() => {
     if (!open) return;
-    // The chosen one, if it is a choice; else the first.
+    // The search box, when there is one; else the chosen item, if it is a
+    // choice; else the first.
     const at = root.current;
-    (at?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? at?.querySelector<HTMLButtonElement>('[role^="menuitem"]'))?.focus();
+    (
+      at?.querySelector<HTMLElement>(".oik-menu__search input") ??
+      at?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ??
+      at?.querySelector<HTMLButtonElement>('[role^="menuitem"]')
+    )?.focus();
     const away = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -914,12 +1050,28 @@ export function Menu({
 
   const close = () => {
     setOpen(false);
+    setQuery("");
     trigger.current?.focus();
   };
   const move = (e: KeyboardEvent<HTMLUListElement>) => {
     const all = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? []);
     const at = all.indexOf(document.activeElement as HTMLButtonElement);
     const focus = (i: number) => all[(i + all.length) % all.length]?.focus();
+    // In the search box, the keys write; down goes to what it found, Enter takes the first.
+    if (e.target instanceof HTMLInputElement) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        focus(0);
+      } else if (e.key === "Enter" && visible[0]) {
+        e.preventDefault();
+        close();
+        visible[0].onSelect();
+      }
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       close();
@@ -983,7 +1135,19 @@ export function Menu({
           popover="manual"
           onKeyDown={move}
         >
-          {sectionsOf(items).map(({ section, items: run }) => {
+          {searchable && (
+            <li role="none" className="oik-menu__search">
+              <input
+                type="search"
+                className="oik-input"
+                aria-label={search}
+                placeholder={search}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </li>
+          )}
+          {sectionsOf(visible).map(({ section, items: run }) => {
             const entries = run.flatMap((item) => [
               ...(item.apart ? [<li key={`apart:${item.label}`} role="separator" className="oik-menu__separator" />] : []),
               <li key={item.label} role="none">
@@ -1131,12 +1295,24 @@ function firstDay(locale: string): number {
  * and keeps a day within `min` and `max`. Arrow keys move a day or a week,
  * Page Up and Page Down a month, Enter picks, Escape closes.
  */
+/** A day as typed: 2026-08-01, 2026/8/1, 2026.8.1 or 20260801; none if it is not a real day. */
+function typedDay(text: string): string | undefined {
+  const t = text.trim();
+  const parts = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t) ?? /^(\d{4})(\d{2})(\d{2})$/.exec(t);
+  if (!parts) return undefined;
+  const [y, m, d] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  const day = new Date(y, m - 1, d);
+  if (day.getFullYear() !== y || day.getMonth() !== m - 1 || day.getDate() !== d) return undefined;
+  return isoDay(day);
+}
+
 export function DateField({
   label,
   value,
   onChange,
   min,
   max,
+  near,
   locale,
   words,
 }: {
@@ -1146,11 +1322,27 @@ export function DateField({
   onChange: (value: string | undefined) => void;
   min?: string;
   max?: string;
+  /** The day it opens at when none is chosen: the latest day there is data for, say. */
+  near?: string;
   locale: string;
-  words: { none: string; previous: string; next: string; today: string; clear: string };
+  words: {
+    none: string;
+    previous: string;
+    next: string;
+    today: string;
+    clear: string;
+    /** The month and year chosen from, and a day typed. */
+    month?: string;
+    year?: string;
+    typed?: string;
+    invalid?: string;
+  };
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  // A day typed (2026-08-01, 2026/8/1, 20260801), taken with Enter.
+  const [typed, setTyped] = useState("");
+  const [wrong, setWrong] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const chosen = dayOf(value);
@@ -1207,6 +1399,16 @@ export function DateField({
     setFocused(isoDay(next));
   };
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+    // A field of its own (the month, the year, a day typed) keeps its keys;
+    // Escape closes only the calendar, not what it is in.
+    if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+      return;
+    }
     const moves: Record<string, () => void> = {
       ArrowLeft: () => shift(-1),
       ArrowRight: () => shift(1),
@@ -1219,8 +1421,28 @@ export function DateField({
     const move = moves[e.key];
     if (move) {
       e.preventDefault();
+      e.stopPropagation();
       move();
     }
+  };
+  const take = () => {
+    const day = typedDay(typed);
+    if (day && allowed(day)) {
+      setWrong(false);
+      setTyped("");
+      pick(day);
+    } else {
+      setWrong(true);
+    }
+  };
+  // The years offered: those the range allows, else a span around today, and the one shown.
+  const thisYear = new Date().getFullYear();
+  const firstYear = Math.min(min ? Number(min.slice(0, 4)) : thisYear - 30, month.getFullYear());
+  const lastYear = Math.max(max ? Number(max.slice(0, 4)) : thisYear + 10, month.getFullYear());
+  const years = Array.from({ length: lastYear - firstYear + 1 }, (_, i) => firstYear + i);
+  const to = (year: number, monthIndex: number) => {
+    const next = new Date(year, monthIndex, Math.min(shown.getDate(), 28));
+    setFocused(isoDay(next));
   };
 
   // Six weeks from the week the month starts in.
@@ -1248,7 +1470,9 @@ export function DateField({
         aria-expanded={open}
         data-empty={chosen ? undefined : ""}
         onClick={() => {
-          setFocused(value ?? (min && today < min ? min : max && today > max ? max : today));
+          setFocused(value ?? near ?? (min && today < min ? min : max && today > max ? max : today));
+          setWrong(false);
+          setTyped("");
           setOpen((v) => !v);
         }}
       >
@@ -1261,10 +1485,49 @@ export function DateField({
             <button type="button" className="oik-date__nav oik-date__nav--back" aria-label={words.previous} onClick={() => shift(0, -1)}>
               <Icon name="chevron" />
             </button>
-            <span aria-live="polite">{new Intl.DateTimeFormat(locale, { year: "numeric", month: "long" }).format(month)}</span>
+            {/* The month and the year, each chosen at once, rather than paged to one month at a time. */}
+            <span className="oik-date__when" aria-live="polite">
+              <select aria-label={words.month ?? "Month"} value={month.getMonth()} onChange={(e) => to(month.getFullYear(), Number(e.target.value))}>
+                {Array.from({ length: 12 }, (_, m) => (
+                  <option key={m} value={m}>
+                    {new Intl.DateTimeFormat(locale, { month: "long" }).format(new Date(2000, m, 1))}
+                  </option>
+                ))}
+              </select>
+              <select aria-label={words.year ?? "Year"} value={month.getFullYear()} onChange={(e) => to(Number(e.target.value), month.getMonth())}>
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </span>
             <button type="button" className="oik-date__nav" aria-label={words.next} onClick={() => shift(0, 1)}>
               <Icon name="chevron" />
             </button>
+          </div>
+          <div className="oik-date__typing">
+            <input
+              className="oik-input"
+              inputMode="numeric"
+              placeholder="YYYY-MM-DD"
+              aria-label={words.typed ?? "Type a day"}
+              aria-invalid={wrong || undefined}
+              value={typed}
+              onChange={(e) => {
+                setTyped(e.target.value);
+                setWrong(false);
+                const day = typedDay(e.target.value);
+                if (day) setFocused(day);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  take();
+                }
+              }}
+            />
+            {wrong && <span className="oik-date__wrong">{words.invalid ?? "Not a day it can be"}</span>}
           </div>
           <div className="oik-date__grid" role="grid">
             {weekdays.map((w, i) => (

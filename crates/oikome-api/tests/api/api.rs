@@ -7489,6 +7489,18 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
     assert_eq!(value_of(&values, "2026-10", 2), None);
     let missing: Vec<Option<u32>> = values.series.iter().map(|s| s.missing).collect();
     assert_eq!(missing, [None, Some(2), Some(3)]);
+    // The time narrowed to October: September, outside it, is still the
+    // month before, as Power BI's time intelligence reads it.
+    let october = shown(serde_json::json!({
+        "chart": "column",
+        "time": {"column": "date", "grain": "month", "range": "custom", "from": "2026-10-01", "to": "2026-10-31"},
+        "metrics": [{"column": "amount", "aggregate": "sum", "show": "valueOfPrevious"}]
+    }))
+    .await
+    .unwrap();
+    assert_eq!(firsts(&october), ["2026-10"]);
+    near(value_of(&october, "2026-10", 0), 52.0);
+    assert!(october.query.sql.contains("LEFT JOIN h AS prev"));
     // By the day, also the same day a week and a month before (周同比,
     // 月同比): no day here has either, so each of the six days with rows
     // says so (the days between, with no rows, are not counted).
@@ -7643,6 +7655,55 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
     .await
     .unwrap();
     assert_eq!(september.matched, 3);
+    // Recent days include today and nothing after it: the last 7 are today
+    // and the 6 before.
+    let week = kept(serde_json::json!([
+        {"column": "date", "dates": {"range": "last7Days"}}
+    ]))
+    .await
+    .unwrap();
+    assert!(week.query.sql.contains("current_date - (INTERVAL 6 DAY)"));
+    assert!(week.query.sql.contains("< current_date + INTERVAL 1 DAY"));
+    // Counted from the latest day in the data (2026-10-09), as Power BI's
+    // date picker can: the last 7 days keep 2026-10-03 and 2026-10-09.
+    let latest = kept(serde_json::json!([
+        {"column": "date", "dates": {"range": "last7Days", "latest": true}}
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(latest.matched, 2);
+    assert!(latest
+        .query
+        .sql
+        .contains("(SELECT CAST(max(\"date\") AS DATE) FROM"));
+    // A whole calendar period, and the last few of a unit.
+    let last_month = kept(serde_json::json!([
+        {"column": "date", "dates": {"range": "lastMonth", "latest": true}}
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(last_month.matched, 3);
+    let two_months = kept(serde_json::json!([
+        {"column": "date", "dates": {"range": "last", "count": 2, "unit": "month", "latest": true}}
+    ]))
+    .await
+    .unwrap();
+    // 2026-08-10 to 2026-10-09: September's three and October's two.
+    assert_eq!(two_months.matched, 5);
+    // A custom range's ends may be moments of a timestamp.
+    let moments = kept(serde_json::json!([
+        {"column": "date", "dates": {"range": "custom", "from": "2026-09-14 00:00", "to": "2026-10-03 12:00"}}
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(moments.matched, 3);
+    // The last few need how many and of what.
+    let err = kept(serde_json::json!([
+        {"column": "date", "dates": {"range": "last", "count": 0, "unit": "day"}}
+    ]))
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Invalid, "{err:?}");
     // Groups kept by a metric's total: Books (42) and Groceries (60), then
     // Groceries alone; the rows the filters keep are still all of them.
     let by_total = |min: &str| {
@@ -8105,11 +8166,27 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
                 space: "household".into(),
                 table: "spending".into(),
                 column: "category".into(),
+                search: None,
             },
         )
         .await
         .unwrap();
     assert_eq!(values, ["Books", "Groceries", odd]);
+    // Searched among all the values, whatever the case.
+    let found = n
+        .api
+        .analysis_values(
+            &OWNER,
+            AnalysisValues {
+                space: "household".into(),
+                table: "spending".into(),
+                column: "category".into(),
+                search: Some("ROC".into()),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(found, ["Groceries"]);
 
     // A chart is kept with its table as a view, under a name: only a
     // chart's description. A table starts with one, by its first column of

@@ -52,7 +52,12 @@ export type IconName =
   | "up"
   | "upload"
   | "video"
-  | "warning";
+  | "warning"
+  | "text"
+  | "number"
+  | "calendar"
+  | "toggle"
+  | "sum";
 
 const PATHS: Record<IconName, ReactElement> = {
   activity: <path d="M3 12h4l3-7 4 14 3-7h4" />,
@@ -87,6 +92,23 @@ const PATHS: Record<IconName, ReactElement> = {
   ),
   rows: <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />,
   sort: <path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" />,
+  // What kind a column is, before its name in a picker: text, a number, a
+  // time, true or false; and a metric's total.
+  text: <path d="M5 6.5h14M12 6.5V19M9.5 19h5" />,
+  number: <path d="M10 4 8 20M16 4l-2 16M4.5 9h15M4 15h15" />,
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15" rx="2" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </>
+  ),
+  toggle: (
+    <>
+      <rect x="2.5" y="7" width="19" height="10" rx="5" />
+      <circle cx="16.5" cy="12" r="2.5" />
+    </>
+  ),
+  sum: <path d="M17.5 5h-11l6 7-6 7h11" />,
   drive: <path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.6 3.5 3.5 0 0 0 7 18.5z" />,
   folder: <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />,
   bucket: (

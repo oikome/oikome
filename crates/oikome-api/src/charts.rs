@@ -37,10 +37,10 @@ use oikome_semantic::rewrite::quote_ident;
 
 use crate::file_analysis::{ReadAs, SOURCE_FILE};
 use crate::{
-    AnalysisChart, AnalysisValues, Api, ApiError, Caller, ChartAggregate, ChartColumn, ChartFilter,
-    ChartGroup, ChartLevel, ChartLimit, ChartMetric, ChartQuery, ChartResult, ChartRows,
-    ChartSeries, ChartSpec, ChartableTable, ColumnType, DateGrain, MetricShow, TextMatch,
-    TimeRange,
+    AnalysisChart, AnalysisValues, Api, ApiError, Caller, ChartAggregate, ChartColumn, ChartDates,
+    ChartFilter, ChartGroup, ChartLevel, ChartLimit, ChartMetric, ChartQuery, ChartResult,
+    ChartRows, ChartSeries, ChartSpec, ChartTime, ChartableTable, ColumnType, DateGrain,
+    MetricShow, RangeUnit, TextMatch, TimeRange,
 };
 
 /// How much a chart may ask for.
@@ -536,64 +536,217 @@ fn metric(columns: &Columns, metric: &ChartMetric, from: &str) -> Result<String,
 }
 
 /// The days a range is from and to: only a custom range has them, whole
-/// days written 2026-08-01, in order.
-fn days_of(
-    range: TimeRange,
-    from: &Option<String>,
-    to: &Option<String>,
-) -> Result<(Option<NaiveDate>, Option<NaiveDate>), ApiError> {
-    let day = |text: &Option<String>| -> Result<Option<NaiveDate>, ApiError> {
-        text.as_deref()
-            .map(|t| {
-                NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d")
-                    .map_err(|_| ApiError::invalid(format!("{t} is not a day (2026-08-01)")))
-            })
-            .transpose()
-    };
-    let ends = (day(from)?, day(to)?);
-    if range != TimeRange::Custom && (ends.0.is_some() || ends.1.is_some()) {
-        return Err(ApiError::invalid(
-            "from and to are the ends of a custom range",
-        ));
-    }
-    if let (Some(from), Some(to)) = ends {
-        if from > to {
-            return Err(ApiError::invalid("a range ends after it starts"));
-        }
-    }
-    Ok(ends)
+/// One end of a custom range: a whole day, or a moment of a timestamp
+/// (`2026-08-01 18:30`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Day(NaiveDate),
+    Moment(NaiveDateTime),
 }
 
-/// The rows whose time `at` is within a range: recent days, this year, or
-/// whole days from one to another (the last one up to its end, for a
-/// timestamp too).
-fn within_range(
-    at: &str,
-    range: TimeRange,
-    ends: (Option<NaiveDate>, Option<NaiveDate>),
-    bound: &mut Bound,
-) -> Vec<String> {
-    let since = |days: u32| format!("{at} >= current_date - INTERVAL {days} DAY");
-    let mut out = Vec::new();
-    match range {
-        TimeRange::All => {}
-        TimeRange::Last7Days => out.push(since(7)),
-        TimeRange::Last30Days => out.push(since(30)),
-        TimeRange::Last90Days => out.push(since(90)),
-        TimeRange::Last365Days => out.push(since(365)),
-        TimeRange::ThisYear => out.push(format!("year({at}) = year(current_date)")),
-        TimeRange::Custom => {
-            if let Some(first) = ends.0 {
-                let day = bound.bind(Value::Text(first.format("%Y-%m-%d").to_string()));
-                out.push(format!("{at} >= CAST({day} AS DATE)"));
-            }
-            if let Some(last) = ends.1 {
-                let day = bound.bind(Value::Text(last.format("%Y-%m-%d").to_string()));
-                out.push(format!("{at} < CAST({day} AS DATE) + INTERVAL 1 DAY"));
-            }
+impl End {
+    fn day(self) -> NaiveDate {
+        match self {
+            End::Day(day) => day,
+            End::Moment(at) => at.date(),
         }
     }
-    out
+}
+
+/// A range of time as a chart's time or a filter on a column of time keeps
+/// it.
+struct Span<'a> {
+    range: TimeRange,
+    from: &'a Option<String>,
+    to: &'a Option<String>,
+    count: Option<u32>,
+    unit: Option<RangeUnit>,
+    latest: bool,
+}
+
+impl<'a> Span<'a> {
+    fn of_time(time: &'a ChartTime) -> Self {
+        Span {
+            range: time.range,
+            from: &time.from,
+            to: &time.to,
+            count: time.count,
+            unit: time.unit,
+            latest: time.latest == Some(true),
+        }
+    }
+
+    fn of_dates(dates: &'a ChartDates) -> Self {
+        Span {
+            range: dates.range,
+            from: &dates.from,
+            to: &dates.to,
+            count: dates.count,
+            unit: dates.unit,
+            latest: dates.latest == Some(true),
+        }
+    }
+
+    /// A custom range's ends, in order; the last few, how many of what.
+    fn ends(&self) -> Result<(Option<End>, Option<End>), ApiError> {
+        let end = |text: &Option<String>| -> Result<Option<End>, ApiError> {
+            let Some(text) = text.as_deref() else {
+                return Ok(None);
+            };
+            let t = text.trim();
+            for format in [
+                "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%d %H:%M",
+                "%Y-%m-%dT%H:%M:%S",
+                "%Y-%m-%dT%H:%M",
+            ] {
+                if let Ok(at) = NaiveDateTime::parse_from_str(t, format) {
+                    return Ok(Some(End::Moment(at)));
+                }
+            }
+            NaiveDate::parse_from_str(t, "%Y-%m-%d")
+                .map(|day| Some(End::Day(day)))
+                .map_err(|_| {
+                    ApiError::invalid(format!(
+                        "{t} is not a day (2026-08-01) or a moment (2026-08-01 18:30)"
+                    ))
+                })
+        };
+        let ends = (end(self.from)?, end(self.to)?);
+        if self.range != TimeRange::Custom && (ends.0.is_some() || ends.1.is_some()) {
+            return Err(ApiError::invalid(
+                "from and to are the ends of a custom range",
+            ));
+        }
+        if let (Some(from), Some(to)) = ends {
+            let first = match from {
+                End::Day(day) => day.and_hms_opt(0, 0, 0),
+                End::Moment(at) => Some(at),
+            };
+            let last = match to {
+                End::Day(day) => day.and_hms_opt(23, 59, 59),
+                End::Moment(at) => Some(at),
+            };
+            if first > last {
+                return Err(ApiError::invalid("a range ends after it starts"));
+            }
+        }
+        match (self.range, self.count, self.unit) {
+            (TimeRange::Last, Some(1..=1000), Some(_)) => {}
+            (TimeRange::Last, _, _) => {
+                return Err(ApiError::invalid(
+                    "the last few are 1 to 1000 days, weeks, months or years",
+                ))
+            }
+            (_, None, None) => {}
+            _ => {
+                return Err(ApiError::invalid(
+                    "count and unit are for a range of the last few",
+                ))
+            }
+        }
+        Ok(ends)
+    }
+}
+
+/// The rows whose time `at` is within a range, counted from `today` (the
+/// day itself, or the latest day in the data): the recent days with today
+/// itself included and nothing after it; a whole calendar period, this one
+/// or the one before; the last few days, weeks, months or years; or from
+/// one day or moment to another (a last day up to its end).
+fn within_range(
+    at: &str,
+    span: &Span,
+    ends: (Option<End>, Option<End>),
+    today: &str,
+    bound: &mut Bound,
+) -> Vec<String> {
+    let between =
+        |from: String, before: String| vec![format!("{at} >= {from}"), format!("{at} < {before}")];
+    // From `back` before today (today itself counted) up to today's end.
+    let recent = |back: String| {
+        between(
+            format!("{today} - ({back})"),
+            format!("{today} + INTERVAL 1 DAY"),
+        )
+    };
+    let days = |n: u32| recent(format!("INTERVAL {} DAY", n - 1));
+    let period = |unit: &str, length: &str, back: u32| {
+        let start = format!("CAST(date_trunc('{unit}', {today}) AS DATE)");
+        if back == 0 {
+            between(start.clone(), format!("{start} + INTERVAL {length}"))
+        } else {
+            between(format!("{start} - INTERVAL {length}"), start)
+        }
+    };
+    match span.range {
+        TimeRange::All => Vec::new(),
+        TimeRange::Today => between(today.to_string(), format!("{today} + INTERVAL 1 DAY")),
+        TimeRange::Yesterday => between(format!("{today} - INTERVAL 1 DAY"), today.to_string()),
+        TimeRange::Last7Days => days(7),
+        TimeRange::Last30Days => days(30),
+        TimeRange::Last90Days => days(90),
+        TimeRange::Last365Days => days(365),
+        TimeRange::ThisWeek => period("week", "7 DAY", 0),
+        TimeRange::LastWeek => period("week", "7 DAY", 1),
+        TimeRange::ThisMonth => period("month", "1 MONTH", 0),
+        TimeRange::LastMonth => period("month", "1 MONTH", 1),
+        TimeRange::ThisQuarter => period("quarter", "3 MONTH", 0),
+        TimeRange::LastQuarter => period("quarter", "3 MONTH", 1),
+        TimeRange::ThisYear => period("year", "1 YEAR", 0),
+        TimeRange::LastYear => period("year", "1 YEAR", 1),
+        TimeRange::Last => {
+            let n = span.count.unwrap_or(1).max(1);
+            match span.unit.unwrap_or(RangeUnit::Day) {
+                RangeUnit::Day => days(n),
+                RangeUnit::Week => days(n * 7),
+                // The day after the same day `n` months or years ago, to today.
+                RangeUnit::Month => recent(format!("INTERVAL {n} MONTH - INTERVAL 1 DAY")),
+                RangeUnit::Year => recent(format!("INTERVAL {n} YEAR - INTERVAL 1 DAY")),
+            }
+        }
+        TimeRange::Custom => {
+            let mut out = Vec::new();
+            match ends.0 {
+                Some(End::Day(first)) => {
+                    let day = bound.bind(Value::Text(first.format("%Y-%m-%d").to_string()));
+                    out.push(format!("{at} >= CAST({day} AS DATE)"));
+                }
+                Some(End::Moment(first)) => {
+                    let moment =
+                        bound.bind(Value::Text(first.format("%Y-%m-%d %H:%M:%S").to_string()));
+                    out.push(format!("{at} >= CAST({moment} AS TIMESTAMP)"));
+                }
+                None => {}
+            }
+            match ends.1 {
+                Some(End::Day(last)) => {
+                    let day = bound.bind(Value::Text(last.format("%Y-%m-%d").to_string()));
+                    out.push(format!("{at} < CAST({day} AS DATE) + INTERVAL 1 DAY"));
+                }
+                Some(End::Moment(last)) => {
+                    let moment =
+                        bound.bind(Value::Text(last.format("%Y-%m-%d %H:%M:%S").to_string()));
+                    out.push(format!("{at} <= CAST({moment} AS TIMESTAMP)"));
+                }
+                None => {}
+            }
+            out
+        }
+    }
+}
+
+/// The day a relative range counts back from: today, or the latest day of
+/// `column` in `table`.
+fn today_of(columns: &Columns, column: &str, table: &str, latest: bool) -> String {
+    if latest {
+        format!(
+            "(SELECT CAST(max({}) AS DATE) FROM {table})",
+            columns.value("", column)
+        )
+    } else {
+        "current_date".to_string()
+    }
 }
 
 /// A number a filter keeps from or up to.
@@ -624,6 +777,7 @@ fn like_pattern(how: TextMatch, text: &str) -> String {
 fn filter(
     columns: &Columns,
     filter: &ChartFilter,
+    table: &str,
     from: &str,
     bound: &mut Bound,
 ) -> Result<Option<String>, ApiError> {
@@ -685,8 +839,10 @@ fn filter(
         if !columns.is_time(name) {
             return Err(ApiError::invalid(format!("{name} is not a column of time")));
         }
-        let ends = days_of(dates.range, &dates.from, &dates.to)?;
-        let within = within_range(&column, dates.range, ends, bound);
+        let span = Span::of_dates(dates);
+        let ends = span.ends()?;
+        let today = today_of(columns, name, table, span.latest);
+        let within = within_range(&column, &span, ends, &today, bound);
         return Ok((!within.is_empty()).then(|| within.join(" AND ")));
     }
     // A period of a column of time: the rows whose time falls in it.
@@ -941,8 +1097,8 @@ impl Api {
         }
         // The time is a column of time, seen at a grain; any other column
         // is a dimension or a pivot, once.
-        // A custom range's ends are days, in order; other ranges have none.
-        let mut ends: (Option<NaiveDate>, Option<NaiveDate>) = (None, None);
+        // A custom range's ends are days or moments, in order; other ranges have none.
+        let mut ends: (Option<End>, Option<End>) = (None, None);
         if let Some(time) = &spec.time {
             columns.has(&time.column)?;
             if !columns.is_time(&time.column) {
@@ -957,7 +1113,7 @@ impl Api {
                     time.column
                 )));
             }
-            ends = days_of(time.range, &time.from, &time.to)?;
+            ends = Span::of_time(time).ends()?;
         }
         let mut seen: BTreeSet<&str> = spec.time.iter().map(|t| t.column.as_str()).collect();
         for d in spec.dimensions.iter().chain(&spec.pivots) {
@@ -982,20 +1138,31 @@ impl Api {
         let table_name = format!("{}.{}", quote_ident(space), quote_ident(table));
         let mut bound = Bound::default();
         // The rows kept, their columns read from `from`.
-        let conditions = |from: &str, bound: &mut Bound| -> Result<Vec<String>, ApiError> {
-            let mut out = Vec::new();
-            for each in &spec.filters {
-                if let Some(condition) = filter(&columns, each, from, bound)? {
-                    out.push(condition);
+        // Without `timed`, the time's own range and the filters on its column
+        // are left out: the earlier periods a comparison reads come from
+        // before them, as Power BI's time intelligence and Superset's time
+        // shift reach outside the range shown.
+        let conditions =
+            |from: &str, timed: bool, bound: &mut Bound| -> Result<Vec<String>, ApiError> {
+                let mut out = Vec::new();
+                let time_column = spec.time.as_ref().map(|t| t.column.as_str());
+                for each in &spec.filters {
+                    if !timed && Some(each.column.as_str()) == time_column {
+                        continue;
+                    }
+                    if let Some(condition) = filter(&columns, each, &table_name, from, bound)? {
+                        out.push(condition);
+                    }
                 }
-            }
-            if let Some(time) = &spec.time {
-                let at = columns.value(from, &time.column);
-                out.extend(within_range(&at, time.range, ends, bound));
-            }
-            Ok(out)
-        };
-        let kept = conditions("", &mut bound)?;
+                if let Some(time) = spec.time.as_ref().filter(|_| timed) {
+                    let at = columns.value(from, &time.column);
+                    let span = Span::of_time(time);
+                    let today = today_of(&columns, &time.column, &table_name, span.latest);
+                    out.extend(within_range(&at, &span, ends, &today, bound));
+                }
+                Ok(out)
+            };
+        let kept = conditions("", true, &mut bound)?;
         let where_of = |list: &[String]| {
             if list.is_empty() {
                 String::new()
@@ -1223,7 +1390,11 @@ impl Api {
                 format!("PARTITION BY {} ", by.join(", "))
             }
         };
-        let outer = |base: &str, top: Option<&str>| -> String {
+        // The earlier periods a comparison reads: from `earlier` (the same
+        // grouping without the time's own range) when the time is narrowed,
+        // else from the groups shown themselves.
+        let outer = |base: &str, top: Option<&str>, earlier: Option<&str>| -> String {
+            let from_earlier = if earlier.is_some() { "h" } else { "g" };
             let mut list: Vec<String> = along.iter().chain(&pivoted).cloned().collect();
             for (i, m) in metrics.iter().enumerate() {
                 let v = format!("g.{}", quote_ident(&raw(i)));
@@ -1310,7 +1481,7 @@ impl Api {
                         })
                         .collect();
                     joins.push_str(&format!(
-                        "\nLEFT JOIN g AS {at} ON {at}.\"__start\" = g.\"__start\" - INTERVAL {back}{}",
+                        "\nLEFT JOIN {from_earlier} AS {at} ON {at}.\"__start\" = g.\"__start\" - INTERVAL {back}{}",
                         same.iter().map(|c| format!(" AND {c}")).collect::<String>()
                     ));
                 }
@@ -1320,6 +1491,9 @@ impl Api {
                 steps.push(format!("top AS (\n{}\n)", indent(top, "  ")));
             }
             steps.push(format!("g AS (\n{}\n)", indent(base, "  ")));
+            if let Some(earlier) = earlier {
+                steps.push(format!("h AS (\n{}\n)", indent(earlier, "  ")));
+            }
             format!(
                 "WITH {}\nSELECT {}\nFROM g{joins}",
                 steps.join(",\n"),
@@ -1399,6 +1573,39 @@ impl Api {
         // One GROUP BY. Its order is the metric's, or the keys' own; or, when
         // a time has more periods than can be shown, the newest first, so
         // that the newest are the ones kept.
+        // A comparison over a time narrowed by its range or a filter on its
+        // column reads its earlier periods from outside them.
+        let narrowed = compared
+            && spec.time.as_ref().is_some_and(|t| {
+                t.range != TimeRange::All || spec.filters.iter().any(|f| f.column == t.column)
+            });
+        let wide = if narrowed {
+            conditions("", false, &mut bound)?
+        } else {
+            Vec::new()
+        };
+        let earlier_of = |from: &str, list: &[String]| -> Result<String, ApiError> {
+            let mut sql = format!(
+                "SELECT {}\nFROM {table_name}{}{}",
+                keys(from)
+                    .into_iter()
+                    .chain(totals(from)?)
+                    .chain(start(from))
+                    .collect::<Vec<_>>()
+                    .join(",\n       "),
+                if from.is_empty() { "" } else { " AS t" },
+                where_of(list)
+            );
+            if !group_by.is_empty() {
+                sql.push_str(&format!("\nGROUP BY {}", group_by.join(", ")));
+            }
+            Ok(sql)
+        };
+        let earlier_plain = if narrowed {
+            Some(earlier_of("", &wide)?)
+        } else {
+            None
+        };
         let plain = |newest: bool| -> Result<(String, Option<usize>), ApiError> {
             let mut order = Vec::new();
             if sorted {
@@ -1439,7 +1646,7 @@ impl Api {
             }
             sql.push_str(&having_plain);
             if shown {
-                sql = outer(&sql, None);
+                sql = outer(&sql, None, earlier_plain.as_deref());
             }
             if !order.is_empty() {
                 sql.push_str(&format!("\nORDER BY {}", order.join(", ")));
@@ -1519,7 +1726,13 @@ impl Api {
                 })
                 .collect();
             order.extend(group_by.clone());
-            let inner = conditions("t.", &mut bound)?;
+            let inner = conditions("t.", true, &mut bound)?;
+            let earlier_ranked = if narrowed {
+                let wide = conditions("t.", false, &mut bound)?;
+                Some(earlier_of("t.", &wide)?)
+            } else {
+                None
+            };
             // Every cell of the groups picked: they are as many as were chosen.
             let selected: Vec<String> = keys("t.")
                 .into_iter()
@@ -1542,7 +1755,7 @@ impl Api {
             let sql = if shown {
                 format!(
                     "{}\nORDER BY {}",
-                    outer(&cells, Some(&picked)),
+                    outer(&cells, Some(&picked), earlier_ranked.as_deref()),
                     order.join(", ")
                 )
             } else {
@@ -1645,7 +1858,10 @@ impl Api {
             });
             let found: Vec<&String> = groups.iter().filter_map(|g| g.keys[0].as_ref()).collect();
             let ranged = match ends {
-                (Some(from), Some(to)) => from.and_hms_opt(0, 0, 0).zip(to.and_hms_opt(23, 59, 59)),
+                (Some(from), Some(to)) => from
+                    .day()
+                    .and_hms_opt(0, 0, 0)
+                    .zip(to.day().and_hms_opt(23, 59, 59)),
                 _ => None,
             };
             let bounds = within.or(ranged).or_else(|| {
@@ -1706,13 +1922,30 @@ impl Api {
         };
         columns.has(&req.column)?;
         let column = columns.value("", &req.column);
+        // Searched, among all the values (a pattern bound, its own %, _ and \
+        // taken as they are), not only the first offered.
+        let mut bound = Bound::default();
+        let sought = match req
+            .search
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            Some(text) => {
+                let pattern = bound.bind(Value::Text(like_pattern(TextMatch::Contains, text)));
+                format!(" AND CAST({column} AS VARCHAR) ILIKE {pattern} ESCAPE '\\'")
+            }
+            None => String::new(),
+        };
         let sql = format!(
             "SELECT DISTINCT CAST({column} AS VARCHAR) AS value FROM {}.{} \
-             WHERE {column} IS NOT NULL ORDER BY 1 LIMIT {MAX_OFFERED}",
+             WHERE {column} IS NOT NULL{sought} ORDER BY 1 LIMIT {MAX_OFFERED}",
             quote_ident(&req.space),
             quote_ident(&req.table)
         );
-        let QueryResult::Batches { batches, .. } = self.session(None).sql(&sql).await? else {
+        let QueryResult::Batches { batches, .. } =
+            self.session(None).query_params(&sql, &bound.0).await?
+        else {
             return Ok(Vec::new());
         };
         Ok(batches

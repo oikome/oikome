@@ -238,6 +238,18 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await stop.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByRole("radio", { name: "utilities_water", exact: true })).toHaveCount(0);
     await expect(page.getByText("5 more can be created")).toBeVisible();
+    // The workbook's other sheet keeps its table and its name, listed again
+    // too; the sheet removed is offered under its own name and made again.
+    await page.reload();
+    await expect(page.getByRole("radio", { name: "utilities_electricity", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Create Analysis Tables…" }).click();
+    const again = page.getByRole("dialog", { name: "Choose Files to Analyze" });
+    await again.getByRole("checkbox", { name: "utilities_water" }).check();
+    await again.getByRole("button", { name: "Create 1 Table" }).click();
+    await expect(again).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "utilities_water", exact: true })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "utilities_electricity", exact: true })).toBeVisible();
+    await expect(page.getByText("5 more can be created")).toHaveCount(0);
     // A chart is described in the panel beside it (its dimensions along and
     // across, the time first, its metrics, filters) and what is chosen takes effect at once;
     // what it shows is computed by the node. Read as a table, its rows are
@@ -289,6 +301,20 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
         await adding.getByRole("button", { name: "Add", exact: true }).click();
         await expect(panel.getByRole("group", { name: "Metrics" })).toContainText("AVG(kwh)");
         await expect(result.locator("thead")).toContainText("AVG(kwh)");
+        // Fields move as BI tools move them: dragged onto another (before
+        // it), or with Alt+↑ and Alt+↓; the table follows.
+        const heads = () => result.locator("thead th").allInnerTexts();
+        const metricChips = panel.getByRole("group", { name: "Metrics" }).locator(".screen-explorer__chip");
+        // Dropped on the upper half of a field, it goes before it, a line
+        // showing where while it is dragged; on the lower half of the last, after it.
+        await metricChips.nth(1).dragTo(metricChips.nth(0), { targetPosition: { x: 20, y: 4 } });
+        await expect.poll(async () => (await heads()).slice(1)).toEqual(["AVG(kwh)", "COUNT(*)"]);
+        await metricChips.nth(0).dragTo(metricChips.nth(1), { targetPosition: { x: 20, y: 26 } });
+        await expect.poll(async () => (await heads()).slice(1)).toEqual(["COUNT(*)", "AVG(kwh)"]);
+        await metricChips.nth(1).dragTo(metricChips.nth(0), { targetPosition: { x: 20, y: 4 } });
+        await expect.poll(async () => (await heads()).slice(1)).toEqual(["AVG(kwh)", "COUNT(*)"]);
+        await panel.getByRole("button", { name: "How kwh is totalled" }).press("Alt+ArrowDown");
+        await expect.poll(async () => (await heads()).slice(1)).toEqual(["COUNT(*)", "AVG(kwh)"]);
         // Time is one dimension seen at a grain: rolled up to the year, then
         // zoomed into a quarter at a time, each zoom a filter on its period
         // that the panel shows; the path above steps back.
@@ -297,7 +323,9 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
         await point("2026", "Drill Down to 2026");
         await expect(result.locator("tbody tr")).toHaveCount(4);
         await expect(where).toContainText("2026");
-        await expect(panel.getByRole("group", { name: "Filters" })).toContainText("2026");
+        // The period kept is a filter: its field in the panel, what it keeps in the filter bar.
+        await expect(panel.getByRole("group", { name: "Filter Fields" })).toContainText("read_on");
+        await expect(page.getByRole("group", { name: "Filters", exact: true })).toContainText("read_on: 2026");
         await point("2026Q4", "Drill Down to 2026Q4");
         await expect(result.locator("tbody")).toContainText("2026-10");
         // Its days are the finest grain, and its other columns are numbers,
@@ -322,14 +350,40 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await expect(panel.getByRole("group", { name: "Rows" })).toContainText("date (Month)");
     await expect(result.locator("tbody tr").first()).toContainText("2025-01");
     await expect(result.locator("tbody tr").last()).toContainText("2026-11");
-    await expect(panel.getByLabel("Order")).toHaveValue("");
+    // No order of one's own: in time's own order.
+    const order = panel.getByRole("group", { name: "Order" });
+    await expect(order).toContainText("By Time");
+    const filterBar = page.getByRole("group", { name: "Filters", exact: true });
+    // Compared as Quick BI compares (同环比): by the month, the month before
+    // or the same month last year, each saying what it is compared with;
+    // shown as the difference as a share unless chosen otherwise. The twelve
+    // months of 2025 have no month a year before, and the chart says so.
+    await panel.getByRole("button", { name: "Number of Rows" }).click();
+    await expect(page.getByRole("menuitemradio", { name: /^Month over Month/ })).toContainText("vs. the month before");
+    await expect(page.getByRole("menuitemradio", { name: /^Same Day Last Week/ })).toHaveCount(0);
+    await page.getByRole("menuitemradio", { name: /^Same Month Last Year/ }).click();
+    await expect(result.locator("thead")).toContainText("COUNT(*) (Same Month Last Year - % Difference)");
+    await expect(page.locator(".screen-explorer__missing")).toContainText("12 months have no data from the same month last year to compare with.");
+    // Then its value, the same month last year's own count.
+    await panel.getByRole("button", { name: "Number of Rows" }).click();
+    await page.getByRole("menuitemradio", { name: /^Value/ }).click();
+    await expect(result.locator("thead")).toContainText("COUNT(*) (Same Month Last Year - Value)");
+    await expect(result.locator("tbody tr").first().locator("td").last()).toHaveText("–");
+    await expect(result.locator("tbody tr").last().locator("td").last()).not.toHaveText("–");
+    await panel.getByRole("button", { name: "Number of Rows" }).click();
+    await page.getByRole("menuitemradio", { name: "None" }).click();
+    await expect(result.locator("thead")).not.toContainText("Same Month Last Year");
+    await expect(page.locator(".screen-explorer__missing")).toHaveCount(0);
     // The months ordered by how many rows each has, the top five kept; then
     // back in time's own order, all of them.
     const firstTwo = async () => {
       const cells = result.locator("tbody tr td:last-child");
       return [Number(await cells.nth(0).innerText()), Number(await cells.nth(1).innerText())];
     };
-    await panel.getByLabel("Order").selectOption({ index: 1 });
+    // An order of its own, as BI tools have one: what by, then which way
+    // (a metric starts largest first).
+    await add("Add Sort", "COUNT(*)");
+    await expect(order.getByLabel("Direction")).toHaveValue("desc");
     // Ten of them, then a number of one's own; 1000, as at first, is chosen.
     await expect(panel.getByLabel("Row Limit", { exact: true })).toHaveValue("1000");
     await panel.getByLabel("Row Limit", { exact: true }).selectOption({ label: "10" });
@@ -344,21 +398,23 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await panel.getByLabel("Row Limit", { exact: true }).selectOption({ label: "All" });
     await expect(result.locator("tbody tr")).toHaveCount(23);
     await panel.getByLabel("Row Limit", { exact: true }).selectOption({ label: "1000" });
-    await panel.getByLabel("Order").selectOption({ index: 0 });
+    await order.getByRole("button", { name: "Remove COUNT(*)" }).click();
     await expect(result.locator("tbody tr").first()).toContainText("2025-01");
     // The time's range is a filter: here one of its own, the days chosen
     // from the app's calendar, either end open.
-    const timeRange = panel.getByRole("button", { name: "Time range of date", exact: true });
+    // In the filter bar above the chart, as Metabase's and Notion's filters
+    // are, set in a popover by its pill.
+    const timeRange = filterBar.getByRole("button", { name: "Time range of date", exact: true });
     await expect(timeRange).toContainText("All Time");
     await timeRange.click();
-    await page.getByRole("menuitemradio", { name: "Custom Range…" }).click();
     const ownDays = page.getByRole("dialog", { name: "Time range of date" });
+    await ownDays.getByLabel("Time Range").selectOption({ label: "Custom Range" });
     const pickDay = async (end, day) => {
       await ownDays.getByRole("button", { name: new RegExp(`^${end} `) }).click();
+      // The month and the year chosen at once, as the date pickers of BI tools have them.
       const calendar = page.getByRole("dialog", { name: end });
-      const now = new Date();
-      const back = (now.getFullYear() - Number(day.slice(0, 4))) * 12 + now.getMonth() + 1 - Number(day.slice(5, 7));
-      for (let i = 0; i < back; i++) await calendar.getByRole("button", { name: "Previous Month" }).click();
+      await calendar.getByLabel("Year", { exact: true }).selectOption(day.slice(0, 4));
+      await calendar.getByLabel("Month", { exact: true }).selectOption(String(Number(day.slice(5, 7)) - 1));
       await calendar.locator(`[data-day="${day}"]`).click();
       await expect(calendar).toHaveCount(0);
     };
@@ -368,15 +424,36 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await expect(timeRange).toContainText("2025-08-01 to 2025-08-31");
     await expect(result.locator("tbody tr")).toHaveCount(1);
     await expect(result.locator("tbody tr").first()).toContainText("2025-08");
+    // The last few months, counted back from the latest date in the data
+    // rather than today, as Power BI's relative dates can be; Enter is Done.
     await timeRange.click();
-    await page.getByRole("menuitemradio", { name: "All Time" }).click();
+    await ownDays.getByLabel("Time Range").selectOption({ label: "Last N…" });
+    await ownDays.getByLabel("Number", { exact: true }).fill("3");
+    await ownDays.getByLabel("Unit", { exact: true }).selectOption({ label: "Months" });
+    await ownDays.getByRole("checkbox", { name: "Count from the latest date in the data" }).check();
+    await ownDays.getByLabel("Number", { exact: true }).press("Enter");
+    await expect(ownDays).toHaveCount(0);
+    await expect(timeRange).toContainText("date: Last 3 Months (from latest date)");
+    await expect(result.locator("tbody tr").last()).toContainText("2026-11");
+    await expect.poll(() => result.locator("tbody tr").count()).toBeLessThanOrEqual(4);
+    // Taken off the chart, the time's range stays, a filter on its column;
+    // put back, it is the time's range again.
+    await panel.getByRole("button", { name: "Remove date" }).click();
+    await expect(filterBar.getByRole("button", { name: "Filter date" })).toContainText("date: Last 3 Months (from latest date)");
+    await add("Add to Rows", "date");
+    await expect(timeRange).toContainText("date: Last 3 Months (from latest date)");
+    await expect(filterBar.getByRole("button", { name: "Filter date" })).toHaveCount(0);
+    await timeRange.click();
+    await ownDays.getByLabel("Time Range").selectOption({ label: "All Time" });
+    await ownDays.getByRole("button", { name: "Done" }).click();
+    await expect(result.locator("tbody tr").first()).toContainText("2025-01");
     await expect(result.locator("tbody tr").last()).toContainText("2026-11");
     // A dimension takes effect at once: every month and category together,
     // ordered by the metric over all of them.
     await add("Add to Rows", "category");
     await expect(result.locator("thead")).toContainText("category");
     await expect.poll(() => result.locator("tbody tr").count()).toBeGreaterThan(23);
-    await panel.getByLabel("Order").selectOption({ index: 1 });
+    await add("Add Sort", "COUNT(*)");
     await expect.poll(async () => {
       const [most, next] = await firstTwo();
       return most >= next && most > 0;
@@ -419,7 +496,7 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await chartType("Table");
     await point("Groceries", "Drill Down by subcategory");
     await expect(where).toContainText("Groceries");
-    await expect(panel.getByRole("button", { name: "Filter category" })).toContainText("Groceries");
+    await expect(filterBar.getByRole("button", { name: "Filter category" })).toContainText("category: Groceries");
     await expect(result.locator("thead")).toContainText("subcategory");
     await point("Supermarket", "Drill Down by merchant");
     await expect(result.locator("thead")).toContainText("merchant");
@@ -443,10 +520,22 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await ticking.getByRole("button", { name: "Done" }).click();
     await expect(result.locator("tbody")).toContainText("Eating out");
     await expect(result.locator("tbody")).not.toContainText("Utilities");
+    // A filter added and cancelled is not added.
+    await add("Add Filter", "subcategory");
+    await page.getByRole("dialog", { name: "Filter subcategory" }).getByRole("button", { name: "Cancel" }).click();
+    await expect(panel.getByRole("group", { name: "Filter Fields" })).not.toContainText("subcategory");
+    await expect(filterBar.getByRole("button", { name: "Filter subcategory" })).toHaveCount(0);
     await add("Add Filter", "amount");
     const ranging = page.getByRole("dialog", { name: "Filter amount" });
-    await ranging.getByLabel("At least").fill("1");
-    await ranging.getByRole("button", { name: "Done" }).click();
+    // A number's condition by its symbol, as Notion and Airtable write one;
+    // what is not a number is said, and not taken.
+    await ranging.getByLabel("Condition").selectOption({ label: ">" });
+    await ranging.getByLabel("Value").fill("one");
+    await expect(ranging).toContainText("Enter a number, such as 1200 or -3.5.");
+    await expect(ranging.getByRole("button", { name: "Done" })).toBeDisabled();
+    await ranging.getByLabel("Value").fill("1");
+    await ranging.getByLabel("Value").press("Enter");
+    await expect(ranging).toHaveCount(0);
     // Any condition, as BI tools ask for one: merchants whose name contains
     // some text, whatever its case; then the groups by a metric's total.
     await add("Add Filter", "merchant");
@@ -454,12 +543,14 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await naming.getByLabel("Condition").selectOption({ label: "Contains" });
     await naming.getByLabel("Text").fill("CANTINHO");
     await naming.getByRole("button", { name: "Done" }).click();
-    await expect(panel.getByRole("button", { name: "Filter merchant" })).toContainText("Contains “CANTINHO”");
+    await expect(filterBar.getByRole("button", { name: "Filter merchant" })).toContainText("merchant: Contains “CANTINHO”");
+    await expect(filterBar.getByRole("button", { name: "Filter amount" })).toContainText("amount > 1");
     await expect(result.locator("tbody")).toContainText("Eating out");
     await expect(result.locator("tbody")).not.toContainText("Leisure");
     await add("Add Filter", "COUNT(*)");
     const counting = page.getByRole("dialog", { name: "Filter COUNT(*)" });
-    await counting.getByLabel("At least").fill("100");
+    await expect(counting.getByLabel("Condition")).toHaveValue("ge");
+    await counting.getByLabel("Value").fill("100");
     await counting.getByRole("button", { name: "Done" }).click();
     await expect(page.getByText("No rows match.")).toBeVisible();
     await panel.getByRole("button", { name: "Remove COUNT(*)" }).click();
@@ -474,7 +565,7 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await panel.getByRole("button", { name: "Number of Rows" }).click();
     await page.getByRole("menuitemradio", { name: "None" }).click();
     await expect(result.locator("thead")).not.toContainText("% of Row Total");
-    await panel.getByLabel("Order").selectOption({ index: 1 });
+    await add("Add Sort", "COUNT(*)");
     await panel.getByLabel("Row Limit", { exact: true }).selectOption({ label: "Custom" });
     await panel.getByLabel("Custom Row Limit").fill("5");
     await panel.getByLabel("Custom Row Limit").press("Enter");
@@ -503,7 +594,9 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await page.getByRole("radio", { name: "spending", exact: true }).click();
     await page.getByRole("button", { name: "Porto trip", exact: true }).click();
     await expect(panel.getByLabel("Chart Type")).toHaveValue("column");
-    await expect(panel.getByRole("button", { name: "Filter city" })).toContainText("Porto");
+    await expect(filterBar.getByRole("button", { name: "Filter city" })).toContainText("city: Porto");
+    // Kept as it was set: > is not read back as ≥.
+    await expect(filterBar.getByRole("button", { name: "Filter amount" })).toContainText("amount > 1");
     await page.getByRole("button", { name: "Actions for Porto trip" }).click();
     await page.getByRole("menuitem", { name: "Remove Chart…" }).click();
     await page.getByRole("dialog", { name: "Remove the chart Porto trip?" }).getByRole("button", { name: "Remove", exact: true }).click();

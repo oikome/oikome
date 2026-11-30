@@ -239,7 +239,12 @@ test("first run: name the data center and save its recovery key", async () => {
   await name.fill("Home");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await expect(page.getByRole("heading", { name: "Save Your Recovery Key" })).toBeVisible();
+  // Continue names the data center, prepares where collections go and adds
+  // the examples: real work, which on a shared CI runner, beside the
+  // acceptance workspace being seeded, takes longer than expect's 5 seconds.
+  await expect(page.getByRole("heading", { name: "Save Your Recovery Key" })).toBeVisible({
+    timeout: 30_000,
+  });
   const key = page.locator(".oik-copy__value").first();
   await expect(key).toHaveText(/^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/);
   // One crimson action at a time: Download until the key is stored, then Continue.

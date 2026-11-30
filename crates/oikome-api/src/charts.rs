@@ -37,10 +37,10 @@ use oikome_semantic::rewrite::quote_ident;
 
 use crate::file_analysis::{ReadAs, SOURCE_FILE};
 use crate::{
-    AnalysisChart, AnalysisValues, Api, ApiError, Caller, ChartAggregate, ChartColumn, ChartFilter,
-    ChartGroup, ChartLevel, ChartLimit, ChartMetric, ChartQuery, ChartResult, ChartRows,
-    ChartSeries, ChartSpec, ChartableTable, ColumnType, DateGrain, MetricShow, TextMatch,
-    TimeRange,
+    AnalysisChart, AnalysisValues, Api, ApiError, Caller, ChartAggregate, ChartColumn, ChartDates,
+    ChartFilter, ChartGroup, ChartLevel, ChartLimit, ChartMetric, ChartQuery, ChartResult,
+    ChartRows, ChartSeries, ChartSpec, ChartTime, ChartableTable, ColumnType, DateGrain,
+    MetricShow, RangeUnit, TextMatch, TimeRange,
 };
 
 /// How much a chart may ask for.
@@ -354,8 +354,9 @@ async fn cells_of(
 /// A metric as SQL writes it, and as it is named: `SUM(amount)`,
 /// `COUNT(DISTINCT member)`, `COUNT(*)`.
 /// A metric's name as the query shows it: its total as SQL writes it, and
-/// how it is shown, as the app names it (a period's change by the chart's
-/// grain: MoM for a month).
+/// how it is shown, as the app names it: `SUM(amount) (% of Total)`; one
+/// compared with an earlier period by what with, then what of it:
+/// `SUM(amount) (Month over Month - % Difference)` (月环比-变化率).
 fn metric_name(metric: &ChartMetric, grain: Option<DateGrain>) -> String {
     let total = match &metric.column {
         None => "COUNT(*)".to_string(),
@@ -366,44 +367,126 @@ fn metric_name(metric: &ChartMetric, grain: Option<DateGrain>) -> String {
     };
     match metric.show {
         None => total,
-        Some(show) => format!("{total} ({})", shown_as(show, grain)),
+        Some(show) => match comparison(show) {
+            Some((against, data)) => format!(
+                "{total} ({} - {})",
+                against.name(grain),
+                match data {
+                    Data::Value => "Value",
+                    Data::Difference => "Difference",
+                    Data::PercentDifference => "% Difference",
+                }
+            ),
+            None => format!("{total} ({})", shown_as(show)),
+        },
     }
 }
 
-/// How a metric is shown, in the words BI tools and finance use: % of
-/// Total, YoY %, Running Total. A change from the period before is named
-/// by the grain (YoY, QoQ, MoM, WoW, DoD; PoP finer than a day).
-fn shown_as(show: MetricShow, grain: Option<DateGrain>) -> String {
-    let over = match grain {
-        Some(DateGrain::Year) => "YoY",
-        Some(DateGrain::Quarter) => "QoQ",
-        Some(DateGrain::Month) => "MoM",
-        Some(DateGrain::Week) => "WoW",
-        Some(DateGrain::Day) => "DoD",
-        _ => "PoP",
-    };
+/// How a metric is shown, in the words BI tools use: % of Total, Running
+/// Total.
+fn shown_as(show: MetricShow) -> &'static str {
     match show {
-        MetricShow::ShareOfAll => "% of Total".to_string(),
-        MetricShow::ShareOfRow => "% of Row Total".to_string(),
-        MetricShow::ShareOfColumn => "% of Column Total".to_string(),
-        MetricShow::ChangeFromPrevious => format!("{over} Change"),
-        MetricShow::GrowthFromPrevious => format!("{over} %"),
-        MetricShow::ChangeFromYearBefore => "YoY Change".to_string(),
-        MetricShow::GrowthFromYearBefore => "YoY %".to_string(),
-        MetricShow::RunningTotal => "Running Total".to_string(),
-        MetricShow::MovingAverage => "Moving Average".to_string(),
-        MetricShow::Rank => "Rank".to_string(),
+        MetricShow::ShareOfAll => "% of Total",
+        MetricShow::ShareOfRow => "% of Row Total",
+        MetricShow::ShareOfColumn => "% of Column Total",
+        MetricShow::RunningTotal => "Running Total",
+        MetricShow::MovingAverage => "Moving Average",
+        MetricShow::Rank => "Rank",
+        _ => "",
     }
 }
 
-/// Whether a metric is shown against an earlier period: the period before,
-/// or the same one a year before.
-fn over_time(show: Option<MetricShow>) -> Option<bool> {
-    match show {
-        Some(MetricShow::ChangeFromPrevious | MetricShow::GrowthFromPrevious) => Some(false),
-        Some(MetricShow::ChangeFromYearBefore | MetricShow::GrowthFromYearBefore) => Some(true),
-        _ => None,
+/// The earlier period a metric is compared with, as Quick BI offers them by
+/// the time's grain: the period before (日环比, 月环比…), the same day a week
+/// or a month before (周同比, 月同比; by the day only), or the same period a
+/// year before (年同比).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Against {
+    Previous,
+    WeekBefore,
+    MonthBefore,
+    YearBefore,
+}
+
+impl Against {
+    /// The step back to it from a period at `grain`.
+    fn back(self, grain: DateGrain) -> &'static str {
+        match self {
+            Against::Previous => steps_of(grain).1,
+            Against::WeekBefore => "7 DAY",
+            Against::MonthBefore => "1 MONTH",
+            Against::YearBefore => steps_of(grain).2,
+        }
     }
+
+    /// What the query calls the earlier period's row.
+    fn alias(self) -> &'static str {
+        match self {
+            Against::Previous => "prev",
+            Against::WeekBefore => "week_before",
+            Against::MonthBefore => "month_before",
+            Against::YearBefore => "ago",
+        }
+    }
+
+    /// Its name at `grain`, in the words finance uses: Month over Month,
+    /// Same Month Last Year; by the year, the year before is both.
+    fn name(self, grain: Option<DateGrain>) -> &'static str {
+        match (self, grain) {
+            (Against::Previous | Against::YearBefore, Some(DateGrain::Year)) => "Year over Year",
+            (Against::Previous, Some(DateGrain::Quarter)) => "Quarter over Quarter",
+            (Against::Previous, Some(DateGrain::Month)) => "Month over Month",
+            (Against::Previous, Some(DateGrain::Week)) => "Week over Week",
+            (Against::Previous, Some(DateGrain::Day)) => "Day over Day",
+            (Against::Previous, _) => "Period over Period",
+            (Against::WeekBefore, _) => "Same Day Last Week",
+            (Against::MonthBefore, _) => "Same Day Last Month",
+            (Against::YearBefore, Some(DateGrain::Quarter)) => "Same Quarter Last Year",
+            (Against::YearBefore, Some(DateGrain::Month)) => "Same Month Last Year",
+            (Against::YearBefore, Some(DateGrain::Week)) => "Same Week Last Year",
+            (Against::YearBefore, Some(DateGrain::Day)) => "Same Day Last Year",
+            (Against::YearBefore, _) => "Same Period Last Year",
+        }
+    }
+}
+
+/// What a rule of a chart's order goes by: a metric, by its place, or a key
+/// along the chart (the time, a dimension), by its place among the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ordered {
+    Metric(usize),
+    Key(usize),
+}
+
+/// What a comparison shows: the earlier period's value (具体数值), the
+/// difference from it (对比差值), or that difference as a share of it
+/// (差值百分比; of its size, as Tableau's Percent Difference divides, so a
+/// rise reads as a rise even from below zero).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Data {
+    Value,
+    Difference,
+    PercentDifference,
+}
+
+/// Whether a metric is compared with an earlier period, and how.
+fn comparison(show: MetricShow) -> Option<(Against, Data)> {
+    use MetricShow as S;
+    Some(match show {
+        S::ValueOfPrevious => (Against::Previous, Data::Value),
+        S::ChangeFromPrevious => (Against::Previous, Data::Difference),
+        S::GrowthFromPrevious => (Against::Previous, Data::PercentDifference),
+        S::ValueOfWeekBefore => (Against::WeekBefore, Data::Value),
+        S::ChangeFromWeekBefore => (Against::WeekBefore, Data::Difference),
+        S::GrowthFromWeekBefore => (Against::WeekBefore, Data::PercentDifference),
+        S::ValueOfMonthBefore => (Against::MonthBefore, Data::Value),
+        S::ChangeFromMonthBefore => (Against::MonthBefore, Data::Difference),
+        S::GrowthFromMonthBefore => (Against::MonthBefore, Data::PercentDifference),
+        S::ValueOfYearBefore => (Against::YearBefore, Data::Value),
+        S::ChangeFromYearBefore => (Against::YearBefore, Data::Difference),
+        S::GrowthFromYearBefore => (Against::YearBefore, Data::PercentDifference),
+        _ => return None,
+    })
 }
 
 /// A period's unit for `date_trunc`, how far back the period before is,
@@ -453,64 +536,217 @@ fn metric(columns: &Columns, metric: &ChartMetric, from: &str) -> Result<String,
 }
 
 /// The days a range is from and to: only a custom range has them, whole
-/// days written 2026-08-01, in order.
-fn days_of(
-    range: TimeRange,
-    from: &Option<String>,
-    to: &Option<String>,
-) -> Result<(Option<NaiveDate>, Option<NaiveDate>), ApiError> {
-    let day = |text: &Option<String>| -> Result<Option<NaiveDate>, ApiError> {
-        text.as_deref()
-            .map(|t| {
-                NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d")
-                    .map_err(|_| ApiError::invalid(format!("{t} is not a day (2026-08-01)")))
-            })
-            .transpose()
-    };
-    let ends = (day(from)?, day(to)?);
-    if range != TimeRange::Custom && (ends.0.is_some() || ends.1.is_some()) {
-        return Err(ApiError::invalid(
-            "from and to are the ends of a custom range",
-        ));
-    }
-    if let (Some(from), Some(to)) = ends {
-        if from > to {
-            return Err(ApiError::invalid("a range ends after it starts"));
-        }
-    }
-    Ok(ends)
+/// One end of a custom range: a whole day, or a moment of a timestamp
+/// (`2026-08-01 18:30`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Day(NaiveDate),
+    Moment(NaiveDateTime),
 }
 
-/// The rows whose time `at` is within a range: recent days, this year, or
-/// whole days from one to another (the last one up to its end, for a
-/// timestamp too).
-fn within_range(
-    at: &str,
-    range: TimeRange,
-    ends: (Option<NaiveDate>, Option<NaiveDate>),
-    bound: &mut Bound,
-) -> Vec<String> {
-    let since = |days: u32| format!("{at} >= current_date - INTERVAL {days} DAY");
-    let mut out = Vec::new();
-    match range {
-        TimeRange::All => {}
-        TimeRange::Last7Days => out.push(since(7)),
-        TimeRange::Last30Days => out.push(since(30)),
-        TimeRange::Last90Days => out.push(since(90)),
-        TimeRange::Last365Days => out.push(since(365)),
-        TimeRange::ThisYear => out.push(format!("year({at}) = year(current_date)")),
-        TimeRange::Custom => {
-            if let Some(first) = ends.0 {
-                let day = bound.bind(Value::Text(first.format("%Y-%m-%d").to_string()));
-                out.push(format!("{at} >= CAST({day} AS DATE)"));
-            }
-            if let Some(last) = ends.1 {
-                let day = bound.bind(Value::Text(last.format("%Y-%m-%d").to_string()));
-                out.push(format!("{at} < CAST({day} AS DATE) + INTERVAL 1 DAY"));
-            }
+impl End {
+    fn day(self) -> NaiveDate {
+        match self {
+            End::Day(day) => day,
+            End::Moment(at) => at.date(),
         }
     }
-    out
+}
+
+/// A range of time as a chart's time or a filter on a column of time keeps
+/// it.
+struct Span<'a> {
+    range: TimeRange,
+    from: &'a Option<String>,
+    to: &'a Option<String>,
+    count: Option<u32>,
+    unit: Option<RangeUnit>,
+    latest: bool,
+}
+
+impl<'a> Span<'a> {
+    fn of_time(time: &'a ChartTime) -> Self {
+        Span {
+            range: time.range,
+            from: &time.from,
+            to: &time.to,
+            count: time.count,
+            unit: time.unit,
+            latest: time.latest == Some(true),
+        }
+    }
+
+    fn of_dates(dates: &'a ChartDates) -> Self {
+        Span {
+            range: dates.range,
+            from: &dates.from,
+            to: &dates.to,
+            count: dates.count,
+            unit: dates.unit,
+            latest: dates.latest == Some(true),
+        }
+    }
+
+    /// A custom range's ends, in order; the last few, how many of what.
+    fn ends(&self) -> Result<(Option<End>, Option<End>), ApiError> {
+        let end = |text: &Option<String>| -> Result<Option<End>, ApiError> {
+            let Some(text) = text.as_deref() else {
+                return Ok(None);
+            };
+            let t = text.trim();
+            for format in [
+                "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%d %H:%M",
+                "%Y-%m-%dT%H:%M:%S",
+                "%Y-%m-%dT%H:%M",
+            ] {
+                if let Ok(at) = NaiveDateTime::parse_from_str(t, format) {
+                    return Ok(Some(End::Moment(at)));
+                }
+            }
+            NaiveDate::parse_from_str(t, "%Y-%m-%d")
+                .map(|day| Some(End::Day(day)))
+                .map_err(|_| {
+                    ApiError::invalid(format!(
+                        "{t} is not a day (2026-08-01) or a moment (2026-08-01 18:30)"
+                    ))
+                })
+        };
+        let ends = (end(self.from)?, end(self.to)?);
+        if self.range != TimeRange::Custom && (ends.0.is_some() || ends.1.is_some()) {
+            return Err(ApiError::invalid(
+                "from and to are the ends of a custom range",
+            ));
+        }
+        if let (Some(from), Some(to)) = ends {
+            let first = match from {
+                End::Day(day) => day.and_hms_opt(0, 0, 0),
+                End::Moment(at) => Some(at),
+            };
+            let last = match to {
+                End::Day(day) => day.and_hms_opt(23, 59, 59),
+                End::Moment(at) => Some(at),
+            };
+            if first > last {
+                return Err(ApiError::invalid("a range ends after it starts"));
+            }
+        }
+        match (self.range, self.count, self.unit) {
+            (TimeRange::Last, Some(1..=1000), Some(_)) => {}
+            (TimeRange::Last, _, _) => {
+                return Err(ApiError::invalid(
+                    "the last few are 1 to 1000 days, weeks, months or years",
+                ))
+            }
+            (_, None, None) => {}
+            _ => {
+                return Err(ApiError::invalid(
+                    "count and unit are for a range of the last few",
+                ))
+            }
+        }
+        Ok(ends)
+    }
+}
+
+/// The rows whose time `at` is within a range, counted from `today` (the
+/// day itself, or the latest day in the data): the recent days with today
+/// itself included and nothing after it; a whole calendar period, this one
+/// or the one before; the last few days, weeks, months or years; or from
+/// one day or moment to another (a last day up to its end).
+fn within_range(
+    at: &str,
+    span: &Span,
+    ends: (Option<End>, Option<End>),
+    today: &str,
+    bound: &mut Bound,
+) -> Vec<String> {
+    let between =
+        |from: String, before: String| vec![format!("{at} >= {from}"), format!("{at} < {before}")];
+    // From `back` before today (today itself counted) up to today's end.
+    let recent = |back: String| {
+        between(
+            format!("{today} - ({back})"),
+            format!("{today} + INTERVAL 1 DAY"),
+        )
+    };
+    let days = |n: u32| recent(format!("INTERVAL {} DAY", n - 1));
+    let period = |unit: &str, length: &str, back: u32| {
+        let start = format!("CAST(date_trunc('{unit}', {today}) AS DATE)");
+        if back == 0 {
+            between(start.clone(), format!("{start} + INTERVAL {length}"))
+        } else {
+            between(format!("{start} - INTERVAL {length}"), start)
+        }
+    };
+    match span.range {
+        TimeRange::All => Vec::new(),
+        TimeRange::Today => between(today.to_string(), format!("{today} + INTERVAL 1 DAY")),
+        TimeRange::Yesterday => between(format!("{today} - INTERVAL 1 DAY"), today.to_string()),
+        TimeRange::Last7Days => days(7),
+        TimeRange::Last30Days => days(30),
+        TimeRange::Last90Days => days(90),
+        TimeRange::Last365Days => days(365),
+        TimeRange::ThisWeek => period("week", "7 DAY", 0),
+        TimeRange::LastWeek => period("week", "7 DAY", 1),
+        TimeRange::ThisMonth => period("month", "1 MONTH", 0),
+        TimeRange::LastMonth => period("month", "1 MONTH", 1),
+        TimeRange::ThisQuarter => period("quarter", "3 MONTH", 0),
+        TimeRange::LastQuarter => period("quarter", "3 MONTH", 1),
+        TimeRange::ThisYear => period("year", "1 YEAR", 0),
+        TimeRange::LastYear => period("year", "1 YEAR", 1),
+        TimeRange::Last => {
+            let n = span.count.unwrap_or(1).max(1);
+            match span.unit.unwrap_or(RangeUnit::Day) {
+                RangeUnit::Day => days(n),
+                RangeUnit::Week => days(n * 7),
+                // The day after the same day `n` months or years ago, to today.
+                RangeUnit::Month => recent(format!("INTERVAL {n} MONTH - INTERVAL 1 DAY")),
+                RangeUnit::Year => recent(format!("INTERVAL {n} YEAR - INTERVAL 1 DAY")),
+            }
+        }
+        TimeRange::Custom => {
+            let mut out = Vec::new();
+            match ends.0 {
+                Some(End::Day(first)) => {
+                    let day = bound.bind(Value::Text(first.format("%Y-%m-%d").to_string()));
+                    out.push(format!("{at} >= CAST({day} AS DATE)"));
+                }
+                Some(End::Moment(first)) => {
+                    let moment =
+                        bound.bind(Value::Text(first.format("%Y-%m-%d %H:%M:%S").to_string()));
+                    out.push(format!("{at} >= CAST({moment} AS TIMESTAMP)"));
+                }
+                None => {}
+            }
+            match ends.1 {
+                Some(End::Day(last)) => {
+                    let day = bound.bind(Value::Text(last.format("%Y-%m-%d").to_string()));
+                    out.push(format!("{at} < CAST({day} AS DATE) + INTERVAL 1 DAY"));
+                }
+                Some(End::Moment(last)) => {
+                    let moment =
+                        bound.bind(Value::Text(last.format("%Y-%m-%d %H:%M:%S").to_string()));
+                    out.push(format!("{at} <= CAST({moment} AS TIMESTAMP)"));
+                }
+                None => {}
+            }
+            out
+        }
+    }
+}
+
+/// The day a relative range counts back from: today, or the latest day of
+/// `column` in `table`.
+fn today_of(columns: &Columns, column: &str, table: &str, latest: bool) -> String {
+    if latest {
+        format!(
+            "(SELECT CAST(max({}) AS DATE) FROM {table})",
+            columns.value("", column)
+        )
+    } else {
+        "current_date".to_string()
+    }
 }
 
 /// A number a filter keeps from or up to.
@@ -541,6 +777,7 @@ fn like_pattern(how: TextMatch, text: &str) -> String {
 fn filter(
     columns: &Columns,
     filter: &ChartFilter,
+    table: &str,
     from: &str,
     bound: &mut Bound,
 ) -> Result<Option<String>, ApiError> {
@@ -562,7 +799,7 @@ fn filter(
         )));
     }
     let exclude = filter.exclude == Some(true);
-    if exclude && filter.values.is_empty() {
+    if exclude && filter.values.is_empty() && !ranged {
         return Err(ApiError::invalid(format!(
             "the filter on {name} excludes values it does not name"
         )));
@@ -602,8 +839,10 @@ fn filter(
         if !columns.is_time(name) {
             return Err(ApiError::invalid(format!("{name} is not a column of time")));
         }
-        let ends = days_of(dates.range, &dates.from, &dates.to)?;
-        let within = within_range(&column, dates.range, ends, bound);
+        let span = Span::of_dates(dates);
+        let ends = span.ends()?;
+        let today = today_of(columns, name, table, span.latest);
+        let within = within_range(&column, &span, ends, &today, bound);
         return Ok((!within.is_empty()).then(|| within.join(" AND ")));
     }
     // A period of a column of time: the rows whose time falls in it.
@@ -665,13 +904,37 @@ fn filter(
             "{name} is not a number: choose the values to keep"
         )));
     }
-    let mut ends = Vec::new();
-    for (end, compare) in [(&filter.min, ">="), (&filter.max, "<=")] {
+    let range = range_of(
+        &column,
+        [
+            (&filter.min, filter.min_exclusive, ">=", ">"),
+            (&filter.max, filter.max_exclusive, "<=", "<"),
+        ],
+        bound,
+    )?;
+    // Outside the range (≠): the empty values are kept, as a value excluded is.
+    Ok(Some(if exclude {
+        format!("({column} IS NULL OR NOT ({range}))")
+    } else {
+        range
+    }))
+}
+
+/// A number between ends, either open, each end itself kept (≥, ≤) or left
+/// out (>, <), its value bound.
+fn range_of(
+    value: &str,
+    ends: [(&Option<String>, Option<bool>, &str, &str); 2],
+    bound: &mut Bound,
+) -> Result<String, ApiError> {
+    let mut out = Vec::new();
+    for (end, left_out, kept, open) in ends {
         let Some(text) = end else { continue };
-        let value = bound.bind(Value::Float64(number_of(text)?));
-        ends.push(format!("{column} {compare} {value}"));
+        let at = bound.bind(Value::Float64(number_of(text)?));
+        let compare = if left_out == Some(true) { open } else { kept };
+        out.push(format!("{value} {compare} {at}"));
     }
-    Ok(Some(ends.join(" AND ")))
+    Ok(out.join(" AND "))
 }
 
 /// The query as it runs, for the owner to read: its text, and the value
@@ -834,8 +1097,8 @@ impl Api {
         }
         // The time is a column of time, seen at a grain; any other column
         // is a dimension or a pivot, once.
-        // A custom range's ends are days, in order; other ranges have none.
-        let mut ends: (Option<NaiveDate>, Option<NaiveDate>) = (None, None);
+        // A custom range's ends are days or moments, in order; other ranges have none.
+        let mut ends: (Option<End>, Option<End>) = (None, None);
         if let Some(time) = &spec.time {
             columns.has(&time.column)?;
             if !columns.is_time(&time.column) {
@@ -850,7 +1113,7 @@ impl Api {
                     time.column
                 )));
             }
-            ends = days_of(time.range, &time.from, &time.to)?;
+            ends = Span::of_time(time).ends()?;
         }
         let mut seen: BTreeSet<&str> = spec.time.iter().map(|t| t.column.as_str()).collect();
         for d in spec.dimensions.iter().chain(&spec.pivots) {
@@ -875,20 +1138,31 @@ impl Api {
         let table_name = format!("{}.{}", quote_ident(space), quote_ident(table));
         let mut bound = Bound::default();
         // The rows kept, their columns read from `from`.
-        let conditions = |from: &str, bound: &mut Bound| -> Result<Vec<String>, ApiError> {
-            let mut out = Vec::new();
-            for each in &spec.filters {
-                if let Some(condition) = filter(&columns, each, from, bound)? {
-                    out.push(condition);
+        // Without `timed`, the time's own range and the filters on its column
+        // are left out: the earlier periods a comparison reads come from
+        // before them, as Power BI's time intelligence and Superset's time
+        // shift reach outside the range shown.
+        let conditions =
+            |from: &str, timed: bool, bound: &mut Bound| -> Result<Vec<String>, ApiError> {
+                let mut out = Vec::new();
+                let time_column = spec.time.as_ref().map(|t| t.column.as_str());
+                for each in &spec.filters {
+                    if !timed && Some(each.column.as_str()) == time_column {
+                        continue;
+                    }
+                    if let Some(condition) = filter(&columns, each, &table_name, from, bound)? {
+                        out.push(condition);
+                    }
                 }
-            }
-            if let Some(time) = &spec.time {
-                let at = columns.value(from, &time.column);
-                out.extend(within_range(&at, time.range, ends, bound));
-            }
-            Ok(out)
-        };
-        let kept = conditions("", &mut bound)?;
+                if let Some(time) = spec.time.as_ref().filter(|_| timed) {
+                    let at = columns.value(from, &time.column);
+                    let span = Span::of_time(time);
+                    let today = today_of(&columns, &time.column, &table_name, span.latest);
+                    out.extend(within_range(&at, &span, ends, &today, bound));
+                }
+                Ok(out)
+            };
+        let kept = conditions("", true, &mut bound)?;
         let where_of = |list: &[String]| {
             if list.is_empty() {
                 String::new()
@@ -982,11 +1256,22 @@ impl Api {
                     .get(each.metric as usize)
                     .ok_or_else(|| ApiError::invalid("the chart filters by a metric it has not"))?;
                 let total = metric(&columns, m, from)?;
-                for (end, compare) in [(&each.min, ">="), (&each.max, "<=")] {
-                    let Some(text) = end else { continue };
-                    let value = bound.bind(Value::Float64(number_of(text)?));
-                    out.push(format!("{total} {compare} {value}"));
+                let range = range_of(
+                    &total,
+                    [
+                        (&each.min, each.min_exclusive, ">=", ">"),
+                        (&each.max, each.max_exclusive, "<=", "<"),
+                    ],
+                    bound,
+                )?;
+                if range.is_empty() {
+                    continue;
                 }
+                out.push(if each.exclude == Some(true) {
+                    format!("NOT ({range})")
+                } else {
+                    range
+                });
             }
             Ok(if out.is_empty() {
                 String::new()
@@ -1041,11 +1326,37 @@ impl Api {
         };
         // A change over time compares a period with an earlier one: the time
         // must be along, and the first step keeps when each period starts.
-        let compared = metrics.iter().any(|m| over_time(m.show).is_some());
-        if compared && spec.time.is_none() {
-            return Err(ApiError::invalid(
-                "a change from an earlier period needs the time along the chart",
-            ));
+        let against: Vec<Option<(Against, Data)>> = metrics
+            .iter()
+            .map(|m| m.show.and_then(comparison))
+            .collect();
+        let compared = against.iter().any(Option::is_some);
+        if compared {
+            let Some(time) = spec.time.as_ref() else {
+                return Err(ApiError::invalid(
+                    "a comparison with an earlier period needs the time along the chart",
+                ));
+            };
+            // By the day at the finest, as Quick BI compares; the same day a
+            // week or a month before, by the day only.
+            if matches!(
+                time.grain,
+                DateGrain::Hour | DateGrain::Minute | DateGrain::Second
+            ) {
+                return Err(ApiError::invalid(
+                    "a comparison with an earlier period needs the time by the day or coarser",
+                ));
+            }
+            if time.grain != DateGrain::Day
+                && against
+                    .iter()
+                    .flatten()
+                    .any(|(a, _)| matches!(a, Against::WeekBefore | Against::MonthBefore))
+            {
+                return Err(ApiError::invalid(
+                    "the same day a week or a month before needs the time by the day",
+                ));
+            }
         }
         let start = |from: &str| -> Option<String> {
             let time = spec.time.as_ref().filter(|_| compared)?;
@@ -1079,7 +1390,11 @@ impl Api {
                 format!("PARTITION BY {} ", by.join(", "))
             }
         };
-        let outer = |base: &str, top: Option<&str>| -> String {
+        // The earlier periods a comparison reads: from `earlier` (the same
+        // grouping without the time's own range) when the time is narrowed,
+        // else from the groups shown themselves.
+        let outer = |base: &str, top: Option<&str>, earlier: Option<&str>| -> String {
+            let from_earlier = if earlier.is_some() { "h" } else { "g" };
             let mut list: Vec<String> = along.iter().chain(&pivoted).cloned().collect();
             for (i, m) in metrics.iter().enumerate() {
                 let v = format!("g.{}", quote_ident(&raw(i)));
@@ -1116,29 +1431,46 @@ impl Api {
                         "RANK() OVER ({}ORDER BY {v} DESC NULLS LAST)",
                         partition(&pivoted)
                     ),
-                    Some(MetricShow::ChangeFromPrevious) => format!("{v} - {}", earlier("prev")),
-                    Some(MetricShow::GrowthFromPrevious) => {
-                        format!("({v} - {p}) / NULLIF(ABS({p}), 0)", p = earlier("prev"))
-                    }
-                    Some(MetricShow::ChangeFromYearBefore) => format!("{v} - {}", earlier("ago")),
-                    Some(MetricShow::GrowthFromYearBefore) => {
-                        format!("({v} - {p}) / NULLIF(ABS({p}), 0)", p = earlier("ago"))
-                    }
+                    Some(show) => match comparison(show) {
+                        Some((a, Data::Value)) => earlier(a.alias()),
+                        Some((a, Data::Difference)) => format!("{v} - {}", earlier(a.alias())),
+                        Some((a, Data::PercentDifference)) => {
+                            format!("({v} - {p}) / NULLIF(ABS({p}), 0)", p = earlier(a.alias()))
+                        }
+                        None => v.clone(),
+                    },
                 };
                 list.push(format!(
                     "{value} AS {}",
                     quote_ident(&metric_name(m, grain))
                 ));
             }
-            // The period before, and the same one a year before: the same
-            // group's, joined by when it starts.
+            // Whether each compared metric's earlier period had rows, after
+            // the metrics: a period with none says so on the chart instead
+            // of drawing nothing (a growth from zero is empty too, but had
+            // rows).
+            for (i, a) in against.iter().enumerate() {
+                if let Some((a, _)) = a {
+                    list.push(format!(
+                        "CASE WHEN {}.\"__start\" IS NULL THEN 1 ELSE 0 END AS \"__missing{i}\"",
+                        a.alias()
+                    ));
+                }
+            }
+            // The earlier periods compared with: the same group's, joined by
+            // when it starts.
             let mut joins = String::new();
             if let Some(time) = spec.time.as_ref().filter(|_| compared) {
-                let (_, before, year) = steps_of(time.grain);
-                for (at, back, used) in [("prev", before, false), ("ago", year, true)] {
-                    if !metrics.iter().any(|m| over_time(m.show) == Some(used)) {
+                for a in [
+                    Against::Previous,
+                    Against::WeekBefore,
+                    Against::MonthBefore,
+                    Against::YearBefore,
+                ] {
+                    if !against.iter().flatten().any(|(used, _)| *used == a) {
                         continue;
                     }
+                    let (at, back) = (a.alias(), a.back(time.grain));
                     let same: Vec<String> = apart
                         .iter()
                         .map(|k| {
@@ -1149,7 +1481,7 @@ impl Api {
                         })
                         .collect();
                     joins.push_str(&format!(
-                        "\nLEFT JOIN g AS {at} ON {at}.\"__start\" = g.\"__start\" - INTERVAL {back}{}",
+                        "\nLEFT JOIN {from_earlier} AS {at} ON {at}.\"__start\" = g.\"__start\" - INTERVAL {back}{}",
                         same.iter().map(|c| format!(" AND {c}")).collect::<String>()
                     ));
                 }
@@ -1159,6 +1491,9 @@ impl Api {
                 steps.push(format!("top AS (\n{}\n)", indent(top, "  ")));
             }
             steps.push(format!("g AS (\n{}\n)", indent(base, "  ")));
+            if let Some(earlier) = earlier {
+                steps.push(format!("h AS (\n{}\n)", indent(earlier, "  ")));
+            }
             format!(
                 "WITH {}\nSELECT {}\nFROM g{joins}",
                 steps.join(",\n"),
@@ -1168,15 +1503,58 @@ impl Api {
         // An order and a number of groups are for what is along the chart,
         // its time and dimensions, as BI tools sort an axis: by a metric over
         // each whole group; else the time's own order, then the values.
-        let sort = if nk > 0 { spec.sort.as_ref() } else { None };
-        if let Some(sort) = sort {
-            if sort.metric as usize >= metrics.len() {
-                return Err(ApiError::invalid(
-                    "the chart is ordered by a metric it has not",
-                ));
-            }
-        }
-        let direction = |s: &crate::ChartSort| if s.descending { "DESC" } else { "ASC" };
+        // Rules in order, as Metabase and Notion keep several: each a metric
+        // or a column along (its place among the keys), the first ordering,
+        // the next ones ordering what is left equal.
+        let rules: Vec<(Ordered, &'static str)> = if nk > 0 {
+            spec.sort
+                .0
+                .iter()
+                .map(|rule| {
+                    let by = match (rule.metric, rule.column.as_deref()) {
+                        (Some(m), None) if (m as usize) < metrics.len() => {
+                            Ordered::Metric(m as usize)
+                        }
+                        (Some(_), None) => {
+                            return Err(ApiError::invalid(
+                                "the chart is ordered by a metric it has not",
+                            ))
+                        }
+                        (None, Some(column)) => match keyed.iter().position(|l| l.column == column)
+                        {
+                            Some(at) => Ordered::Key(at),
+                            None => {
+                                return Err(ApiError::invalid(
+                                    "the chart is ordered by a column that is not along it",
+                                ))
+                            }
+                        },
+                        _ => {
+                            return Err(ApiError::invalid(
+                                "an order is by a metric or by a column, one of them",
+                            ))
+                        }
+                    };
+                    Ok((by, if rule.descending { "DESC" } else { "ASC" }))
+                })
+                .collect::<Result<_, _>>()?
+        } else {
+            Vec::new()
+        };
+        let sorted = !rules.is_empty();
+        // The metrics an order totals over each whole group, by their place.
+        let ordering: Vec<usize> = rules
+            .iter()
+            .filter_map(|(by, _)| match by {
+                Ordered::Metric(m) => Some(*m),
+                Ordered::Key(_) => None,
+            })
+            .fold(Vec::new(), |mut once, m| {
+                if !once.contains(&m) {
+                    once.push(m);
+                }
+                once
+            });
         // How many groups: so many as chosen, all of them, or 1000.
         let limit = if nk > 0 { spec.limit } else { None };
         if limit == Some(ChartLimit::Count(0)) {
@@ -1191,18 +1569,55 @@ impl Api {
         // Pivots with an order or a number of groups: the groups along are
         // picked and ordered by their own totals first (an average or a
         // median over the whole group, not of a pivoted value within it).
-        let ranked = nc > 0 && nk > 0 && (sort.is_some() || chosen.is_some());
+        let ranked = nc > 0 && nk > 0 && (sorted || chosen.is_some());
         // One GROUP BY. Its order is the metric's, or the keys' own; or, when
         // a time has more periods than can be shown, the newest first, so
         // that the newest are the ones kept.
+        // A comparison over a time narrowed by its range or a filter on its
+        // column reads its earlier periods from outside them.
+        let narrowed = compared
+            && spec.time.as_ref().is_some_and(|t| {
+                t.range != TimeRange::All || spec.filters.iter().any(|f| f.column == t.column)
+            });
+        let wide = if narrowed {
+            conditions("", false, &mut bound)?
+        } else {
+            Vec::new()
+        };
+        let earlier_of = |from: &str, list: &[String]| -> Result<String, ApiError> {
+            let mut sql = format!(
+                "SELECT {}\nFROM {table_name}{}{}",
+                keys(from)
+                    .into_iter()
+                    .chain(totals(from)?)
+                    .chain(start(from))
+                    .collect::<Vec<_>>()
+                    .join(",\n       "),
+                if from.is_empty() { "" } else { " AS t" },
+                where_of(list)
+            );
+            if !group_by.is_empty() {
+                sql.push_str(&format!("\nGROUP BY {}", group_by.join(", ")));
+            }
+            Ok(sql)
+        };
+        let earlier_plain = if narrowed {
+            Some(earlier_of("", &wide)?)
+        } else {
+            None
+        };
         let plain = |newest: bool| -> Result<(String, Option<usize>), ApiError> {
             let mut order = Vec::new();
-            if let Some(sort) = sort {
-                order.push(format!(
-                    "{} {}",
-                    quote_ident(&metric_name(&metrics[sort.metric as usize], grain)),
-                    direction(sort)
-                ));
+            if sorted {
+                for (by, direction) in &rules {
+                    order.push(match by {
+                        Ordered::Metric(m) => format!(
+                            "{} {direction}",
+                            quote_ident(&metric_name(&metrics[*m], grain))
+                        ),
+                        Ordered::Key(at) => format!("{} {direction}", at + 1),
+                    });
+                }
                 order.extend(group_by.clone());
             } else if newest {
                 order.push("1 DESC".to_string());
@@ -1231,7 +1646,7 @@ impl Api {
             }
             sql.push_str(&having_plain);
             if shown {
-                sql = outer(&sql, None);
+                sql = outer(&sql, None, earlier_plain.as_deref());
             }
             if !order.is_empty() {
                 sql.push_str(&format!("\nORDER BY {}", order.join(", ")));
@@ -1266,23 +1681,29 @@ impl Api {
             let cut = picked_most
                 .map(|n| format!("\nLIMIT {n}"))
                 .unwrap_or_default();
-            let picked = match sort {
-                Some(sort) => format!(
-                    "SELECT {}, {} AS total\nFROM {table_name}{}\nGROUP BY {}\nORDER BY total {}{cut}",
-                    picked_keys.join(", "),
-                    metric(&columns, &metrics[sort.metric as usize], "")?,
-                    where_of(&kept),
-                    places(0..nk).join(", "),
-                    direction(sort),
-                ),
-                None => format!(
-                    "SELECT {}\nFROM {table_name}{}\nGROUP BY {}\nORDER BY {}{cut}",
-                    picked_keys.join(", "),
-                    where_of(&kept),
-                    places(0..nk).join(", "),
-                    places(0..nk).join(", "),
-                ),
-            };
+            // Each metric an order goes by, totalled over the whole group.
+            let mut picked_list = picked_keys.clone();
+            for &m in &ordering {
+                picked_list.push(format!(
+                    "{} AS total{m}",
+                    metric(&columns, &metrics[m], "")?
+                ));
+            }
+            let picked_order: Vec<String> = rules
+                .iter()
+                .map(|(by, direction)| match by {
+                    Ordered::Metric(m) => format!("total{m} {direction}"),
+                    Ordered::Key(at) => format!("{} {direction}", at + 1),
+                })
+                .chain(places(0..nk))
+                .collect();
+            let picked = format!(
+                "SELECT {}\nFROM {table_name}{}\nGROUP BY {}\nORDER BY {}{cut}",
+                picked_list.join(", "),
+                where_of(&kept),
+                places(0..nk).join(", "),
+                picked_order.join(", "),
+            );
             let joined: Vec<String> = keyed
                 .iter()
                 .map(|level| {
@@ -1294,20 +1715,34 @@ impl Api {
                 })
                 .collect();
             let mut by = group_by.clone();
-            let mut order = Vec::new();
+            by.extend(ordering.iter().map(|m| format!("top.total{m}")));
             // The groups' own totals, kept through the first step when shown.
-            let total = if shown { "g.\"__total\"" } else { "top.total" };
-            if let Some(sort) = sort {
-                by.push("top.total".to_string());
-                order.push(format!("{total} {}", direction(sort)));
-            }
+            let mut order: Vec<String> = rules
+                .iter()
+                .map(|(rule, direction)| match rule {
+                    Ordered::Metric(m) if shown => format!("g.\"__total{m}\" {direction}"),
+                    Ordered::Metric(m) => format!("top.total{m} {direction}"),
+                    Ordered::Key(at) => format!("{} {direction}", at + 1),
+                })
+                .collect();
             order.extend(group_by.clone());
-            let inner = conditions("t.", &mut bound)?;
+            let inner = conditions("t.", true, &mut bound)?;
+            let earlier_ranked = if narrowed {
+                let wide = conditions("t.", false, &mut bound)?;
+                Some(earlier_of("t.", &wide)?)
+            } else {
+                None
+            };
             // Every cell of the groups picked: they are as many as were chosen.
             let selected: Vec<String> = keys("t.")
                 .into_iter()
                 .chain(totals("t.")?)
-                .chain((shown && sort.is_some()).then(|| "top.total AS \"__total\"".to_string()))
+                .chain(
+                    ordering
+                        .iter()
+                        .filter(|_| shown)
+                        .map(|m| format!("top.total{m} AS \"__total{m}\"")),
+                )
                 .chain(start("t."))
                 .collect();
             let cells = format!(
@@ -1320,7 +1755,7 @@ impl Api {
             let sql = if shown {
                 format!(
                     "{}\nORDER BY {}",
-                    outer(&cells, Some(&picked)),
+                    outer(&cells, Some(&picked), earlier_ranked.as_deref()),
                     order.join(", ")
                 )
             } else {
@@ -1345,7 +1780,7 @@ impl Api {
         };
         // A time with more periods than are shown, in its own order: the
         // newest are shown (asked for newest first, then put back in order).
-        if truncated && timed && sort.is_none() && limit.is_none() && !ranked {
+        if truncated && timed && !sorted && limit.is_none() && !ranked {
             (sql, cap) = plain(true)?;
             cells = cells_of(session, &sql, &bound, nk, nc).await?;
             cells.sort_by(|a, b| (a.0[0].is_none(), &a.0[0]).cmp(&(b.0[0].is_none(), &b.0[0])));
@@ -1359,15 +1794,18 @@ impl Api {
             .into_iter()
             .collect();
         let nm = metrics.len();
-        let series: Vec<ChartSeries> = pivoted
+        let mut series: Vec<ChartSeries> = pivoted
             .iter()
             .flat_map(|pivot| {
                 (0..nm).map(|m| ChartSeries {
                     pivot: pivot.clone(),
                     metric: m as u32,
+                    missing: against[m].map(|_| 0),
                 })
             })
             .collect();
+        // The compared metrics, in the order their flags follow the totals.
+        let flagged: Vec<usize> = (0..nm).filter(|&m| against[m].is_some()).collect();
         let mut groups: Vec<ChartGroup> = Vec::new();
         let mut at: HashMap<Vec<Option<String>>, usize> = HashMap::new();
         for (keys, pivot, values) in cells {
@@ -1379,8 +1817,16 @@ impl Api {
                 groups.len() - 1
             });
             let first = pivoted.iter().position(|c| *c == pivot).unwrap_or(0) * nm;
-            for (m, value) in values.into_iter().enumerate() {
-                groups[i].values[first + m] = value;
+            let (totals, flags) = values.split_at(nm.min(values.len()));
+            for (m, value) in totals.iter().enumerate() {
+                groups[i].values[first + m] = *value;
+            }
+            for (&m, flag) in flagged.iter().zip(flags) {
+                if *flag == Some(1.0) {
+                    if let Some(missing) = series[first + m].missing.as_mut() {
+                        *missing += 1;
+                    }
+                }
             }
         }
         // The time alone, in its own order and all of it: its periods with
@@ -1388,13 +1834,16 @@ impl Api {
         // custom range, or from the first period found to the last (unless
         // that is more periods than can be shown).
         // (Not when groups are kept by a metric: an empty period is not one.)
-        if let (Some(time), 0, false, None, None, true) = (
+        if let (Some(time), 0, false, false, None, true) = (
             &spec.time,
             nd,
             truncated,
-            sort,
+            sorted,
             chosen,
-            spec.metric_filters.is_empty(),
+            // A metric's filter with no condition yet keeps every group.
+            spec.metric_filters
+                .iter()
+                .all(|f| f.min.is_none() && f.max.is_none()),
         ) {
             let within = spec.filters.iter().find_map(|f| {
                 f.period
@@ -1409,7 +1858,10 @@ impl Api {
             });
             let found: Vec<&String> = groups.iter().filter_map(|g| g.keys[0].as_ref()).collect();
             let ranged = match ends {
-                (Some(from), Some(to)) => from.and_hms_opt(0, 0, 0).zip(to.and_hms_opt(23, 59, 59)),
+                (Some(from), Some(to)) => from
+                    .day()
+                    .and_hms_opt(0, 0, 0)
+                    .zip(to.day().and_hms_opt(23, 59, 59)),
                 _ => None,
             };
             let bounds = within.or(ranged).or_else(|| {
@@ -1470,13 +1922,30 @@ impl Api {
         };
         columns.has(&req.column)?;
         let column = columns.value("", &req.column);
+        // Searched, among all the values (a pattern bound, its own %, _ and \
+        // taken as they are), not only the first offered.
+        let mut bound = Bound::default();
+        let sought = match req
+            .search
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            Some(text) => {
+                let pattern = bound.bind(Value::Text(like_pattern(TextMatch::Contains, text)));
+                format!(" AND CAST({column} AS VARCHAR) ILIKE {pattern} ESCAPE '\\'")
+            }
+            None => String::new(),
+        };
         let sql = format!(
             "SELECT DISTINCT CAST({column} AS VARCHAR) AS value FROM {}.{} \
-             WHERE {column} IS NOT NULL ORDER BY 1 LIMIT {MAX_OFFERED}",
+             WHERE {column} IS NOT NULL{sought} ORDER BY 1 LIMIT {MAX_OFFERED}",
             quote_ident(&req.space),
             quote_ident(&req.table)
         );
-        let QueryResult::Batches { batches, .. } = self.session(None).sql(&sql).await? else {
+        let QueryResult::Batches { batches, .. } =
+            self.session(None).query_params(&sql, &bound.0).await?
+        else {
             return Ok(Vec::new());
         };
         Ok(batches

@@ -1093,7 +1093,10 @@
   left: 0;
   min-width: 210px;
   margin: 0;
-  overflow: visible;
+  /* Never taller than the room there is (the component sets it); the rest scrolls. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--ink);
   padding: 6px;
   list-style: none;
@@ -1163,6 +1166,12 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* What a choice means, after its name: quieter, kept whole. */
+.oik-menu__hint {
+  flex: none;
+  color: var(--ink3);
+  font: var(--text-small);
 }
 /* A chip that opens a menu: what is chosen, then a chevron. */
 .oik-menu__chip {
@@ -1704,4 +1713,88 @@
   .oik-date__day {
     height: 40px;
   }
+}
+
+/* A menu's search box, above what it narrows. */
+.oik-menu__search {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  margin: -6px -6px 4px;
+  padding: 6px;
+  background: var(--raised);
+  border-bottom: var(--bw) solid var(--line2);
+}
+.oik-menu__search .oik-input {
+  width: 100%;
+}
+
+/* A panel by what opened it (a filter's pill): its fields, then its buttons. */
+.oik-popover {
+  position: fixed;
+  inset: auto;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 16px));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: 0 12px 32px rgba(20, 19, 16, 0.12);
+  animation: oik-drop 140ms var(--ease) both;
+}
+.oik-popover[data-side="above"] {
+  animation-name: oik-rise;
+}
+[data-theme="bold"] .oik-popover {
+  border-radius: 14px;
+  box-shadow: var(--sh-m);
+}
+.oik-popover__body {
+  display: grid;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.oik-popover__body .oik-field {
+  margin: 0;
+}
+.oik-popover__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--bw) solid var(--line2);
+}
+/* A calendar's month and year, each a choice; a day typed above its days. */
+.oik-date__when {
+  display: inline-flex;
+  gap: 4px;
+}
+.oik-date__when select {
+  padding: 2px 4px;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--r-field);
+  background: var(--raised);
+  color: var(--ink);
+  font: var(--text);
+}
+.oik-date__typing {
+  display: grid;
+  gap: 4px;
+  margin-bottom: var(--space-2);
+}
+.oik-date__typing .oik-input {
+  width: 100%;
+}
+.oik-date__wrong {
+  color: var(--signal);
+  font: var(--text-small);
 }

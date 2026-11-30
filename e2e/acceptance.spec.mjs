@@ -238,6 +238,18 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await stop.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByRole("radio", { name: "utilities_water", exact: true })).toHaveCount(0);
     await expect(page.getByText("5 more can be created")).toBeVisible();
+    // The workbook's other sheet keeps its table and its name, listed again
+    // too; the sheet removed is offered under its own name and made again.
+    await page.reload();
+    await expect(page.getByRole("radio", { name: "utilities_electricity", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Create Analysis Tables…" }).click();
+    const again = page.getByRole("dialog", { name: "Choose Files to Analyze" });
+    await again.getByRole("checkbox", { name: "utilities_water" }).check();
+    await again.getByRole("button", { name: "Create 1 Table" }).click();
+    await expect(again).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "utilities_water", exact: true })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "utilities_electricity", exact: true })).toBeVisible();
+    await expect(page.getByText("5 more can be created")).toHaveCount(0);
     // A chart is described in the panel beside it (its dimensions along and
     // across, the time first, its metrics, filters) and what is chosen takes effect at once;
     // what it shows is computed by the node. Read as a table, its rows are

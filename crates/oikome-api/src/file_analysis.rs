@@ -191,6 +191,12 @@ struct KeptTable {
     /// spreadsheet could not be read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sheet: Option<String>,
+    /// For a spreadsheet's table: every sheet of the spreadsheet worth a
+    /// table when it was read. While the file is unchanged its sheets are
+    /// these, whichever of them have tables, so the tables keep their names
+    /// (`<file>_<sheet>`) when some are made or removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    book: Vec<String>,
     /// Roles the owner chose, by column.
     #[serde(default)]
     roles: BTreeMap<String, FieldRole>,
@@ -294,6 +300,8 @@ enum Input {
         file: SheetFile,
         sheet: String,
         read: Option<Result<RecordBatch, String>>,
+        /// Every sheet of the spreadsheet worth a table.
+        book: Vec<String>,
     },
     /// A dataset, read where it is.
     Dataset(DatasetTable),
@@ -324,6 +332,13 @@ impl Input {
         match self {
             Input::Files(_) | Input::Dataset(_) => None,
             Input::Sheet { sheet, .. } => Some(sheet.clone()),
+        }
+    }
+
+    fn book(&self) -> Vec<String> {
+        match self {
+            Input::Files(_) | Input::Dataset(_) => Vec::new(),
+            Input::Sheet { book, .. } => book.clone(),
         }
     }
 }
@@ -392,6 +407,11 @@ fn sources_of(
     for (file, sheets) in books {
         let several = sheets.len() > 1;
         let stem = inplace::table_name(&file.path);
+        let book: Vec<String> = sheets
+            .iter()
+            .map(|(sheet, _)| sheet.clone())
+            .filter(|sheet| !sheet.is_empty())
+            .collect();
         for (sheet, read) in sheets {
             let base = if several {
                 inplace::name_for_table(&format!("{stem}_{sheet}"))
@@ -402,6 +422,7 @@ fn sources_of(
                 file: file.clone(),
                 sheet,
                 read,
+                book: book.clone(),
             };
             out.push((unique(base), input));
         }
@@ -515,15 +536,27 @@ impl Api {
         let mut books = Vec::new();
         for file in inplace::sheet_files(&self.catalog, &self.engines, &location).await? {
             let now = vec![KeptFile::from(&file)];
-            let known: Vec<_> = kept
+            let made: Vec<&KeptTable> = kept
                 .tables
                 .values()
-                .filter(|table| table.files == now)
-                .filter_map(|table| table.sheet.clone())
-                .map(|sheet| (sheet, None))
+                .filter(|table| table.files == now && table.sheet.is_some())
                 .collect();
-            if !known.is_empty() {
-                books.push((file, known));
+            // Unchanged since its tables were made: its sheets as they were
+            // read then, all of them, not only those with tables, so a sheet
+            // removed is offered again under its own name and the others
+            // keep theirs. Not read again; a sheet made later is read then.
+            // Tables kept before the sheets were noted, and a spreadsheet
+            // that could not be read, have it read.
+            let mut known: Vec<String> = Vec::new();
+            for table in &made {
+                for sheet in table.book.iter().chain(table.sheet.iter()) {
+                    if !sheet.is_empty() && !known.contains(sheet) {
+                        known.push(sheet.clone());
+                    }
+                }
+            }
+            if !made.is_empty() && made.iter().all(|table| !table.book.is_empty()) {
+                books.push((file, known.into_iter().map(|sheet| (sheet, None)).collect()));
                 continue;
             }
             match read_book(&file).await {
@@ -733,6 +766,7 @@ impl Api {
                 modified_ms: dataset.modified_ms,
             }],
             sheet: None,
+            book: Vec::new(),
             roles: was.map(|t| t.roles.clone()).unwrap_or_default(),
             types: was.map(|t| t.types.clone()).unwrap_or_default(),
             decimals: was.map(|t| t.decimals.clone()).unwrap_or_default(),
@@ -832,6 +866,14 @@ impl Api {
                 _ => None,
             };
             listed.push((name.clone(), input.paths(), sheet.clone(), dataset));
+            // A spreadsheet's table kept before its sheets were noted has them noted now.
+            let book = input.book();
+            if let Some(table) = kept.tables.get_mut(&name) {
+                if !book.is_empty() && table.sheet.is_some() && table.book != book {
+                    table.book = book.clone();
+                    changed = true;
+                }
+            }
             let entry = kept.tables.get(&name);
             let due = match entry {
                 // A dataset that could not be read is tried again.
@@ -859,7 +901,9 @@ impl Api {
             }
             let made = match input {
                 Input::Files(files) => self.make_table(&found, &name, &files).await,
-                Input::Sheet { file, sheet, read } => {
+                Input::Sheet {
+                    file, sheet, read, ..
+                } => {
                     self.make_sheet_table(&found, &name, &file, &sheet, read)
                         .await
                 }
@@ -869,6 +913,7 @@ impl Api {
                 Ok(rows) => KeptTable {
                     files: now,
                     sheet,
+                    book,
                     roles,
                     types: types.clone(),
                     decimals: decimals.clone(),
@@ -882,6 +927,7 @@ impl Api {
                 Err(e) => KeptTable {
                     files: now,
                     sheet,
+                    book,
                     roles,
                     types: types.clone(),
                     decimals: decimals.clone(),

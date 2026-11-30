@@ -2347,6 +2347,40 @@ async fn a_spreadsheet_s_sheets_become_analysis_tables() {
             ("budget_rates", Some("Rates"))
         ]
     );
+    let names = |found: &FileAnalysis| {
+        let mut names: Vec<String> = found.tables.iter().map(|t| t.name.clone()).collect();
+        names.sort();
+        names
+    };
+    let offered = |found: &FileAnalysis| {
+        found
+            .sources
+            .iter()
+            .map(|s| (s.name.clone(), s.sheet.clone()))
+            .collect::<Vec<_>>()
+    };
+    // One sheet made first: listed again, it keeps its name and its table,
+    // and the other is still offered under its own. (Before, the sheet made
+    // was taken for the file's only one, named after the file, and its
+    // table dropped.)
+    let first = n
+        .api
+        .build_analysis(
+            &OWNER,
+            BuildAnalysis {
+                space: "ledger".into(),
+                tables: vec!["budget_rates".into()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(names(&first), ["budget_rates"]);
+    let listed = n.api.file_analysis(&OWNER, ledger()).await.unwrap();
+    assert_eq!(names(&listed), ["budget_rates"]);
+    assert_eq!(
+        offered(&listed),
+        [("budget_spending".to_string(), Some("Spending".to_string()))]
+    );
     let made = n
         .api
         .build_analysis(
@@ -2417,6 +2451,58 @@ async fn a_spreadsheet_s_sheets_become_analysis_tables() {
         .value(0)
         .to_string();
     assert_eq!(usd, "1.08");
+
+    // One sheet's table removed: the other keeps its name, its table and its
+    // chart; the one removed is offered again under its own name and made
+    // again. (Before, the sheet left was renamed after the file, its table
+    // dropped, and making the table offered failed.)
+    let charts = |found: &FileAnalysis, name: &str| {
+        found
+            .tables
+            .iter()
+            .find(|t| t.name == name)
+            .map(|t| t.views.len())
+    };
+    let had = charts(&made, "budget_rates");
+    assert!(had.is_some_and(|n| n > 0), "a table starts with a chart");
+    let left = n
+        .api
+        .remove_analysis_table(
+            &OWNER,
+            AnalysisTableRef {
+                space: "ledger".into(),
+                table: "budget_spending".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(names(&left), ["budget_rates"]);
+    assert_eq!(charts(&left, "budget_rates"), had);
+    assert_eq!(
+        offered(&left),
+        [("budget_spending".to_string(), Some("Spending".to_string()))]
+    );
+    let listed = n.api.file_analysis(&OWNER, ledger()).await.unwrap();
+    assert_eq!(names(&listed), ["budget_rates"]);
+    let back = n
+        .api
+        .build_analysis(
+            &OWNER,
+            BuildAnalysis {
+                space: "ledger".into(),
+                tables: vec!["budget_spending".into()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(names(&back), ["budget_rates", "budget_spending"]);
+    let spending = back
+        .tables
+        .iter()
+        .find(|t| t.name == "budget_spending")
+        .unwrap();
+    assert_eq!((spending.rows, spending.problem.as_deref()), (3, None));
+    assert_eq!(charts(&back, "budget_rates"), had);
 
     // Saved with one sheet only, it is one table named after the file, and
     // the sheets' tables go.

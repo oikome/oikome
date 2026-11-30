@@ -455,6 +455,26 @@ async fn direct_file_tables_expose_only_their_relative_source_path() {
         .await
         .unwrap();
     assert_eq!(names(&rows), ["id"]);
+    // Named, it is there once, as Databricks' `SELECT *, _metadata` is;
+    // an outer query reads it through a subquery's star.
+    let rows = n
+        .owner
+        .sql("SELECT *, _source_file FROM \"rows.jsonl\" ORDER BY id")
+        .await
+        .unwrap();
+    assert_eq!(names(&rows), ["id", "_source_file"]);
+    let rows = n
+        .owner
+        .sql("SELECT s._source_file FROM (SELECT * FROM \"rows.jsonl\") s LIMIT 1")
+        .await
+        .unwrap();
+    assert_eq!(strings(&rows, 0), ["rows.jsonl"]);
+    let rows = n
+        .owner
+        .sql("SELECT * FROM \"rows.jsonl\" WHERE _source_file = 'rows.jsonl'")
+        .await
+        .unwrap();
+    assert_eq!(names(&rows), ["id"]);
     let described = n.owner.sql("DESCRIBE \"rows.jsonl\"").await.unwrap();
     assert_eq!(strings(&described, 0), ["id"]);
     let rows = n
@@ -470,6 +490,31 @@ async fn direct_file_tables_expose_only_their_relative_source_path() {
         .unwrap();
     assert_eq!(integers(&existing, 0), [3]);
     assert_eq!(strings(&existing, 1), ["existing.csv"]);
+    // For someone granted the table, a row policy may filter by it, and
+    // their star leaves it out too.
+    n.owner
+        .sql("GRANT SELECT ON SPACE objects TO alice")
+        .await
+        .unwrap();
+    n.owner
+        .sql(
+            "CREATE POLICY own_file ON objects.\"rows.jsonl\" TO alice \
+             USING (_source_file = 'rows.jsonl' AND id = 1)",
+        )
+        .await
+        .unwrap();
+    let alice = n.principal("alice");
+    let rows = alice
+        .sql("SELECT * FROM objects.\"rows.jsonl\"")
+        .await
+        .unwrap();
+    assert_eq!(names(&rows), ["id"]);
+    assert_eq!(integers(&rows, 0), [1]);
+    let rows = alice
+        .sql("SELECT *, _source_file FROM objects.\"rows.jsonl\"")
+        .await
+        .unwrap();
+    assert_eq!(names(&rows), ["id", "_source_file"]);
     // Across collections, DataFusion reads the star the same way.
     let across = n
         .owner

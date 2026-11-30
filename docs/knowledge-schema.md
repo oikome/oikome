@@ -148,6 +148,8 @@ In K1 the columns are flat, because DuckDB loads only flat Arrow columns into th
 
 Typed columns rather than a metadata blob: LlamaIndex and LangChain hide provenance in a JSON field, which cannot be indexed or filtered well.
 
+**In SQL (PR 35).** The chunks are `<collection>._index`, a read-only view of what search finds: each file's current conversion, without the chunks turned off, and only `chunk_id`, `channel`, `path`, `seq`, `heading`, `text`, `page`, `line_start`, `line_end` and the `vec_<model>` columns. `path` joins `oikome.files.path` and `_source_file`. The owner reads it; anyone else needs a grant on the whole collection and a collection without row policies (§9). The `_` prefix marks what Oikome adds, as on `_source_file`, and as Elasticsearch's `_id` and `_source` and ClickHouse's `_file` mark what the system adds.
+
 ### 5.2 `media`
 
 | Column | Meaning |
@@ -241,6 +243,7 @@ Grants stay the rule:
 - A whole-collection grant lets an assistant search that collection's knowledge.
 - Where a collection has column grants or row policies, each hit is read again as the assistant before it is returned, as search already does for in-place files (architecture §7.7). A hit it may not read is dropped, never summarized.
 - Lance search functions read the dataset directly, so only the node calls them, never an assistant's SQL.
+- `<collection>._index` (§5.1) is SQL over the same chunks. It cannot be read again row by row, so a principal reads it only with a whole-collection grant and while the collection has no row policy.
 - Every read is in Activity.
 
 ## 10. Versions, rebuilds and sharing

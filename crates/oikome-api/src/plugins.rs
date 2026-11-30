@@ -1431,7 +1431,9 @@ impl Api {
         use arrow_schema::{DataType, Field, Schema};
         let limit = limit.unwrap_or(MAX_ROWS).clamp(1, MAX_ROWS);
         let sql = format!(
-            "SELECT path, title, place, taken, credit FROM {}.{} WHERE kind = 'image' \
+            "SELECT path, metadata ->> 'title' AS title, metadata ->> 'place' AS place, \
+             metadata ->> 'taken' AS taken, metadata ->> 'credit' AS credit \
+             FROM {}.{} WHERE format IN ('jpg', 'jpeg', 'png', 'gif', 'webp') \
              ORDER BY taken DESC LIMIT {limit}",
             quote_ident(space),
             quote_ident(oikome_node::inplace::FILES)

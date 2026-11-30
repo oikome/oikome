@@ -39,7 +39,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
-use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use arrow_schema::SchemaRef;
 use oikome_catalog::{Location, LocationFormat, OikomeCatalog, StorageKind};
 use oikome_connect::folder::{captions_of, split_front_matter, wall_time, written_time, CAPTIONS};
 use oikome_engine::{FileFormat, TableSource};
@@ -55,6 +55,9 @@ use crate::secrets::SecretKind;
 
 /// The Space's table of its files.
 pub const FILES: &str = "files";
+/// A collection's index in SQL: the passages (and vectors) Build Index made
+/// of its files, read only. No table of a collection may take the name.
+pub const INDEX: &str = "_index";
 pub const IMAGE: &str = "image";
 pub const NOTE: &str = "note";
 pub const TABLE: &str = "table";
@@ -134,21 +137,7 @@ END;
 
 /// The columns of the `files` table, in order.
 pub fn files_schema() -> SchemaRef {
-    let text = |name: &str| Field::new(name, DataType::Utf8, true);
-    Arc::new(Schema::new(vec![
-        Field::new("path", DataType::Utf8, false),
-        Field::new("folder", DataType::Utf8, false),
-        Field::new("name", DataType::Utf8, false),
-        Field::new("kind", DataType::Utf8, false),
-        Field::new("size", DataType::Int64, false),
-        Field::new("modified", DataType::Utf8, false),
-        text("title"),
-        text("taken"),
-        text("written"),
-        text("place"),
-        text("credit"),
-        text("text"),
-    ]))
+    crate::file_object::schema()
 }
 
 /// The kind of a file, by its extension.
@@ -1302,7 +1291,13 @@ async fn fill(place: &Place, dir: &Path, budget: Option<Duration>) -> Result<usi
 
 /// Write the index's rows as the `files` table (a new generation, so a
 /// query reading the last one isn't cut short), and drop the one before.
-fn export(conn: &Connection, dir: &Path) -> Result<PathBuf, SessionError> {
+fn export(
+    catalog: &OikomeCatalog,
+    conn: &Connection,
+    dir: &Path,
+    location: &Location,
+) -> Result<PathBuf, SessionError> {
+    use arrow_array::TimestampMillisecondArray;
     use parquet::arrow::ArrowWriter;
     let generation: u64 = fact(conn, "generation")?
         .and_then(|g| g.parse().ok())
@@ -1315,47 +1310,75 @@ fn export(conn: &Connection, dir: &Path) -> Result<PathBuf, SessionError> {
     let mut writer = ArrowWriter::try_new(file, schema.clone(), None).map_err(io)?;
     let mut stmt = conn
         .prepare(
-            "SELECT path, folder, name, kind, size, modified, title, taken, written, place, \
-             credit, text FROM files ORDER BY path",
+            "SELECT f.path, f.folder, f.name, f.kind, f.size, f.modified_ms, f.title, f.taken, \
+             f.written, f.place, f.credit, f.text, t.width, t.height, f.state FROM files f \
+             LEFT JOIN thumbs t ON t.path = f.path ORDER BY f.path",
         )
         .map_err(sql)?;
     let mut rows = stmt.query([]).map_err(sql)?;
-    let mut texts: Vec<Vec<Option<String>>> = vec![Vec::new(); 12];
-    let mut sizes: Vec<i64> = Vec::new();
-    let flush = |texts: &mut Vec<Vec<Option<String>>>,
-                 sizes: &mut Vec<i64>,
-                 writer: &mut ArrowWriter<std::fs::File>|
-     -> Result<(), SessionError> {
-        if sizes.is_empty() {
-            return Ok(());
-        }
-        let columns: Vec<ArrayRef> = (0..12)
-            .map(|i| -> ArrayRef {
-                if i == 4 {
-                    Arc::new(Int64Array::from(std::mem::take(sizes)))
-                } else {
-                    Arc::new(StringArray::from(std::mem::take(&mut texts[i])))
-                }
-            })
-            .collect();
-        let batch = RecordBatch::try_new(files_schema(), columns).map_err(io)?;
-        writer.write(&batch).map_err(io)
-    };
+    let mut objects = Vec::new();
     while let Some(row) = rows.next().map_err(sql)? {
-        for (i, column) in texts.iter_mut().enumerate() {
-            if i != 4 {
-                column.push(row.get::<_, Option<String>>(i).map_err(sql)?);
-            }
-        }
-        sizes.push(row.get::<_, i64>(4).map_err(sql)?);
-        if sizes.len() == 8192 {
-            flush(&mut texts, &mut sizes, &mut writer)?;
-        }
+        let entry = FileEntry {
+            path: row.get(0).map_err(sql)?,
+            name: row.get(2).map_err(sql)?,
+            kind: row.get(3).map_err(sql)?,
+            size: u64::try_from(row.get::<_, i64>(4).map_err(sql)?).unwrap_or(0),
+            modified: String::new(),
+            modified_ms: row.get(5).map_err(sql)?,
+            title: row.get(6).map_err(sql)?,
+            taken: row.get(7).map_err(sql)?,
+            written: row.get(8).map_err(sql)?,
+            place: row.get(9).map_err(sql)?,
+            credit: row.get(10).map_err(sql)?,
+            text: row.get(11).map_err(sql)?,
+            thumbnail: false,
+            unreadable_table: row.get::<_, i64>(14).map_err(sql)? == INVALID_TABLE,
+        };
+        let width = row.get::<_, Option<u32>>(12).map_err(sql)?;
+        let height = row.get::<_, Option<u32>>(13).map_err(sql)?;
+        let dimensions = width.zip(height);
+        objects.push(crate::file_object::object(
+            catalog, location, &entry, dimensions,
+        ));
     }
-    flush(&mut texts, &mut sizes, &mut writer)?;
+    for rows in objects.chunks(8192) {
+        if rows.is_empty() {
+            continue;
+        }
+        let strings = |column: usize| -> ArrayRef {
+            Arc::new(StringArray::from(
+                rows.iter()
+                    .map(|row| row[column].as_str().map(str::to_string))
+                    .collect::<Vec<_>>(),
+            ))
+        };
+        let columns: Vec<ArrayRef> = vec![
+            strings(0),
+            strings(1),
+            strings(2),
+            strings(3),
+            strings(4),
+            Arc::new(Int64Array::from(
+                rows.iter()
+                    .map(|row| i64::try_from(row[5].as_u64().unwrap_or(0)).unwrap_or(i64::MAX))
+                    .collect::<Vec<_>>(),
+            )),
+            Arc::new(TimestampMillisecondArray::from(
+                rows.iter().map(|row| row[6].as_i64()).collect::<Vec<_>>(),
+            )),
+            strings(7),
+            strings(8),
+            strings(9),
+            strings(10),
+        ];
+        writer
+            .write(&RecordBatch::try_new(schema.clone(), columns).map_err(io)?)
+            .map_err(io)?;
+    }
     writer.close().map_err(io)?;
     std::fs::rename(&tmp, &path).map_err(io)?;
     set_fact(conn, "generation", &generation.to_string())?;
+    set_fact(conn, "files_schema_version", "2")?;
     if generation > 2 {
         let _ = std::fs::remove_file(dir.join(format!("files-{}.parquet", generation - 2)));
     }
@@ -1426,10 +1449,16 @@ pub async fn refresh(
         read = fill(&place, &dir, budget).await?;
     }
     let dir_owned = dir.clone();
+    let catalog_owned = catalog.clone();
+    let location_owned = location.clone();
     let files = tokio::task::spawn_blocking(move || {
         let conn = open_index(&dir_owned)?;
-        if changed || read > 0 || exported(&conn, &dir_owned)?.is_none() {
-            export(&conn, &dir_owned)?;
+        if changed
+            || read > 0
+            || exported(&conn, &dir_owned)?.is_none()
+            || fact(&conn, "files_schema_version")?.as_deref() != Some("2")
+        {
+            export(&catalog_owned, &conn, &dir_owned, &location_owned)?;
         }
         set_fact(&conn, "reachable", if reachable { "1" } else { "0" })?;
         if reachable {
@@ -1697,17 +1726,15 @@ pub async fn bound(
         else {
             continue;
         };
-        let mut name = table_name(&path);
-        let mut n = 2;
-        while taken.contains(&name) {
-            name = format!("{}_{n}", table_name(&path));
-            n += 1;
+        // The whole file name is the relation: rows.jsonl and rows.csv must
+        // not collapse into an unstable rows / rows_2 pair.
+        let name = name_of(&path).to_string();
+        // A data file whose rows cannot be read (a JSON file that is no
+        // table) is a file, not a table that fails: it is not listed.
+        if state == INVALID_TABLE {
+            continue;
         }
-        let source = if state == INVALID_TABLE {
-            TableSource::Unavailable {
-                message: format!("{path} is not a readable table"),
-            }
-        } else if !reachable {
+        let source = if !reachable {
             TableSource::Unavailable {
                 message: format!("{} can't be reached right now", place.label()),
             }
@@ -1717,10 +1744,18 @@ pub async fn bound(
                     if !safe_for_sql(&file) {
                         continue;
                     }
-                    TableSource::File { path: file, format }
+                    TableSource::File {
+                        path: file,
+                        format,
+                        source_file: Some(path.clone()),
+                    }
                 }
                 None => match cached(catalog, location, &place, &path, size, modified_ms).await {
-                    Ok(file) => TableSource::File { path: file, format },
+                    Ok(file) => TableSource::File {
+                        path: file,
+                        format,
+                        source_file: Some(path.clone()),
+                    },
                     Err(e) => TableSource::Unavailable {
                         message: e.to_string(),
                     },
@@ -2080,6 +2115,9 @@ pub struct FileEntry {
     /// A note's text: the start of it in a listing, all of it for one file.
     pub text: Option<String>,
     pub thumbnail: bool,
+    /// A data file whose rows cannot be read (a JSON file that is not a
+    /// table): SQL shows it as a file, and it is no table of its collection.
+    pub unreadable_table: bool,
 }
 
 /// A folder inside the folder listed, with the files under it: how many,
@@ -2143,11 +2181,12 @@ pub struct Listing {
 }
 
 const ENTRY_COLUMNS: &str = "f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, \
-     f.written, f.place, f.credit, f.text, t.path IS NOT NULL, f.modified_ms";
+     f.written, f.place, f.credit, f.text, t.path IS NOT NULL, f.modified_ms, f.state";
 
 /// The newest photos with a thumbnail under each folder inside `?1` (the
 /// top when `''`; `?2` its `LIKE` prefix), at most `?3` a folder, newest
-/// first, each with that folder's name as column 13.
+/// first, each with that folder's name as column 14 (after the entry's
+/// columns, [`ENTRY_COLUMNS`]).
 const COVER_PHOTOS: &str = "
 WITH under AS (
   SELECT f.rowid AS id, coalesce(f.taken, f.modified) AS at,
@@ -2161,7 +2200,7 @@ WITH under AS (
   SELECT id, child, row_number() OVER (PARTITION BY child ORDER BY at DESC, id) AS n FROM ranked
 )
 SELECT f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, f.written, f.place, f.credit,
-       f.text, t.path IS NOT NULL, f.modified_ms, n.child
+       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child
 FROM numbered n JOIN files f ON f.rowid = n.id LEFT JOIN thumbs t ON t.path = f.path
 WHERE n.n <= ?3 ORDER BY n.child, n.n";
 
@@ -2179,7 +2218,7 @@ WITH under AS (
   SELECT id, child, row_number() OVER (PARTITION BY child ORDER BY at DESC, id) AS n FROM ranked
 )
 SELECT f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, f.written, f.place, f.credit,
-       f.text, t.path IS NOT NULL, f.modified_ms, n.child
+       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child
 FROM numbered n JOIN files f ON f.rowid = n.id LEFT JOIN thumbs t ON t.path = f.path
 WHERE n.n <= ?3 ORDER BY n.child, n.n";
 
@@ -2198,7 +2237,7 @@ WITH under AS (
   SELECT id, child, row_number() OVER (PARTITION BY child ORDER BY at DESC, id) AS n FROM ranked
 )
 SELECT f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, f.written, f.place, f.credit,
-       f.text, t.path IS NOT NULL, f.modified_ms, n.child
+       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child
 FROM numbered n JOIN files f ON f.rowid = n.id LEFT JOIN thumbs t ON t.path = f.path
 WHERE n.n <= ?3 ORDER BY n.child, n.n";
 
@@ -2221,6 +2260,7 @@ fn entry_of(r: &rusqlite::Row<'_>, excerpt: Option<usize>) -> rusqlite::Result<F
         },
         thumbnail: r.get(11)?,
         modified_ms: r.get(12)?,
+        unreadable_table: r.get::<_, i64>(13)? == INVALID_TABLE,
     })
 }
 
@@ -2314,7 +2354,7 @@ pub fn list(
             let mut stmt = conn.prepare(sql_text).map_err(sql)?;
             let rows = stmt
                 .query_map(params![folder, prefix, per], |r| {
-                    Ok((r.get::<_, String>(13)?, entry_of(r, Some(240))?))
+                    Ok((r.get::<_, String>(14)?, entry_of(r, Some(240))?))
                 })
                 .map_err(sql)?;
             let mut taken: HashSet<String> = HashSet::new();
@@ -2486,6 +2526,22 @@ pub fn top_names(
     Ok(names)
 }
 
+/// A non-tabular file that SQL exposes as one file-object row.
+pub(crate) fn file_object_entry(
+    catalog: &OikomeCatalog,
+    location: &Location,
+    path: &str,
+) -> Result<Option<FileEntry>, SessionError> {
+    let Some(file) = file(catalog, location, path)? else {
+        return Ok(None);
+    };
+    // What reads as rows is a table of its own; a spreadsheet's sheets are
+    // read through the analysis tables made of them, so it answers as a file
+    // object that lists them.
+    let readable = (file.kind == TABLE && !file.unreadable_table) || file.kind == DATASET;
+    Ok((!readable).then_some(file))
+}
+
 pub fn file(
     catalog: &OikomeCatalog,
     location: &Location,
@@ -2599,6 +2655,22 @@ pub fn thumb(
     conn.query_row("SELECT jpeg FROM thumbs WHERE path = ?1", [path], |r| {
         r.get::<_, Vec<u8>>(0)
     })
+    .optional()
+    .map_err(sql)
+}
+
+/// The dimensions kept with a file's thumbnail, if it has one.
+pub(crate) fn dimensions(
+    catalog: &OikomeCatalog,
+    location: &Location,
+    path: &str,
+) -> Result<Option<(u32, u32)>, SessionError> {
+    let conn = open_index(&catalog.index_dir(location))?;
+    conn.query_row(
+        "SELECT width, height FROM thumbs WHERE path = ?1",
+        [path],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
     .optional()
     .map_err(sql)
 }

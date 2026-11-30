@@ -356,6 +356,16 @@ async fn rollback_hides_rows() {
         n.session.sql("BEGIN").await,
         Err(SessionError::NoDefaultSpace)
     ));
+    // Without a collection chosen, metadata asks for one rather than
+    // listing every collection's tables.
+    for sql in ["SHOW TABLES", "SHOW FILES"] {
+        let err = n.session.sql(sql).await.unwrap_err();
+        assert!(
+            matches!(err, SessionError::NoDefaultSpace)
+                && err.to_string().contains("USE <collection>"),
+            "{sql}: {err}"
+        );
+    }
 }
 
 #[tokio::test]

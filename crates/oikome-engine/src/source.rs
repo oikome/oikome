@@ -36,8 +36,13 @@ pub enum TableSource {
         batches: Vec<RecordBatch>,
     },
     /// A data file read where it is, each time the table is read (a folder
-    /// viewed in place, §7.7). The engine never writes it.
-    File { path: PathBuf, format: FileFormat },
+    /// viewed in place, §7.7). The engine never writes it. A direct file table
+    /// also exposes its collection-relative `source_file`.
+    File {
+        path: PathBuf,
+        format: FileFormat,
+        source_file: Option<String>,
+    },
     /// A Lance dataset another program wrote, read where it is: its latest
     /// version each time it is read (PR 31). The engine never writes it.
     LanceDataset { path: PathBuf },

@@ -24,6 +24,6 @@ pub mod space;
 pub use constants::*;
 pub use error::{CatalogError, CompactionError, OikomeError, Result, StorageError};
 pub use space::{
-    validate_space_name, AccessMode, CreateSpaceRequest, EngineKind, RemoteMode, SpaceFormat,
-    SpaceKind, SpaceUri,
+    is_reserved_space_name, validate_new_space_name, validate_space_name, AccessMode,
+    CreateSpaceRequest, EngineKind, RemoteMode, SpaceFormat, SpaceKind, SpaceUri, SYSTEM_SCHEMA,
 };

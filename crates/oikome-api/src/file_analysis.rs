@@ -570,6 +570,7 @@ impl Api {
                     TableSource::File {
                         path: local,
                         format: file.format,
+                        source_file: None,
                     },
                 )
                 .await

@@ -586,6 +586,81 @@ fn print_result(result: &QueryResult, raw: bool) -> Result<(), BoxError> {
     Ok(())
 }
 
+/// What `.help` (or `help`) prints: oiql's own commands, then the statements
+/// Oikome adds to DuckDB's SQL to find one's way around.
+const PROMPT_HELP: &str = "\
+.tables                 list the tables (SHOW TABLES)
+.files [folder]         list one folder's files (SHOW FILES)
+.schema <table>         describe a table's columns (DESCRIBE)
+.help                   show this help
+.quit                   leave (also Ctrl-D)
+
+Oikome's own statements:
+  SHOW COLLECTIONS;
+  USE <collection>;
+  SHOW TABLES [FROM <collection>];
+  SHOW FILES [FROM <collection>] [IN '<folder>'] [LIMIT <n>];
+  DESCRIBE [DETAIL] [<collection>.]<table>;
+  SELECT ... FROM oikome.files | oikome.tables | oikome.columns;
+A table made from files also has _source_file, the file each row came from:
+SELECT * leaves it out, so name it to have it.
+Everything else is DuckDB's SQL. End a statement with ; to run it.";
+
+/// A line typed at the start of a statement that is oiql's, not SQL.
+#[derive(Debug, PartialEq, Eq)]
+enum PromptCommand {
+    /// The statement a dot command stands for.
+    Sql(String),
+    Help,
+    Quit,
+}
+
+/// What a line typed at the start of a statement asks of oiql: `None` for
+/// SQL. A line starting with `.` is always a command, as in sqlite3 and
+/// DuckDB's shell, so one oiql does not know says so rather than waiting
+/// for a `;`; `help`, `quit` and `exit` work without the dot too.
+fn prompt_command(line: &str) -> Option<Result<PromptCommand, String>> {
+    let line = line.trim();
+    match line {
+        "help" => return Some(Ok(PromptCommand::Help)),
+        "quit" | "exit" => return Some(Ok(PromptCommand::Quit)),
+        _ => {}
+    }
+    if !line.starts_with('.') {
+        return None;
+    }
+    let (word, rest) = line
+        .split_once(char::is_whitespace)
+        .map_or((line, ""), |(word, rest)| (word, rest.trim()));
+    Some(match word {
+        ".help" | ".quit" | ".exit" | ".tables" if !rest.is_empty() => {
+            Err(format!("usage: {word}"))
+        }
+        ".help" => Ok(PromptCommand::Help),
+        ".quit" | ".exit" => Ok(PromptCommand::Quit),
+        ".tables" => Ok(PromptCommand::Sql("SHOW TABLES".into())),
+        ".files" if rest.is_empty() => Ok(PromptCommand::Sql("SHOW FILES".into())),
+        ".files" => Ok(PromptCommand::Sql(format!(
+            "SHOW FILES IN '{}'",
+            rest.replace('\'', "''")
+        ))),
+        ".schema" if rest.is_empty() => Err("usage: .schema [<collection>.]<table>".into()),
+        ".schema" => Ok(PromptCommand::Sql(format!("DESCRIBE {rest}"))),
+        _ => Err(format!("{word} is not a command; .help lists them")),
+    })
+}
+
+/// The prompt, naming the chosen collection as Trino's (`trino:tiny>`) and
+/// psql's do, and the one a statement goes on with, as wide.
+fn prompt_text(collection: Option<&str>) -> (String, String) {
+    let first = match collection {
+        Some(collection) => format!("oiql:{collection}> "),
+        None => "oiql> ".to_string(),
+    };
+    let more = format!("{:>width$}", "-> ", width = first.chars().count());
+    (first, more)
+}
+
 /// `oiql>`: statements typed one after another, each run once it ends with
 /// `;`, a statement going on over lines until then. Up and down go through
 /// those typed before; Ctrl-C drops the one being typed; Ctrl-D or `.quit`
@@ -593,12 +668,11 @@ fn print_result(result: &QueryResult, raw: bool) -> Result<(), BoxError> {
 async fn prompt(session: &OikomeSession, raw: bool) -> Result<(), BoxError> {
     use rustyline::error::ReadlineError;
     let mut editor = rustyline::DefaultEditor::new()?;
-    println!(
-        "Oikome SQL, as the owner of this node. End a statement with ; to run it; .quit leaves."
-    );
+    println!("Oikome SQL, as the owner of this node. Enter \".help\" for usage hints.");
     let mut typed = String::new();
     loop {
-        let line = match editor.readline(if typed.is_empty() { "oiql> " } else { "   -> " }) {
+        let (first, more) = prompt_text(session.default_space().as_deref());
+        let line = match editor.readline(if typed.is_empty() { &first } else { &more }) {
             Ok(line) => line,
             Err(ReadlineError::Interrupted) => {
                 typed.clear();
@@ -608,11 +682,23 @@ async fn prompt(session: &OikomeSession, raw: bool) -> Result<(), BoxError> {
             Err(e) => return Err(e.into()),
         };
         let done = line.trim();
-        if typed.is_empty() && matches!(done, ".quit" | ".exit" | "quit" | "exit") {
-            break;
-        }
         if typed.is_empty() && done.is_empty() {
             continue;
+        }
+        if typed.is_empty() {
+            if let Some(command) = prompt_command(done) {
+                let _ = editor.add_history_entry(done);
+                match command {
+                    Ok(PromptCommand::Quit) => break,
+                    Ok(PromptCommand::Help) => println!("{PROMPT_HELP}"),
+                    Ok(PromptCommand::Sql(sql)) => match session.sql(&sql).await {
+                        Ok(result) => print_result(&result, raw)?,
+                        Err(e) => eprintln!("Error: {e}"),
+                    },
+                    Err(e) => eprintln!("Error: {e}"),
+                }
+                continue;
+            }
         }
         typed.push_str(&line);
         typed.push('\n');
@@ -1307,5 +1393,79 @@ fn main() {
     if let Err(e) = runtime.block_on(run(Cli::parse())) {
         eprintln!("error: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_metadata_commands_become_metadata_statements() {
+        let sql = |s: &str| Some(Ok(PromptCommand::Sql(s.to_string())));
+        assert_eq!(prompt_command(".tables"), sql("SHOW TABLES"));
+        assert_eq!(prompt_command(".schema posts"), sql("DESCRIBE posts"));
+        assert_eq!(
+            prompt_command(".schema blog.posts"),
+            sql("DESCRIBE blog.posts")
+        );
+        assert_eq!(prompt_command(".files"), sql("SHOW FILES"));
+        assert_eq!(
+            prompt_command(".files docs/a b"),
+            sql("SHOW FILES IN 'docs/a b'")
+        );
+        assert_eq!(
+            prompt_command(".files owner's"),
+            sql("SHOW FILES IN 'owner''s'")
+        );
+        assert!(prompt_command(".tables here").unwrap().is_err());
+        assert!(prompt_command(".schema").unwrap().is_err());
+        assert_eq!(prompt_command("SELECT 1"), None);
+    }
+
+    #[test]
+    fn prompt_help_quit_and_unknown_commands_are_answered_at_once() {
+        for line in [".help", "help", "  .help  "] {
+            assert_eq!(
+                prompt_command(line),
+                Some(Ok(PromptCommand::Help)),
+                "{line}"
+            );
+        }
+        for line in [".quit", ".exit", "quit", "exit"] {
+            assert_eq!(
+                prompt_command(line),
+                Some(Ok(PromptCommand::Quit)),
+                "{line}"
+            );
+        }
+        assert!(PROMPT_HELP.contains(".files") && PROMPT_HELP.contains("SHOW COLLECTIONS"));
+        assert!(PROMPT_HELP.contains("_source_file"));
+        // A command oiql does not know says so, instead of waiting for a `;`.
+        for line in [".abc", ".filesx", ".tablesfoo", ".help me"] {
+            let err = prompt_command(line).unwrap().unwrap_err();
+            assert!(
+                err.contains(".help") || err.starts_with("usage"),
+                "{line}: {err}"
+            );
+        }
+        // Only the line alone: `help` inside SQL is SQL.
+        assert_eq!(prompt_command("help me"), None);
+        assert_eq!(prompt_command("SELECT help FROM t"), None);
+    }
+
+    #[test]
+    fn the_prompt_names_the_chosen_collection() {
+        assert_eq!(
+            prompt_text(None),
+            ("oiql> ".to_string(), "   -> ".to_string())
+        );
+        assert_eq!(
+            prompt_text(Some("household")),
+            (
+                "oiql:household> ".to_string(),
+                "             -> ".to_string()
+            )
+        );
     }
 }

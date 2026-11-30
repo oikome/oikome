@@ -138,6 +138,10 @@ impl OikomeSession {
         match parse_single(sql)? {
             OikomeStatement::CreateSpace(request) => self.create_space(request).await,
             OikomeStatement::ShowIdentity => self.show_identity(),
+            OikomeStatement::ShowCollections => self.show_collections(),
+            OikomeStatement::ShowTables(space) => self.show_tables(space.as_deref()).await,
+            OikomeStatement::ShowFiles(request) => self.show_files(&request).await,
+            OikomeStatement::Describe(request) => Box::pin(self.describe_result(&request)).await,
             OikomeStatement::IssueUcan(request) => {
                 self.deny_principal("ISSUE UCAN")?;
                 self.issue_ucan(&request)
@@ -254,6 +258,12 @@ impl OikomeSession {
         request: CreateSpaceRequest,
     ) -> Result<QueryResult, SessionError> {
         self.deny_principal("CREATE SPACE")?;
+        if oikome_core::is_reserved_space_name(&request.name) {
+            return Err(SessionError::AlreadyExists(format!(
+                "{} is Oikome's own read-only schema; choose another name for the collection",
+                crate::SYSTEM_SCHEMA
+            )));
+        }
         if request.kind == Some(SpaceKind::Remote) {
             return match request.mode.unwrap_or_default() {
                 RemoteMode::Query => self.create_remote_space(request),
@@ -320,6 +330,14 @@ impl OikomeSession {
         sql: &str,
     ) -> Result<(SchemaRef, RecordBatchStream), SessionError> {
         match parse_single(sql)? {
+            OikomeStatement::ShowCollections => result_stream(self.show_collections()?),
+            OikomeStatement::ShowTables(space) => {
+                result_stream(self.show_tables(space.as_deref()).await?)
+            }
+            OikomeStatement::ShowFiles(request) => result_stream(self.show_files(&request).await?),
+            OikomeStatement::Describe(request) => {
+                result_stream(Box::pin(self.describe_result(&request)).await?)
+            }
             OikomeStatement::Sql(stmt) => {
                 let routed = self.route(*stmt, sql)?;
                 match &routed.class {
@@ -347,6 +365,13 @@ impl OikomeSession {
         let mut class = classify(&mut stmt, default.as_deref())?;
         let searches = !search_tables(&stmt).is_empty();
         let matches = uses_match(&stmt);
+        let owner_only_uri = crate::metadata::uses_owner_only_uri(&stmt);
+        crate::metadata::inline_file_objects(&mut stmt, &self.catalog)?;
+        if !matches!(class, StatementClass::Query { .. })
+            && collect_spaces(&stmt).contains(crate::SYSTEM_SCHEMA)
+        {
+            return Err(SessionError::ReadOnlySpace(crate::SYSTEM_SCHEMA.into()));
+        }
         if let Some(principal) = &self.principal {
             if !matches!(class, StatementClass::Query { .. }) {
                 return Err(SessionError::PermissionDenied(format!(
@@ -361,6 +386,14 @@ impl OikomeSession {
                      subscribe to the space to search a copy of it"
                 )));
             }
+            let files = matches!(&class, StatementClass::Query { spaces } if spaces.iter().any(|space| {
+                self.in_place_location(space).ok().flatten().is_some()
+            }));
+            if files && owner_only_uri {
+                return Err(SessionError::PermissionDenied(
+                    "a file's uri is owner-only".to_string(),
+                ));
+            }
             apply_access_control(&mut stmt, principal, &CatalogAccess(&self.catalog))?;
         }
         if let StatementClass::Query { spaces }
@@ -372,6 +405,10 @@ impl OikomeSession {
         {
             inline_views(&mut stmt, &CatalogViews(&self.catalog))?;
             *spaces = collect_spaces(&stmt);
+            // `_source_file` is hidden from the `*` it returns (PR 35).
+            crate::source_file::hide(&mut stmt, &|space, table| {
+                self.has_source_file(space, table)
+            });
         }
         if searches {
             self.bind_search_calls(&mut stmt, &class)?;
@@ -588,17 +625,31 @@ impl OikomeSession {
                 "a query with parameters reads one Space".to_string(),
             ));
         };
-        let space = self.space(name)?;
-        if space.kind == SpaceKind::Remote {
-            return Err(SessionError::Unsupported(
-                "a query with parameters reads a Space kept here".to_string(),
-            ));
-        }
+        let engine = if name == crate::SYSTEM_SCHEMA {
+            Box::pin(crate::system_catalog::bind(self, &routed.text)).await?;
+            self.engines.duckdb()?
+        } else {
+            let space = self.space(name)?;
+            if space.kind == SpaceKind::Remote {
+                return Err(SessionError::Unsupported(
+                    "a query with parameters reads a Space kept here".to_string(),
+                ));
+            }
+            self.bind(&space).await?
+        };
         self.check_search(&routed, &spaces).await?;
-        let engine = self.bind(&space).await?;
         let (schema, stream) = engine.query(&routed.text, params).await?;
+        let stream = self.redact_stream(stream);
         let batches = stream.try_collect().await?;
         Ok(QueryResult::Batches { schema, batches })
+    }
+
+    fn redact_stream(&self, stream: RecordBatchStream) -> RecordBatchStream {
+        if self.principal.is_some() {
+            crate::metadata::redact_owner_only(stream)
+        } else {
+            stream
+        }
     }
 
     pub(crate) async fn run_query(
@@ -606,8 +657,17 @@ impl OikomeSession {
         spaces: &BTreeSet<String>,
         text: &str,
     ) -> Result<(SchemaRef, RecordBatchStream), SessionError> {
+        if spaces.len() == 1 && spaces.contains(crate::SYSTEM_SCHEMA) {
+            Box::pin(crate::system_catalog::bind(self, text)).await?;
+            let engine = self.engines.duckdb()?;
+            let (schema, stream) = engine.query(text, &[]).await?;
+            return Ok((schema, self.redact_stream(stream)));
+        }
         let (mut remote, mut shipped) = (false, false);
         for name in spaces {
+            if name == crate::SYSTEM_SCHEMA {
+                continue;
+            }
             let space = self.space(name)?;
             remote |= space.kind == SpaceKind::Remote;
             // A subscribed copy is local data on DuckDB; only queries on
@@ -627,8 +687,9 @@ impl OikomeSession {
         if shipped {
             // Always federate, so the SQL each owner receives names its
             // tables by their names on the owner.
-            let coordinator = self.federate(spaces).await?;
-            return Ok(coordinator.run(text).await?);
+            let coordinator = self.federate(spaces, text).await?;
+            let (schema, stream) = coordinator.run(text).await?;
+            return Ok((schema, self.redact_stream(stream)));
         }
         let engine = match spaces.len() {
             // `SELECT 1`: any engine will do; prefer the analytical one.
@@ -638,18 +699,46 @@ impl OikomeSession {
                 self.bind(&space).await?
             }
             _ => {
-                let coordinator = self.federate(spaces).await?;
-                return Ok(coordinator.run(text).await?);
+                let coordinator = self.federate(spaces, text).await?;
+                let (schema, stream) = coordinator.run(text).await?;
+                return Ok((schema, self.redact_stream(stream)));
             }
         };
-        Ok(engine.query(text, &[]).await?)
+        let (schema, stream) = engine.query(text, &[]).await?;
+        Ok((schema, self.redact_stream(stream)))
     }
 
     /// Bind every Space (analytical ones pinned to their current snapshots)
-    /// and build a federation coordinator over them.
-    async fn federate(&self, spaces: &BTreeSet<String>) -> Result<Coordinator, SessionError> {
+    /// and build a federation coordinator over them for the query `text`.
+    async fn federate(
+        &self,
+        spaces: &BTreeSet<String>,
+        text: &str,
+    ) -> Result<Coordinator, SessionError> {
         let mut bound = Vec::with_capacity(spaces.len());
         for name in spaces {
+            if name == crate::SYSTEM_SCHEMA {
+                Box::pin(crate::system_catalog::bind(self, text)).await?;
+                let engine: Arc<dyn QueryEngine> = self.engines.duckdb()?;
+                let mut tables = Vec::new();
+                for table in crate::system_catalog::RELATIONS {
+                    let schema = engine
+                        .table_schema(&QualifiedName::new(name.clone(), table))
+                        .await?;
+                    tables.push(BoundTable {
+                        name: table.to_string(),
+                        schema,
+                        snapshot_id: None,
+                    });
+                }
+                bound.push(BoundSpace {
+                    space: name.clone(),
+                    engine_space: crate::SYSTEM_SCHEMA.to_string(),
+                    engine,
+                    tables,
+                });
+                continue;
+            }
             let space = self.space(name)?;
             let iceberg = self
                 .catalog
@@ -717,7 +806,7 @@ impl OikomeSession {
                 "explain only accepts queries".to_string(),
             ));
         };
-        let coordinator = self.federate(spaces).await?;
+        let coordinator = self.federate(spaces, &routed.text).await?;
         Ok(coordinator.explain(&routed.text).await?)
     }
 
@@ -731,6 +820,15 @@ impl OikomeSession {
             return Err(Self::remote_is_read_only(&space));
         }
         self.require_writable(&space)?;
+        // `_index` is every collection's index, never a table of its own.
+        if let Statement::CreateTable(create) = &routed.stmt {
+            if ddl::table_name(&create.name).eq_ignore_ascii_case(crate::inplace::INDEX) {
+                return Err(SessionError::AlreadyExists(format!(
+                    "{space_name}.{} is the collection's index; choose another name for the table",
+                    crate::inplace::INDEX
+                )));
+            }
+        }
         let index = matches!(
             routed.stmt,
             Statement::CreateIndex(_)
@@ -953,6 +1051,18 @@ impl OikomeSession {
         }
         Ok(QueryResult::Empty)
     }
+}
+
+fn result_stream(result: QueryResult) -> Result<(SchemaRef, RecordBatchStream), SessionError> {
+    let QueryResult::Batches { schema, batches } = result else {
+        return Err(SessionError::Unsupported(
+            "sql_stream only accepts queries and metadata statements".to_string(),
+        ));
+    };
+    Ok((
+        schema,
+        Box::pin(futures::stream::iter(batches.into_iter().map(Ok))),
+    ))
 }
 
 /// `REFRESH SPACE` of a folder viewed in place, as a result set:

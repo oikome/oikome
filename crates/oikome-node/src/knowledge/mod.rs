@@ -39,6 +39,7 @@ mod fetch;
 pub mod model;
 pub mod skills;
 mod split;
+mod sql_index;
 mod store;
 pub mod support;
 
@@ -52,6 +53,7 @@ use oikome_catalog::Location;
 use oikome_engine::Capabilities;
 
 pub use catalog::{AssetState, Stage};
+pub(crate) use sql_index::attach as attach_index;
 pub use store::{FoundBy, StoredChunk};
 
 use crate::error::SessionError;

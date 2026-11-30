@@ -107,6 +107,18 @@ impl CatalogAccess<'_> {
 
 impl AccessResolver for CatalogAccess<'_> {
     fn access(&self, principal: &str, space: &str, relation: &str) -> Option<RelationAccess> {
+        if space == crate::SYSTEM_SCHEMA {
+            return Some(RelationAccess::default());
+        }
+        // A collection's index holds the text of all its files. Search reads
+        // each hit again as the reader; SQL cannot, so the index goes only
+        // with the whole collection, and only while no row policy narrows
+        // any of it (a policy limits everyone it does not name, too).
+        if relation == crate::inplace::INDEX {
+            return (self.0.has_space_grant(principal, space)
+                && self.0.policies_in(space).is_empty())
+            .then(RelationAccess::default);
+        }
         // Grants add up: a whole-Space grant gives every column even where a
         // column grant on the relation gives fewer.
         let columns = if self.space_grant_covers(principal, space, relation) {

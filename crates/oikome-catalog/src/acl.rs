@@ -281,6 +281,17 @@ impl OikomeCatalog {
         })
     }
 
+    /// Every row policy on a relation of `space`.
+    pub fn policies_in(&self, space: &str) -> Vec<RowPolicy> {
+        self.with_registry(|reg| {
+            reg.policies
+                .values()
+                .filter(|p| p.space == space)
+                .cloned()
+                .collect()
+        })
+    }
+
     /// Every row policy on `space.relation`.
     pub fn policies_on(&self, space: &str, relation: &str) -> Vec<RowPolicy> {
         self.with_registry(|reg| {

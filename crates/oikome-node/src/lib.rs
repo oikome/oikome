@@ -34,11 +34,13 @@ pub mod datasets;
 mod ddl;
 mod dml;
 pub mod error;
+mod file_object;
 mod graph;
 pub mod inplace;
 #[cfg(feature = "knowledge")]
 pub mod knowledge;
 mod lance;
+pub mod metadata;
 pub mod publish;
 pub mod registry;
 pub mod result;
@@ -46,14 +48,17 @@ pub mod search;
 pub mod secrets;
 pub mod session;
 pub mod snapshot;
+pub mod source_file;
 pub mod sources;
 pub mod storage;
 pub mod subscribe;
+mod system_catalog;
 
 pub use access_log::{AccessEntry, AccessLog, AccessLogError, AccessQuery, AccessRecord, Outcome};
 pub use acl::principal_access;
 pub use capability::{query_spaces, IssuedToken};
 pub use error::SessionError;
+pub use metadata::{CollectionMetadata, ColumnMetadata, TableDetail, TableMetadata};
 pub use publish::{spawn_publisher, PublishReport, PublishedTable};
 pub use registry::{EngineRegistry, NodeConfig};
 pub use result::QueryResult;
@@ -66,3 +71,4 @@ pub use storage::{
     spawn_storage_sync, PushReport, PushedTable, StorageCredentials, StorageSecrets,
 };
 pub use subscribe::{spawn_refresher, RefreshReport, RefreshedTable};
+pub use system_catalog::SYSTEM_SCHEMA;

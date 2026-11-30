@@ -209,7 +209,7 @@ async fn a_folder_is_browsed_queried_and_searched_where_it_is_and_never_written(
 
     // `files`: a row per file, hidden ones left out, photos and notes read.
     let files = n
-        .sql("SELECT path, kind, title, place, taken, written FROM trip.files ORDER BY path")
+        .sql("SELECT path, kind, metadata FROM trip.files ORDER BY path")
         .await;
     assert_eq!(
         texts(&files, 0),
@@ -225,31 +225,42 @@ async fn a_folder_is_browsed_queried_and_searched_where_it_is_and_never_written(
     );
     assert_eq!(
         texts(&files, 1),
-        ["table", "image", "note", "table", "table", "table", "image"]
+        ["table", "file", "file", "table", "table", "table", "file"]
     );
     let tram = n
-        .sql("SELECT title, place, taken FROM trip.files WHERE path = 'tram.png'")
+        .sql("SELECT metadata FROM trip.files WHERE path = 'tram.png'")
         .await;
-    assert_eq!(texts(&tram, 0), ["Tram 28"]);
-    assert_eq!(texts(&tram, 1), ["Lisbon"]);
-    assert_eq!(texts(&tram, 2), ["2025-10-20 09:40:00"]);
+    let metadata: serde_json::Value = serde_json::from_str(&texts(&tram, 0)[0]).unwrap();
+    assert_eq!(metadata["title"], "Tram 28");
+    assert_eq!(metadata["place"], "Lisbon");
+    assert_eq!(metadata["taken"], "2025-10-20 09:40:00");
     let note = n
-        .sql("SELECT written, text FROM trip.files WHERE kind = 'note'")
+        .sql("SELECT text, metadata FROM trip.files WHERE path = 'Notes/1 Hello.md'")
         .await;
-    assert_eq!(texts(&note, 0), ["2025-10-21"]);
-    assert!(texts(&note, 1)[0].contains("trams of Lisbon"));
+    assert!(texts(&note, 0)[0].contains("trams of Lisbon"));
+    let metadata: serde_json::Value = serde_json::from_str(&texts(&note, 1)[0]).unwrap();
+    assert_eq!(metadata["written"], "2025-10-21");
 
     // A table per data file at the top, read where it is; the captions
     // name the photos and are no table.
     let tables = n.owner.readable_relations("trip").await.unwrap();
-    assert_eq!(tables, ["files", "items", "rows", "t_2025"]);
-    assert_eq!(count(&n.sql("SELECT count(*) FROM trip.t_2025").await), 2);
+    assert_eq!(tables, ["2025.csv", "files", "items.json", "rows.parquet"]);
     assert_eq!(
-        count(&n.sql("SELECT CAST(sum(id) AS BIGINT) FROM trip.rows").await),
+        count(&n.sql("SELECT count(*) FROM trip.\"2025.csv\"").await),
+        2
+    );
+    assert_eq!(
+        count(
+            &n.sql("SELECT CAST(sum(id) AS BIGINT) FROM trip.\"rows.parquet\"")
+                .await
+        ),
         6
     );
     assert_eq!(
-        count(&n.sql("SELECT CAST(sum(n) AS BIGINT) FROM trip.items").await),
+        count(
+            &n.sql("SELECT CAST(sum(n) AS BIGINT) FROM trip.\"items.json\"")
+                .await
+        ),
         3
     );
 
@@ -447,7 +458,7 @@ async fn offline_the_index_still_answers_and_deleted_it_is_rebuilt() {
     assert!(refreshed.changed);
     assert_eq!(refreshed.files, 7);
     let tables = n.owner.readable_relations("trip").await.unwrap();
-    assert!(!tables.contains(&"items".to_string()));
+    assert!(!tables.contains(&"items.json".to_string()));
 }
 
 #[tokio::test]
@@ -486,7 +497,22 @@ async fn damaged_json_is_isolated_from_files_even_in_an_old_index() {
     n.owner.refresh_in_place("trip").await.unwrap();
     n.sql("SELECT path, kind FROM trip.files ORDER BY path")
         .await;
-    assert!(n.owner.sql("SELECT * FROM trip.damaged").await.is_err());
+    // Damaged JSON is a file, not a table that fails: its whole name gives
+    // its one file-object row, never the broken view.
+    let damaged = n
+        .owner
+        .sql("SELECT kind, format FROM trip.\"damaged.json\"")
+        .await
+        .unwrap();
+    assert_eq!(damaged.num_rows(), 1);
+    let kind = damaged.batches()[0]
+        .column(0)
+        .as_any()
+        .downcast_ref::<arrow_array::StringArray>()
+        .unwrap()
+        .value(0)
+        .to_string();
+    assert_eq!(kind, "file");
 }
 
 #[tokio::test]
@@ -556,12 +582,17 @@ async fn a_contact_granted_a_folder_queries_it_and_is_cut_off_when_revoked() {
     n.sql("GRANT SELECT ON SPACE trip TO alice").await;
     let alice = n.session("alice");
     let seen = alice
-        .sql("SELECT path FROM trip.files WHERE kind = 'image' ORDER BY path")
+        .sql("SELECT path FROM trip.files WHERE format IN ('png', 'jpg', 'jpeg') ORDER BY path")
         .await
         .unwrap();
     assert_eq!(texts(&seen, 0), ["Lisbon/Belém/Pastéis.png", "tram.png"]);
     assert_eq!(
-        count(&alice.sql("SELECT count(*) FROM trip.t_2025").await.unwrap()),
+        count(
+            &alice
+                .sql("SELECT count(*) FROM trip.\"2025.csv\"")
+                .await
+                .unwrap()
+        ),
         2
     );
     // Found through the index, read again as alice.

@@ -1444,6 +1444,7 @@ impl Api {
                     credit: None,
                     text: texts.is_valid(row).then(|| texts.value(row).to_string()),
                     thumbnail: kind == inplace::IMAGE,
+                    unreadable_table: false,
                 });
             }
         }

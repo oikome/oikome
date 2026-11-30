@@ -362,6 +362,9 @@ impl Api {
             }
             SpaceKind::Analytical => {
                 for table in session.readable_relations(&source.name).await? {
+                    if table == oikome_node::inplace::FILES {
+                        continue;
+                    }
                     let result = self
                         .run_sql(
                             &Caller::Owner,

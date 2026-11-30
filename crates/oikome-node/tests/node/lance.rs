@@ -548,6 +548,68 @@ async fn knowledge_is_prepared_found_read_and_kept_up_to_date() {
         .unwrap();
     assert_eq!(chunks.len(), 2);
     assert_eq!(chunks.iter().filter(|(_, on)| !on).count(), 1);
+    // SQL reads the index as `docs._index`: Oikome's own Lance passages, the
+    // ones search finds (the passage turned off is left out), without the
+    // bookkeeping columns.
+    let index = |sql: &str| {
+        let sql = sql.to_string();
+        let n = &n;
+        async move { ints(&n.owner.sql(&sql).await.unwrap(), 0) }
+    };
+    assert_eq!(
+        index(
+            "SELECT count(*) FROM oikome.tables WHERE collection = 'docs' \
+             AND name = '_index' AND type = 'managed' AND format = 'lance'"
+        )
+        .await,
+        vec![1]
+    );
+    assert_eq!(
+        index("SELECT count(*) FROM docs._index WHERE path = 'architecture.md'").await,
+        vec![1]
+    );
+    assert_eq!(
+        index(
+            "SELECT count(*) FROM oikome.columns WHERE collection = 'docs' \
+             AND \"table\" = '_index' AND name IN ('asset_id', 'conversion_id')"
+        )
+        .await,
+        vec![0]
+    );
+    assert!(n
+        .owner
+        .sql("CREATE TABLE docs._index (id INTEGER)")
+        .await
+        .is_err());
+    // Someone else reads the index only with the whole collection, and only
+    // while no row policy narrows any of it: SQL can't check each passage
+    // as search does.
+    let alice = OikomeSession::new(
+        n.catalog.clone(),
+        n.engines.clone(),
+        SessionConfig {
+            principal: Some("alice".into()),
+            default_space: None,
+        },
+    );
+    let bob = OikomeSession::new(
+        n.catalog.clone(),
+        n.engines.clone(),
+        SessionConfig {
+            principal: Some("bob".into()),
+            default_space: None,
+        },
+    );
+    n.sql("GRANT SELECT ON SPACE docs TO alice").await;
+    n.sql("GRANT SELECT ON docs._index TO bob").await;
+    let count = "SELECT count(*) FROM docs._index WHERE path = 'architecture.md'";
+    assert_eq!(ints(&alice.sql(count).await.unwrap(), 0), vec![1]);
+    assert!(bob.sql(count).await.is_err());
+    n.sql("CREATE POLICY only_csv ON docs.files TO alice USING (name = 'spending.csv')")
+        .await;
+    assert!(alice.sql(count).await.is_err());
+    n.sql("DROP POLICY only_csv ON docs.files").await;
+    assert_eq!(ints(&alice.sql(count).await.unwrap(), 0), vec![1]);
     assert!(n
         .owner
         .read_knowledge(

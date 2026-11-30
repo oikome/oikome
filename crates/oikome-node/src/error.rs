@@ -44,10 +44,16 @@ pub enum SessionError {
     #[error("iceberg error: {0}")]
     Iceberg(String),
 
+    #[error("metadata error: {0}")]
+    Metadata(String),
+
     #[error("engine {0} is not registered on this node")]
     EngineNotRegistered(EngineKind),
 
-    #[error("no default space is set; run SET SPACE <name> or qualify table names")]
+    #[error(
+        "no collection is chosen: choose one with USE <collection>; (SHOW COLLECTIONS; lists them), \
+         or name it in the statement"
+    )]
     NoDefaultSpace,
 
     #[error("a transaction is already open on space '{0}'")]

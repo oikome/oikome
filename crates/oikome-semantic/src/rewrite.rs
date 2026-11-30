@@ -137,7 +137,14 @@ where
                     }
                     let alias = alias.clone().unwrap_or(TableAlias {
                         explicit: true,
-                        name: Ident::new(relation.clone()),
+                        name: if relation
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        {
+                            Ident::new(relation.clone())
+                        } else {
+                            Ident::with_quote('"', relation.clone())
+                        },
                         columns: vec![],
                         at: None,
                     });

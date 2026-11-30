@@ -258,6 +258,11 @@ impl OikomeSession {
         request: CreateSpaceRequest,
     ) -> Result<QueryResult, SessionError> {
         self.deny_principal("CREATE SPACE")?;
+        if request.name == crate::SYSTEM_SCHEMA {
+            return Err(SessionError::AlreadyExists(
+                "information_schema is a reserved system schema".into(),
+            ));
+        }
         if request.kind == Some(SpaceKind::Remote) {
             return match request.mode.unwrap_or_default() {
                 RemoteMode::Query => self.create_remote_space(request),
@@ -359,6 +364,13 @@ impl OikomeSession {
         let mut class = classify(&mut stmt, default.as_deref())?;
         let searches = !search_tables(&stmt).is_empty();
         let matches = uses_match(&stmt);
+        let owner_only_uri = crate::metadata::uses_owner_only_uri(&stmt);
+        crate::metadata::inline_file_objects(&mut stmt, &self.catalog)?;
+        if !matches!(class, StatementClass::Query { .. })
+            && collect_spaces(&stmt).contains(crate::SYSTEM_SCHEMA)
+        {
+            return Err(SessionError::ReadOnlySpace(crate::SYSTEM_SCHEMA.into()));
+        }
         if let Some(principal) = &self.principal {
             if !matches!(class, StatementClass::Query { .. }) {
                 return Err(SessionError::PermissionDenied(format!(
@@ -372,6 +384,14 @@ impl OikomeSession {
                     "principal '{principal}' cannot call search functions; \
                      subscribe to the space to search a copy of it"
                 )));
+            }
+            let files = matches!(&class, StatementClass::Query { spaces } if spaces.iter().any(|space| {
+                self.in_place_location(space).ok().flatten().is_some()
+            }));
+            if files && owner_only_uri {
+                return Err(SessionError::PermissionDenied(
+                    "a file's uri is owner-only".to_string(),
+                ));
             }
             apply_access_control(&mut stmt, principal, &CatalogAccess(&self.catalog))?;
         }
@@ -600,17 +620,31 @@ impl OikomeSession {
                 "a query with parameters reads one Space".to_string(),
             ));
         };
-        let space = self.space(name)?;
-        if space.kind == SpaceKind::Remote {
-            return Err(SessionError::Unsupported(
-                "a query with parameters reads a Space kept here".to_string(),
-            ));
-        }
+        let engine = if name == crate::SYSTEM_SCHEMA {
+            Box::pin(crate::system_catalog::bind(self)).await?;
+            self.engines.duckdb()?
+        } else {
+            let space = self.space(name)?;
+            if space.kind == SpaceKind::Remote {
+                return Err(SessionError::Unsupported(
+                    "a query with parameters reads a Space kept here".to_string(),
+                ));
+            }
+            self.bind(&space).await?
+        };
         self.check_search(&routed, &spaces).await?;
-        let engine = self.bind(&space).await?;
         let (schema, stream) = engine.query(&routed.text, params).await?;
+        let stream = self.redact_stream(stream);
         let batches = stream.try_collect().await?;
         Ok(QueryResult::Batches { schema, batches })
+    }
+
+    fn redact_stream(&self, stream: RecordBatchStream) -> RecordBatchStream {
+        if self.principal.is_some() {
+            crate::metadata::redact_owner_only(stream)
+        } else {
+            stream
+        }
     }
 
     pub(crate) async fn run_query(
@@ -618,8 +652,17 @@ impl OikomeSession {
         spaces: &BTreeSet<String>,
         text: &str,
     ) -> Result<(SchemaRef, RecordBatchStream), SessionError> {
+        if spaces.len() == 1 && spaces.contains(crate::SYSTEM_SCHEMA) {
+            Box::pin(crate::system_catalog::bind(self)).await?;
+            let engine = self.engines.duckdb()?;
+            let (schema, stream) = engine.query(text, &[]).await?;
+            return Ok((schema, self.redact_stream(stream)));
+        }
         let (mut remote, mut shipped) = (false, false);
         for name in spaces {
+            if name == crate::SYSTEM_SCHEMA {
+                continue;
+            }
             let space = self.space(name)?;
             remote |= space.kind == SpaceKind::Remote;
             // A subscribed copy is local data on DuckDB; only queries on
@@ -640,7 +683,8 @@ impl OikomeSession {
             // Always federate, so the SQL each owner receives names its
             // tables by their names on the owner.
             let coordinator = self.federate(spaces).await?;
-            return Ok(coordinator.run(text).await?);
+            let (schema, stream) = coordinator.run(text).await?;
+            return Ok((schema, self.redact_stream(stream)));
         }
         let engine = match spaces.len() {
             // `SELECT 1`: any engine will do; prefer the analytical one.
@@ -651,10 +695,12 @@ impl OikomeSession {
             }
             _ => {
                 let coordinator = self.federate(spaces).await?;
-                return Ok(coordinator.run(text).await?);
+                let (schema, stream) = coordinator.run(text).await?;
+                return Ok((schema, self.redact_stream(stream)));
             }
         };
-        Ok(engine.query(text, &[]).await?)
+        let (schema, stream) = engine.query(text, &[]).await?;
+        Ok((schema, self.redact_stream(stream)))
     }
 
     /// Bind every Space (analytical ones pinned to their current snapshots)
@@ -662,6 +708,28 @@ impl OikomeSession {
     async fn federate(&self, spaces: &BTreeSet<String>) -> Result<Coordinator, SessionError> {
         let mut bound = Vec::with_capacity(spaces.len());
         for name in spaces {
+            if name == crate::SYSTEM_SCHEMA {
+                Box::pin(crate::system_catalog::bind(self)).await?;
+                let engine: Arc<dyn QueryEngine> = self.engines.duckdb()?;
+                let mut tables = Vec::new();
+                for table in crate::system_catalog::RELATIONS {
+                    let schema = engine
+                        .table_schema(&QualifiedName::new(name.clone(), table))
+                        .await?;
+                    tables.push(BoundTable {
+                        name: table.to_string(),
+                        schema,
+                        snapshot_id: None,
+                    });
+                }
+                bound.push(BoundSpace {
+                    space: name.clone(),
+                    engine_space: crate::SYSTEM_SCHEMA.to_string(),
+                    engine,
+                    tables,
+                });
+                continue;
+            }
             let space = self.space(name)?;
             let iceberg = self
                 .catalog

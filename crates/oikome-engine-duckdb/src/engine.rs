@@ -133,7 +133,7 @@ enum Attached {
     Parquet(Vec<PathBuf>),
     Sqlite(PathBuf, String),
     Arrow,
-    File(PathBuf, FileFormat),
+    File(PathBuf, FileFormat, Option<String>),
     Lance(PathBuf),
     Iceberg(PathBuf),
     Unavailable(String),
@@ -456,8 +456,12 @@ impl QueryEngine for DuckDbEngine {
                 self.remember(name.clone(), what);
                 Ok(())
             }
-            TableSource::File { path, format } => {
-                let what = Attached::File(path.clone(), format);
+            TableSource::File {
+                path,
+                format,
+                source_file,
+            } => {
+                let what = Attached::File(path.clone(), format, source_file.clone());
                 if self.already_attached(name, &what) {
                     return Ok(());
                 }
@@ -468,9 +472,18 @@ impl QueryEngine for DuckDbEngine {
                     FileFormat::Parquet => "read_parquet",
                     FileFormat::Json => "read_json_auto",
                 };
+                let columns = source_file.map_or_else(
+                    || "*".to_string(),
+                    |source| {
+                        format!(
+                            "COLUMNS(c -> c != '_source_file'), {} AS _source_file",
+                            quote_literal(&source)
+                        )
+                    },
+                );
                 let sql = format!(
                     "CREATE SCHEMA IF NOT EXISTS {};\n\
-                     CREATE OR REPLACE VIEW {} AS SELECT * FROM {reader}({});",
+                     CREATE OR REPLACE VIEW {} AS SELECT {columns} FROM {reader}({});",
                     quote_ident(&name.space),
                     name.quoted(),
                     path_literal(&path)

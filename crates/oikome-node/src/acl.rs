@@ -107,6 +107,9 @@ impl CatalogAccess<'_> {
 
 impl AccessResolver for CatalogAccess<'_> {
     fn access(&self, principal: &str, space: &str, relation: &str) -> Option<RelationAccess> {
+        if space == crate::SYSTEM_SCHEMA {
+            return Some(RelationAccess::default());
+        }
         // Grants add up: a whole-Space grant gives every column even where a
         // column grant on the relation gives fewer.
         let columns = if self.space_grant_covers(principal, space, relation) {

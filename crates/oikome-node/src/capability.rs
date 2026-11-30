@@ -382,6 +382,12 @@ impl OikomeSession {
     /// grant covers every table and the views that read only this Space). A principal
     /// with no grant in `space` gets `Space not found`, as for `SET SPACE`.
     pub async fn readable_relations(&self, space: &str) -> Result<Vec<String>, SessionError> {
+        if space == crate::SYSTEM_SCHEMA {
+            return Ok(crate::system_catalog::RELATIONS
+                .into_iter()
+                .map(String::from)
+                .collect());
+        }
         if let Some(p) = self.principal() {
             if !self.catalog.has_grants_in(p, space) {
                 return Err(CatalogError::SpaceNotFound(space.to_string()).into());

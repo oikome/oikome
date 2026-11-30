@@ -34,6 +34,7 @@ pub mod datasets;
 mod ddl;
 mod dml;
 pub mod error;
+mod file_object;
 mod graph;
 pub mod inplace;
 #[cfg(feature = "knowledge")]
@@ -50,6 +51,7 @@ pub mod snapshot;
 pub mod sources;
 pub mod storage;
 pub mod subscribe;
+mod system_catalog;
 
 pub use access_log::{AccessEntry, AccessLog, AccessLogError, AccessQuery, AccessRecord, Outcome};
 pub use acl::principal_access;
@@ -68,3 +70,4 @@ pub use storage::{
     spawn_storage_sync, PushReport, PushedTable, StorageCredentials, StorageSecrets,
 };
 pub use subscribe::{spawn_refresher, RefreshReport, RefreshedTable};
+pub use system_catalog::SYSTEM_SCHEMA;

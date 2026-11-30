@@ -228,31 +228,35 @@ async fn metadata_distinguishes_managed_external_and_their_formats() {
     n.owner.sql("REFRESH SPACE docs").await.unwrap();
 
     let tables = n.owner.sql("SHOW TABLES FROM docs").await.unwrap();
-    assert_eq!(strings(&tables, 0), ["files", "items"]);
-    assert_eq!(strings(&tables, 1), ["managed", "external"]);
-    assert_eq!(strings(&tables, 2), ["parquet", "csv"]);
+    assert_eq!(strings(&tables, 0), ["items.csv"]);
+    assert_eq!(strings(&tables, 1), ["external"]);
+    assert_eq!(strings(&tables, 2), ["csv"]);
 
     let analysis = n.catalog.oikome_dir().join("analysis");
     std::fs::create_dir_all(&analysis).unwrap();
     let path = analysis.join("docs.json");
     std::fs::write(
         &path,
-        r#"{"tables":{"items":{"files":[],"types":{},"decimals":{},"built_at_ms":1,"rows":1}}}"#,
+        r#"{"tables":{"items.csv":{"files":[],"types":{},"decimals":{},"built_at_ms":1,"rows":1}}}"#,
     )
     .unwrap();
     let tables = n.owner.sql("SHOW TABLES FROM docs").await.unwrap();
-    assert_eq!(strings(&tables, 1), ["managed", "managed"]);
-    assert_eq!(strings(&tables, 2), ["parquet", "iceberg"]);
+    assert_eq!(strings(&tables, 1), ["managed"]);
+    assert_eq!(strings(&tables, 2), ["iceberg"]);
 
     std::fs::write(
         &path,
-        r#"{"tables":{"items":{"files":[],"types":{},"decimals":{},"built_at_ms":1,"rows":1,"dataset":{"kind":"lance","columns":[]}}}}"#,
+        r#"{"tables":{"items.csv":{"files":[],"types":{},"decimals":{},"built_at_ms":1,"rows":1,"dataset":{"kind":"lance","columns":[]}}}}"#,
     )
     .unwrap();
     let tables = n.owner.sql("SHOW TABLES FROM docs").await.unwrap();
-    assert_eq!(strings(&tables, 1), ["managed", "external"]);
-    assert_eq!(strings(&tables, 2), ["parquet", "lance"]);
-    let detail = n.owner.sql("DESCRIBE DETAIL docs.items").await.unwrap();
+    assert_eq!(strings(&tables, 1), ["external"]);
+    assert_eq!(strings(&tables, 2), ["lance"]);
+    let detail = n
+        .owner
+        .sql("DESCRIBE DETAIL docs.\"items.csv\"")
+        .await
+        .unwrap();
     assert_eq!(strings(&detail, 2), ["external"]);
     assert_eq!(strings(&detail, 3), ["lance"]);
 }
@@ -286,7 +290,7 @@ async fn show_files_lists_one_folder_with_formats_limits_and_file_table_grants()
         .await
         .unwrap();
     n.owner
-        .sql("GRANT SELECT ON docs.items TO bob")
+        .sql("GRANT SELECT ON docs.\"items.csv\" TO bob")
         .await
         .unwrap();
 
@@ -367,6 +371,215 @@ async fn show_files_lists_one_folder_with_formats_limits_and_file_table_grants()
         .is_err());
     alice.sql("SET SPACE docs").await.unwrap();
     assert_eq!(alice.sql("SHOW FILES").await.unwrap().num_rows(), 4);
+}
+
+#[tokio::test]
+async fn a_hyphenated_default_space_can_query_a_file_by_its_table_name() {
+    let n = Node::new();
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("content");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(
+        source.join("rows.jsonl"),
+        "{\"id\":1,\"title\":\"hello\"}\n",
+    )
+    .unwrap();
+    std::fs::write(source.join("rows.csv"), "id,title\n2,world\n").unwrap();
+    n.owner
+        .sql(&format!(
+            "CREATE SPACE \"content-files\" WITH PLACE = 'local', PATH = '{}'",
+            source.display()
+        ))
+        .await
+        .unwrap();
+    n.owner.sql("USE content-files").await.unwrap();
+    let tables = n.owner.sql("SHOW TABLES").await.unwrap();
+    assert_eq!(strings(&tables, 0), ["rows.csv", "rows.jsonl"]);
+    assert_eq!(strings(&tables, 1), ["external", "external"]);
+    assert_eq!(strings(&tables, 2), ["csv", "jsonl"]);
+    let rows = n.owner.sql("SELECT * FROM \"rows.jsonl\"").await.unwrap();
+    assert_eq!(integers(&rows, 0), [1]);
+    let rows = n.owner.sql("SELECT * FROM \"rows.csv\"").await.unwrap();
+    assert_eq!(integers(&rows, 0), [2]);
+    assert!(n.owner.sql("SELECT * FROM \"rows\"").await.is_err());
+}
+
+#[tokio::test]
+async fn direct_file_tables_expose_only_their_relative_source_path() {
+    let n = Node::new();
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("objects");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("rows.jsonl"), "{\"id\":1}\n{\"id\":2}\n").unwrap();
+    std::fs::write(
+        source.join("existing.csv"),
+        "id,_source_file\n3,user-supplied\n",
+    )
+    .unwrap();
+    n.owner
+        .sql(&format!(
+            "CREATE SPACE objects WITH PLACE = 'local', PATH = '{}'",
+            source.display()
+        ))
+        .await
+        .unwrap();
+    n.owner.sql("USE objects").await.unwrap();
+
+    let rows = n.owner.sql("SELECT * FROM \"rows.jsonl\"").await.unwrap();
+    assert_eq!(integers(&rows, 0), [1, 2]);
+    assert_eq!(strings(&rows, 1), ["rows.jsonl", "rows.jsonl"]);
+    let existing = n.owner.sql("SELECT * FROM \"existing.csv\"").await.unwrap();
+    assert_eq!(integers(&existing, 0), [3]);
+    assert_eq!(strings(&existing, 1), ["existing.csv"]);
+    let joined = n
+        .owner
+        .sql(
+            "SELECT r.id, f.path FROM \"rows.jsonl\" r \
+             JOIN oikome.files f ON f.path = r._source_file \
+             WHERE f.collection = 'objects' ORDER BY r.id",
+        )
+        .await
+        .unwrap();
+    assert_eq!(integers(&joined, 0), [1, 2]);
+    assert_eq!(strings(&joined, 1), ["rows.jsonl", "rows.jsonl"]);
+}
+
+#[tokio::test]
+async fn every_file_has_one_fixed_schema_and_non_tabular_files_return_file_objects() {
+    let n = Node::new();
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("objects");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("rows.jsonl"), "{\"id\":1}\n").unwrap();
+    std::fs::write(source.join("rows.csv"), "id\n2\n").unwrap();
+    std::fs::write(source.join("xx.txt"), "hello").unwrap();
+    std::fs::write(source.join("xx.mp3"), b"audio").unwrap();
+    std::fs::write(source.join("xx.jpg"), b"image").unwrap();
+    std::fs::write(source.join("unknown.xyz"), b"unknown").unwrap();
+    n.owner
+        .sql(&format!(
+            "CREATE SPACE objects WITH PLACE = 'local', PATH = '{}'",
+            source.display()
+        ))
+        .await
+        .unwrap();
+    n.owner.sql("USE objects").await.unwrap();
+    assert_eq!(
+        integers(
+            &n.owner.sql("SELECT * FROM \"rows.jsonl\"").await.unwrap(),
+            0
+        ),
+        [1]
+    );
+    assert_eq!(
+        integers(&n.owner.sql("SELECT * FROM \"rows.csv\"").await.unwrap(), 0),
+        [2]
+    );
+
+    let expected = [
+        "path", "name", "folder", "kind", "format", "size", "modified", "storage", "uri", "text",
+        "metadata",
+    ];
+    for file in ["xx.txt", "xx.mp3", "xx.jpg", "unknown.xyz"] {
+        let result = n
+            .owner
+            .sql(&format!("SELECT * FROM \"{file}\""))
+            .await
+            .unwrap();
+        assert_eq!(result.num_rows(), 1);
+        assert_eq!(
+            result
+                .schema()
+                .unwrap()
+                .fields()
+                .iter()
+                .map(|field| field.name().as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(strings(&result, 0), [file]);
+        assert_eq!(strings(&result, 3), ["file"]);
+        assert_eq!(strings(&result, 7), ["local"]);
+        assert!(strings(&result, 8)[0].starts_with("file://"));
+        let metadata = result.batches()[0]
+            .column(10)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap()
+            .value(0);
+        assert!(serde_json::from_str::<serde_json::Value>(metadata)
+            .unwrap()
+            .is_object());
+    }
+    assert_eq!(
+        strings(&n.owner.sql("SELECT * FROM \"xx.txt\"").await.unwrap(), 9),
+        ["hello"]
+    );
+    assert_eq!(
+        strings(&n.owner.sql("SELECT * FROM \"xx.mp3\"").await.unwrap(), 4),
+        ["mp3"]
+    );
+    assert_eq!(
+        strings(&n.owner.sql("SELECT * FROM \"xx.jpg\"").await.unwrap(), 4),
+        ["jpg"]
+    );
+    assert_eq!(
+        strings(
+            &n.owner.sql("SELECT * FROM \"unknown.xyz\"").await.unwrap(),
+            4
+        ),
+        ["xyz"]
+    );
+    let described = n.owner.sql("DESCRIBE \"xx.mp3\"").await.unwrap();
+    assert_eq!(strings(&described, 0), expected);
+    let global = n
+        .owner
+        .sql(
+            "SELECT collection, path, kind, format, text FROM oikome.files \
+             WHERE collection = 'objects' AND path = 'xx.txt'",
+        )
+        .await
+        .unwrap();
+    assert_eq!(strings(&global, 0), ["objects"]);
+    assert_eq!(strings(&global, 1), ["xx.txt"]);
+    assert_eq!(strings(&global, 2), ["file"]);
+    assert_eq!(strings(&global, 3), ["txt"]);
+    assert_eq!(strings(&global, 4), ["hello"]);
+    let tables = n
+        .owner
+        .sql(
+            "SELECT name, type, format FROM oikome.tables \
+             WHERE collection = 'objects' ORDER BY name",
+        )
+        .await
+        .unwrap();
+    assert_eq!(strings(&tables, 0), ["rows.csv", "rows.jsonl"]);
+    assert_eq!(strings(&tables, 1), ["external", "external"]);
+    assert_eq!(strings(&tables, 2), ["csv", "jsonl"]);
+    let columns = n
+        .owner
+        .sql(
+            "SELECT name, type FROM oikome.columns \
+             WHERE collection = 'objects' AND \"table\" = 'rows.jsonl'",
+        )
+        .await
+        .unwrap();
+    assert_eq!(strings(&columns, 0), ["id", "_source_file"]);
+    assert_eq!(strings(&columns, 1), ["BIGINT", "VARCHAR"]);
+    let system = n.owner.sql("SHOW TABLES FROM oikome").await.unwrap();
+    assert_eq!(strings(&system, 0), ["columns", "files", "tables"]);
+    assert!(n.owner.sql("CREATE SPACE oikome").await.is_err());
+
+    n.owner
+        .sql("GRANT SELECT ON objects.files TO alice")
+        .await
+        .unwrap();
+    let alice = n.principal("alice");
+    alice.sql("USE objects").await.unwrap();
+    let result = alice.sql("SELECT * FROM \"xx.txt\"").await.unwrap();
+    assert_eq!(result.num_rows(), 1);
+    assert!(result.batches()[0].column(8).is_null(0));
+    assert!(alice.sql("SELECT uri FROM objects.files").await.is_err());
 }
 
 #[tokio::test]

@@ -2348,7 +2348,7 @@ test("a folder is viewed where it is: browsed, opened, queried, offline, and sha
       [shared.invite, name],
     );
     expect(rows.tables).toContain("files");
-    expect(rows.tables).toContain("t_2025");
+    expect(rows.tables).toContain("2025.csv");
     await api("revoke_share", { id: shared.id });
     await api("drop_space", { space: name });
   } finally {

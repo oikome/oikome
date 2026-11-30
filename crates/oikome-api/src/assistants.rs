@@ -1098,8 +1098,12 @@ impl Api {
                 .filter(|c| !c.is_null(0))
                 .map(|c| c.value(0).to_string())
         };
-        let thumb = match (text("kind").as_deref(), text("path")) {
-            (Some(oikome_node::inplace::IMAGE), Some(path)) => {
+        let thumb = match (
+            text("kind").as_deref(),
+            text("format").as_deref(),
+            text("path"),
+        ) {
+            (Some("file"), Some("jpg" | "jpeg" | "png" | "gif" | "webp"), Some(path)) => {
                 oikome_node::inplace::thumb(&self.catalog, &location, &path)?
             }
             _ => None,

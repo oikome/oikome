@@ -783,7 +783,7 @@ async fn a_folder_on_a_nas_is_viewed_in_place() {
         paths,
         ["2025 年.csv", "Lisboa/1 Olá.md", "Lisboa/Elétrico (28).png"]
     );
-    assert_eq!(n.count("album.t_2025").await, 2);
+    assert_eq!(n.count("album.\"2025 年.csv\"").await, 2);
     let location = n.owner.in_place_location("album").unwrap().unwrap();
     assert!(
         oikome_node::inplace::thumb(&n.catalog, &location, "Lisboa/Elétrico (28).png")
@@ -802,11 +802,15 @@ async fn a_folder_on_a_nas_is_viewed_in_place() {
     let refreshed = n.owner.refresh_in_place("album").await.unwrap();
     assert!(!refreshed.reachable);
     assert_eq!(n.count("album.files").await, 3);
-    let e = n.owner.sql("SELECT * FROM album.t_2025").await.unwrap_err();
+    let e = n
+        .owner
+        .sql("SELECT * FROM album.\"2025 年.csv\"")
+        .await
+        .unwrap_err();
     assert!(e.to_string().contains("can't be reached"), "{e}");
     nas.down.store(false, Ordering::Relaxed);
     assert!(n.owner.refresh_in_place("album").await.unwrap().reachable);
-    assert_eq!(n.count("album.t_2025").await, 2);
+    assert_eq!(n.count("album.\"2025 年.csv\"").await, 2);
     // Nothing was written on the NAS.
     let names: Vec<String> = std::fs::read_dir(&album)
         .unwrap()
@@ -1275,7 +1279,7 @@ async fn a_folder_on_object_storage_is_viewed_in_place() {
         .await;
     n.sql("REFRESH SPACE trips").await;
     assert_eq!(n.count("trips.files").await, 2);
-    assert_eq!(n.count("trips.spending").await, 2);
+    assert_eq!(n.count("trips.\"spending.csv\"").await, 2);
     let found = n
         .owner
         .search("trips", &["eletricos".to_string()], 10)

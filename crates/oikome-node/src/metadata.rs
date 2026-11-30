@@ -23,11 +23,13 @@ use arrow_array::{
     ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray, TimestampMillisecondArray,
 };
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use oikome_catalog::{Location, LocationFormat};
+use futures::TryStreamExt;
+use oikome_catalog::{Location, LocationFormat, OikomeCatalog};
 use oikome_core::CatalogError;
-use oikome_engine::TableSource;
-use oikome_semantic::{DescribeRequest, ShowFilesRequest};
+use oikome_engine::{RecordBatchStream, TableSource};
+use oikome_semantic::{inline_views, DescribeRequest, ShowFilesRequest, ViewResolver};
 use serde::Deserialize;
+use sqlparser::ast::{visit_expressions, Expr, Statement};
 
 use crate::error::SessionError;
 use crate::result::QueryResult;
@@ -173,6 +175,92 @@ struct DirectoryEntry {
     modified_ms: Option<i64>,
 }
 
+struct FileObjects<'a> {
+    catalog: &'a OikomeCatalog,
+}
+
+impl ViewResolver for FileObjects<'_> {
+    fn view_query(&self, space: &str, name: &str) -> Option<String> {
+        let def = self.catalog.get_space(space).ok()?;
+        let location = self.catalog.get_location(&def.location).ok()?;
+        let file_object = crate::inplace::file_object_entry(self.catalog, &location, name)
+            .ok()
+            .flatten();
+        if file_object.is_none()
+            && !(name == crate::inplace::FILES
+                && matches!(location.format, LocationFormat::InPlace { .. }))
+        {
+            return None;
+        }
+        let path = if file_object.is_some() {
+            format!(" AND path = {}", oikome_engine::name::quote_literal(name))
+        } else {
+            String::new()
+        };
+        Some(format!(
+            "SELECT path, name, folder, kind, format, size, modified, storage, uri, text, \
+             metadata FROM {}.{} WHERE collection = {}{}",
+            oikome_semantic::rewrite::quote_ident(crate::SYSTEM_SCHEMA),
+            oikome_semantic::rewrite::quote_ident(crate::inplace::FILES),
+            oikome_engine::name::quote_literal(space),
+            path
+        ))
+    }
+}
+
+/// Resolve a non-tabular file's full name to its one row in `files`.
+pub(crate) fn inline_file_objects(
+    stmt: &mut Statement,
+    catalog: &OikomeCatalog,
+) -> Result<(), oikome_semantic::SemanticError> {
+    inline_views(stmt, &FileObjects { catalog }).map(|_| ())
+}
+
+/// Whether a statement uses the owner-only URI as an expression, rather than
+/// merely returning it through `SELECT *`.
+pub(crate) fn uses_owner_only_uri(stmt: &Statement) -> bool {
+    let mut found = false;
+    let _ = visit_expressions(stmt, |expr| {
+        found |= match expr {
+            Expr::Identifier(identifier) => identifier.value == "uri",
+            Expr::CompoundIdentifier(parts) => parts.last().is_some_and(|part| part.value == "uri"),
+            _ => false,
+        };
+        if found {
+            std::ops::ControlFlow::Break(())
+        } else {
+            std::ops::ControlFlow::Continue(())
+        }
+    });
+    found
+}
+
+/// Clear fields explicitly marked `oikome.owner_only` in a principal's result.
+pub(crate) fn redact_owner_only(stream: RecordBatchStream) -> RecordBatchStream {
+    Box::pin(stream.and_then(|batch| async move {
+        let schema = batch.schema();
+        let file_object = [
+            "path", "name", "folder", "kind", "format", "size", "modified", "storage", "uri",
+            "text", "metadata",
+        ]
+        .iter()
+        .all(|name| schema.field_with_name(name).is_ok());
+        let mut columns = batch.columns().to_vec();
+        for (index, field) in schema.fields().iter().enumerate() {
+            if field
+                .metadata()
+                .get("oikome.owner_only")
+                .is_some_and(|v| v == "true")
+                || (file_object && field.name() == "uri")
+            {
+                columns[index] =
+                    Arc::new(StringArray::from(vec![None::<String>; batch.num_rows()]));
+            }
+        }
+        RecordBatch::try_new(schema, columns).map_err(oikome_engine::EngineError::from)
+    }))
+}
+
 struct RelationContext {
     location: Location,
     analysis: AnalysisFile,
@@ -197,7 +285,10 @@ impl RelationContext {
             }
             LocationFormat::InPlace { .. } => (
                 "external".into(),
-                self.sources.get(table).and_then(source_format),
+                self.sources
+                    .get(table)
+                    .and_then(source_format)
+                    .or_else(|| file_format(table)),
             ),
             LocationFormat::Remote { .. } | LocationFormat::Replica { .. } => {
                 ("foreign".into(), None)
@@ -235,17 +326,29 @@ impl OikomeSession {
     /// `SHOW TABLES [FROM <space>]`, using the default Space when omitted.
     pub async fn show_tables(&self, space: Option<&str>) -> Result<QueryResult, SessionError> {
         let space = self.metadata_space(space)?;
-        let relations = self.readable_relations(&space).await?;
+        let mut relations = self.readable_relations(&space).await?;
+        if space != crate::SYSTEM_SCHEMA {
+            relations.retain(|name| name != crate::inplace::FILES);
+        }
         let views: std::collections::BTreeSet<String> = self
             .catalog
             .list_views(&space)
             .into_iter()
             .map(|v| v.name)
             .collect();
-        let context = self.relation_context(&space).await?;
+        let context = if space == crate::SYSTEM_SCHEMA {
+            None
+        } else {
+            Some(self.relation_context(&space).await?)
+        };
         let facts: Vec<_> = relations
             .iter()
-            .map(|name| context.facts(name, views.contains(name)))
+            .map(|name| {
+                context.as_ref().map_or_else(
+                    || ("view".to_string(), None),
+                    |context| context.facts(name, views.contains(name)),
+                )
+            })
             .collect();
         batch(
             vec![
@@ -392,16 +495,24 @@ impl OikomeSession {
     ) -> Result<TableMetadata, SessionError> {
         let space = self.metadata_space(request.space.as_deref())?;
         let table = &request.table;
-        if !self
-            .readable_relations(&space)
-            .await?
-            .iter()
-            .any(|name| name == table)
+        let file_object = self.file_object_exists(&space, table)?;
+        if !file_object
+            && !self
+                .readable_relations(&space)
+                .await?
+                .iter()
+                .any(|name| name == table)
         {
             return Err(CatalogError::TableNotFound(format!("{space}.{table}")).into());
         }
-        let context = self.relation_context(&space).await?;
-        let analysis = context.analysis.tables.get(table).cloned();
+        let context = if space == crate::SYSTEM_SCHEMA {
+            None
+        } else {
+            Some(self.relation_context(&space).await?)
+        };
+        let analysis = context
+            .as_ref()
+            .and_then(|context| context.analysis.tables.get(table).cloned());
         let qualified = format!(
             "{}.{}",
             oikome_semantic::rewrite::quote_ident(&space),
@@ -444,8 +555,10 @@ impl OikomeSession {
                 }
             })
             .collect();
-        let (table_type, format) =
-            context.facts(table, self.catalog.get_view(&space, table).is_some());
+        let (table_type, format) = context.as_ref().map_or_else(
+            || ("view".to_string(), None),
+            |context| context.facts(table, self.catalog.get_view(&space, table).is_some()),
+        );
         let detail = if request.detail {
             Some(self.table_detail(&space, table, &qualified, analysis).await)
         } else {
@@ -514,6 +627,12 @@ impl OikomeSession {
                 Arc::new(Int64Array::from(vec![detail.built_at_ms.map(as_i64)])),
             ],
         )
+    }
+
+    fn file_object_exists(&self, space: &str, table: &str) -> Result<bool, SessionError> {
+        let def = self.catalog.get_space(space)?;
+        let location = self.catalog.get_location(&def.location)?;
+        Ok(crate::inplace::file_object_entry(&self.catalog, &location, table)?.is_some())
     }
 
     fn metadata_space(&self, space: Option<&str>) -> Result<String, SessionError> {

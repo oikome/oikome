@@ -428,7 +428,7 @@ fn parse_describe(stmt: &str) -> Result<OikomeStatement, SemanticError> {
     }
     Ok(OikomeStatement::Describe(DescribeRequest {
         space,
-        table: validate_name(&table)?,
+        table: validate_relation_name(&table)?,
         detail,
     }))
 }
@@ -676,6 +676,15 @@ fn parse_publish(stmt: &str) -> Result<OikomeStatement, SemanticError> {
         tables,
         target,
     }))
+}
+
+fn validate_relation_name(raw: &str) -> Result<String, SemanticError> {
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        return Err(SemanticError::Parse(
+            "a relation name must be nonempty and contain no control characters".into(),
+        ));
+    }
+    Ok(raw.to_string())
 }
 
 pub(crate) fn validate_name(raw: &str) -> Result<String, SemanticError> {
@@ -1052,6 +1061,14 @@ mod tests {
                 space: None,
                 table: "posts".into(),
                 detail: true,
+            })
+        );
+        assert_eq!(
+            parse_single("DESCRIBE \"rows.jsonl\"").unwrap(),
+            OikomeStatement::Describe(DescribeRequest {
+                space: None,
+                table: "rows.jsonl".into(),
+                detail: false,
             })
         );
         assert_eq!(

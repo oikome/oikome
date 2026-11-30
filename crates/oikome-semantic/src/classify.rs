@@ -161,8 +161,12 @@ fn qualify_name(
             let space = default_space
                 .ok_or_else(|| SemanticError::UnqualifiedTable(table.clone()))?
                 .to_string();
-            name.0
-                .insert(0, ObjectNamePart::Identifier(Ident::new(space.clone())));
+            let identifier = if space.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                Ident::new(space.clone())
+            } else {
+                Ident::with_quote('"', space.clone())
+            };
+            name.0.insert(0, ObjectNamePart::Identifier(identifier));
             Ok(space)
         }
         2 => Ok(part_value(&name.0[0])),
@@ -371,6 +375,19 @@ mod tests {
             }
         );
         assert_eq!(stmt.to_string(), "SELECT * FROM blog.posts WHERE id = 1");
+    }
+
+    #[test]
+    fn bare_table_quotes_a_default_space_that_needs_it() {
+        let mut stmt = sql("SELECT * FROM rows");
+        let class = classify(&mut stmt, Some("content-files")).unwrap();
+        assert_eq!(
+            class,
+            StatementClass::Query {
+                spaces: set(&["content-files"])
+            }
+        );
+        assert_eq!(stmt.to_string(), "SELECT * FROM \"content-files\".rows");
     }
 
     #[test]

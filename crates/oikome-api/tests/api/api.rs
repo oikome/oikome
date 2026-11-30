@@ -5480,6 +5480,16 @@ async fn save_to_space_keeps_original_bytes_and_portfolio() {
         .unwrap();
     assert_eq!(saved.space.unwrap().name, "trip");
     assert_eq!(saved.files.len(), 2);
+    let SqlResult::Rows(metadata_tables) = sql(
+        &n,
+        "SELECT name FROM oikome.tables \
+         WHERE collection = 'trip' AND name = 'files'",
+    )
+    .await
+    else {
+        panic!("metadata query returned no rows")
+    };
+    assert_eq!(row_count(&metadata_tables), 0);
     std::fs::write(root.join("a.txt"), "changed").unwrap();
     let listed = n
         .api
@@ -7013,7 +7023,7 @@ async fn a_folder_s_data_files_become_analysis_tables_that_follow_them() {
     let names: Vec<_> = stopped.sources.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["readings"]);
     assert!(root.join("readings.csv").is_file());
-    assert_eq!(count_of(&n, "household.readings").await, 1);
+    assert_eq!(count_of(&n, "household.\"readings.csv\"").await, 1);
     let later = n.api.file_analysis(&OWNER, household()).await.unwrap();
     assert!(later.tables.iter().all(|t| t.name != "readings"));
     let err = n

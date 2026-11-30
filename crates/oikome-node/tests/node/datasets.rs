@@ -213,8 +213,8 @@ async fn datasets_in_a_folder_are_tables_read_where_they_are() {
     assert_eq!(
         rows,
         vec![
-            ("exports/orders".to_string(), "dataset".to_string()),
-            ("lab/items".to_string(), "dataset".to_string()),
+            ("exports/orders".to_string(), "table".to_string()),
+            ("lab/items".to_string(), "table".to_string()),
             ("readings.csv".to_string(), "table".to_string()),
         ]
     );
@@ -409,6 +409,13 @@ async fn an_iceberg_table_written_in_its_folder_is_read_as_it_is() {
         metadata.display()
     );
     assert_eq!(reader.count("home.orders").await, 3);
+    assert!(!reader
+        .texts(
+            "SELECT name FROM oikome.columns \
+             WHERE collection = 'home' AND \"table\" = 'orders'",
+        )
+        .await
+        .contains(&"_source_file".to_string()));
     assert_eq!(
         reader
             .texts("SELECT item FROM home.orders ORDER BY id")

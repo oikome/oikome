@@ -28,6 +28,7 @@ const WAIT_MS = 180;
 const HITS = 30;
 const PER_GROUP = 4;
 const MAX_QUERY = 200;
+const IMAGE_FORMATS = ["jpg", "jpeg", "png", "gif", "webp"];
 
 interface Entry {
   key: string;
@@ -78,7 +79,7 @@ type Views = Map<string, { table?: string; view: View; inPlace?: boolean }>;
 /** What a file of a folder viewed in place reads as, by its name. */
 function fileView(path: string | undefined): View {
   const extension = path?.split(".").pop()?.toLowerCase() ?? "";
-  if (["jpg", "jpeg", "png", "gif", "webp"].includes(extension)) return "photos";
+  if (IMAGE_FORMATS.includes(extension)) return "photos";
   if (["md", "markdown", "txt"].includes(extension)) return "notes";
   return "table";
 }
@@ -124,7 +125,11 @@ function picture(client: NodeClient, hit: SearchHit): Promise<string | undefined
       .readRow({ space: hit.collection, table: hit.table, key: hit.key ?? [] })
       .then(({ table }) => {
         // A photo of a folder viewed in place: its thumbnail from the index.
-        if (table.getChild("kind")?.get(0) === "image" && table.getChild("path")) {
+        if (
+          table.getChild("kind")?.get(0) === "file" &&
+          IMAGE_FORMATS.includes(String(table.getChild("format")?.get(0))) &&
+          table.getChild("path")
+        ) {
           return client.fileUrl("thumb", { space: hit.collection, path: String(table.getChild("path")?.get(0)) });
         }
         const image = shapeOf(table).image;

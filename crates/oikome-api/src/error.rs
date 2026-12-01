@@ -136,7 +136,9 @@ impl From<SessionError> for ApiError {
         match e {
             SessionError::Catalog(e) => e.into(),
             SessionError::PermissionDenied(_) => Self::permission_denied(e.to_string()),
-            SessionError::AlreadyExists(_) => Self::new(ErrorCode::Conflict, e.to_string()),
+            SessionError::AlreadyExists(_) | SessionError::SyncInProgress(_) => {
+                Self::new(ErrorCode::Conflict, e.to_string())
+            }
             SessionError::Semantic(SemanticError::TableNotFound(_))
             | SessionError::Engine(EngineError::TableNotFound(_)) => Self::not_found(e.to_string()),
             // The owner's own statements: what went wrong is useful to them.

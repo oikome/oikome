@@ -191,6 +191,23 @@ impl OikomeCatalog {
         })
     }
 
+    /// Replace a source's non-secret settings, keeping its identity,
+    /// destination, schedule, and run status.
+    pub fn set_source_config(
+        &self,
+        name: &str,
+        config: serde_json::Value,
+    ) -> Result<(), CatalogError> {
+        self.mutate_registry(|reg| {
+            let def = reg
+                .sources
+                .get_mut(name)
+                .ok_or_else(|| CatalogError::InvalidProperty(format!("no source '{name}'")))?;
+            def.config = config;
+            Ok(())
+        })
+    }
+
     /// Pull the source `name` every this many seconds (at least a minute),
     /// or (`None`) only when asked.
     pub fn set_source_every(

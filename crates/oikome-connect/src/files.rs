@@ -22,6 +22,17 @@ use async_trait::async_trait;
 
 use crate::ConnectError;
 
+/// Live progress of one file-source pull. Stage values are stable identifiers
+/// for the app to translate; `current` is the remote item's own title.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileProgress {
+    pub discovered: u64,
+    pub processed: u64,
+    pub total: Option<u64>,
+    pub stage: String,
+    pub current: Option<String>,
+}
+
 /// One file to create or replace, at a `/`-separated path within the
 /// source's own destination folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,4 +72,15 @@ pub trait FileConnector: Send + Sync {
 
     /// Read changes since `cursor`, or make a full export when it is `None`.
     async fn pull_files(&self, cursor: Option<&str>) -> Result<FilePull, ConnectError>;
+
+    /// Read with live progress. Connectors without detailed reporting keep
+    /// the same behavior through this default implementation.
+    async fn pull_files_with_progress(
+        &self,
+        cursor: Option<&str>,
+        progress: &(dyn Fn(FileProgress) + Send + Sync),
+    ) -> Result<FilePull, ConnectError> {
+        let _ = progress;
+        self.pull_files(cursor).await
+    }
 }

@@ -30,8 +30,9 @@ use oikome_connect::{Connector, SourceConfig, Value};
 
 use crate::{
     Api, ApiError, Caller, ConvertSource, ConvertedSource, Empty, ErrorCode, NewNotionSource,
-    NewSource, NotionItemKind, NotionRoot, NotionSearch, NotionSearchItem, PauseSource,
-    SetSourceEvery, SourceKind, SourceRef, SourceRun, SourceSummary,
+    NewSource, NotionItemKind, NotionRoot, NotionSearch, NotionSearchItem, NotionSourceSummary,
+    PauseSource, SetSourceEvery, SourceKind, SourceProgress, SourceRef, SourceRun, SourceSummary,
+    UpdateNotionSource,
 };
 
 /// Sources are read again this often while the node runs.
@@ -57,7 +58,12 @@ fn place_key(place: &str) -> String {
     std::fs::canonicalize(place).map_or_else(|_| place.to_string(), |p| p.display().to_string())
 }
 
-fn summary(def: &SourceDef, config: &SourceConfig, pulled_at_ms: Option<u64>) -> SourceSummary {
+fn summary(
+    def: &SourceDef,
+    config: &SourceConfig,
+    pulled_at_ms: Option<u64>,
+    notion: Option<NotionSourceSummary>,
+) -> SourceSummary {
     let (kind, place) = kind_and_place(config);
     let table = def.target.table.clone().or_else(|| match config {
         SourceConfig::Csv { table, .. } => Some(table.name.clone()),
@@ -76,6 +82,7 @@ fn summary(def: &SourceDef, config: &SourceConfig, pulled_at_ms: Option<u64>) ->
         pulled_at_ms,
         failed_at_ms: def.failure.as_ref().map(|f| f.at_ms),
         failure: def.failure.as_ref().map(|f| f.message.clone()),
+        notion,
     }
 }
 
@@ -236,6 +243,7 @@ fn connect_root(root: &NotionRoot) -> Result<ConnectNotionRoot, ApiError> {
             NotionItemKind::Database => ConnectNotionKind::Database,
         },
         data_source_id: root.data_source_id.clone(),
+        title: root.title.clone(),
     })
 }
 
@@ -247,10 +255,18 @@ fn api_root(root: ConnectNotionRoot) -> NotionRoot {
             ConnectNotionKind::Database => NotionItemKind::Database,
         },
         data_source_id: root.data_source_id,
+        title: root.title,
     }
 }
 
 impl Api {
+    fn spawn_source_pull(&self, name: &str) {
+        let session = self.session(None);
+        if let Err(error) = session.spawn_source_pull(name.to_string()) {
+            tracing::debug!(source = %name, error = %error, "background source sync did not start");
+        }
+    }
+
     /// Whether this path belongs to a Notion source and is therefore replaced
     /// by the next sync rather than edited in Oikome.
     pub(crate) fn notion_owns(&self, space: &str, path: &str) -> bool {
@@ -289,7 +305,41 @@ impl Api {
                 .ok()
                 .flatten()
                 .map(|p| p.pulled_at_ms);
-            out.push(summary(&def, &config, pulled));
+            let notion = if let SourceConfig::Notion { roots, .. } = &config {
+                let completed = session.notion_sync_summary(&def.name).ok().flatten();
+                let completed_roots = completed
+                    .as_ref()
+                    .map(|done| done.roots.clone())
+                    .filter(|roots| !roots.is_empty());
+                let has_counts = completed_roots.is_some();
+                Some(NotionSourceSummary {
+                    roots: completed_roots
+                        .unwrap_or_else(|| roots.clone())
+                        .into_iter()
+                        .map(api_root)
+                        .collect(),
+                    pages: completed
+                        .as_ref()
+                        .filter(|_| has_counts)
+                        .map(|done| done.pages),
+                    databases: completed
+                        .as_ref()
+                        .filter(|_| has_counts)
+                        .map(|done| done.databases),
+                    progress: session
+                        .file_progress(&def.name)
+                        .map(|progress| SourceProgress {
+                            discovered: progress.discovered,
+                            processed: progress.processed,
+                            total: progress.total,
+                            stage: progress.stage,
+                            current: progress.current,
+                        }),
+                })
+            } else {
+                None
+            };
+            out.push(summary(&def, &config, pulled, notion));
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
@@ -304,6 +354,29 @@ impl Api {
     ) -> Result<Vec<NotionSearchItem>, ApiError> {
         caller.require_owner()?;
         let items = NotionSource::search(zeroize::Zeroizing::new(req.token))
+            .await
+            .map_err(|e| ApiError::invalid(e.to_string()))?;
+        Ok(items
+            .into_iter()
+            .map(|item| NotionSearchItem {
+                root: api_root(item.root),
+                title: item.title,
+                parent: item.parent,
+                last_edited_time: item.last_edited_time,
+            })
+            .collect())
+    }
+
+    /// Search with the token already kept by the node for this source.
+    pub async fn search_notion_source(
+        &self,
+        caller: &Caller,
+        req: SourceRef,
+    ) -> Result<Vec<NotionSearchItem>, ApiError> {
+        caller.require_owner()?;
+        self.refresh()?;
+        let token = self.session(None).notion_token(&req.source)?;
+        let items = NotionSource::search(token)
             .await
             .map_err(|e| ApiError::invalid(e.to_string()))?;
         Ok(items
@@ -466,6 +539,7 @@ impl Api {
                     Some(zeroize::Zeroizing::new(req.token)),
                 )
                 .await?;
+            self.spawn_source_pull(&name);
             Ok(())
         }
         .await;
@@ -648,6 +722,53 @@ impl Api {
             .ok_or_else(|| ApiError::internal("the added source is missing"))
     }
 
+    /// Change selected Notion content or replace its token, then sync in the
+    /// background. Files from roots no longer selected are removed by the
+    /// source-owned inventory after a successful pull.
+    pub async fn update_notion_source(
+        &self,
+        caller: &Caller,
+        req: UpdateNotionSource,
+    ) -> Result<SourceSummary, ApiError> {
+        caller.require_owner()?;
+        self.refresh()?;
+        if req.roots.is_none() && req.token.is_none() {
+            return Err(ApiError::invalid(
+                "choose new Notion content or enter a new token",
+            ));
+        }
+        if req
+            .roots
+            .as_ref()
+            .is_some_and(|roots| roots.is_empty() || roots.len() > 100)
+        {
+            return Err(ApiError::invalid(
+                "choose 1 to 100 Notion pages or databases",
+            ));
+        }
+        let roots = req
+            .roots
+            .as_ref()
+            .map(|roots| {
+                roots
+                    .iter()
+                    .map(connect_root)
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+        self.session(None).update_notion_source(
+            &req.source,
+            roots,
+            req.token.map(zeroize::Zeroizing::new),
+        )?;
+        self.spawn_source_pull(&req.source);
+        self.list_sources(caller, Empty {})
+            .await?
+            .into_iter()
+            .find(|source| source.name == req.source)
+            .ok_or_else(|| ApiError::not_found("there is no such source"))
+    }
+
     /// Read a source again now.
     pub async fn pull_source(
         &self,
@@ -656,8 +777,17 @@ impl Api {
     ) -> Result<SourceSummary, ApiError> {
         caller.require_owner()?;
         self.refresh()?;
-        self.catalog.get_source(&req.source)?;
-        self.session(None).pull_source(&req.source).await?;
+        let def = self.catalog.get_source(&req.source)?;
+        if matches!(
+            serde_json::from_value::<SourceConfig>(def.config),
+            Ok(SourceConfig::Notion { .. })
+        ) {
+            if self.session(None).file_progress(&req.source).is_none() {
+                self.spawn_source_pull(&req.source);
+            }
+        } else {
+            self.session(None).pull_source(&req.source).await?;
+        }
         self.list_sources(caller, Empty {})
             .await?
             .into_iter()

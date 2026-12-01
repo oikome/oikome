@@ -45,6 +45,7 @@ use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
 use crate::error::SessionError;
+use crate::file_sources::FileProgressGuard;
 use crate::result::QueryResult;
 use crate::session::OikomeSession;
 use crate::subscribe::lock_location;
@@ -590,20 +591,51 @@ impl OikomeSession {
         added
     }
 
+    /// Start a Notion pull with its live state registered before returning.
+    pub fn spawn_source_pull(self, name: String) -> Result<(), SessionError> {
+        let (_, config) = self.source_config(&name)?;
+        if !matches!(config, SourceConfig::Notion { .. }) {
+            return Err(SessionError::Unsupported(
+                "only Notion sources use background pulls through the web API".into(),
+            ));
+        }
+        let progress = FileProgressGuard::begin(&self, &name)?;
+        tokio::spawn(async move {
+            if let Err(error) = self.pull_source_inner(&name, Some(progress)).await {
+                tracing::warn!(source = %name, error = %error, "background source sync failed");
+            }
+        });
+        Ok(())
+    }
+
     /// Pull the source `name` now. A failure is kept with the source (see
     /// [`SourceDef::failure`]) until a pull succeeds.
     pub async fn pull_source(&self, name: &str) -> Result<PullReport, SessionError> {
+        self.pull_source_inner(name, None).await
+    }
+
+    async fn pull_source_inner(
+        &self,
+        name: &str,
+        reserved: Option<FileProgressGuard>,
+    ) -> Result<PullReport, SessionError> {
         self.deny_principal("pulling a source")?;
         let pulled = async {
             let (def, config) = self.source_config(name)?;
             if matches!(config, SourceConfig::Notion { .. }) {
-                self.pull_file_source(name).await
+                match reserved {
+                    Some(progress) => self.pull_file_source_reserved(name, progress).await,
+                    None => self.pull_file_source(name).await,
+                }
             } else {
                 let connector = self.connector(name, &config)?;
                 self.pull_with(name, def.space(), connector.as_ref()).await
             }
         }
         .await;
+        if matches!(pulled, Err(SessionError::SyncInProgress(_))) {
+            return pulled;
+        }
         let failure = pulled.as_ref().err().map(|e| SourceFailure {
             at_ms: unix_now_ms(),
             message: e.to_string(),

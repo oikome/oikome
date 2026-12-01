@@ -1679,6 +1679,29 @@ pub enum SourceKind {
     Notion,
 }
 
+/// Live file-source synchronization, shared by manual and scheduled pulls.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct SourceProgress {
+    pub discovered: u64,
+    pub processed: u64,
+    pub total: Option<u64>,
+    pub stage: String,
+    pub current: Option<String>,
+}
+
+/// Selected Notion roots, actual synced content counts, and live progress.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct NotionSourceSummary {
+    pub roots: Vec<NotionRoot>,
+    pub pages: Option<u64>,
+    pub databases: Option<u64>,
+    pub progress: Option<SourceProgress>,
+}
+
 /// A source: where a collection's data comes from, and how its last pull
 /// went. Its identity and destination are different.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1710,6 +1733,9 @@ pub struct SourceSummary {
     /// The last read failed: when, and why.
     pub failed_at_ms: Option<u64>,
     pub failure: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notion: Option<NotionSourceSummary>,
 }
 
 /// `add_source`: a CSV file by its path on this computer, written into an
@@ -1763,6 +1789,8 @@ pub struct NotionRoot {
     pub kind: NotionItemKind,
     #[serde(default)]
     pub data_source_id: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 /// One accessible page or database in the content picker.
@@ -1808,6 +1836,27 @@ impl std::fmt::Debug for NewNotionSource {
             .field("new_space", &self.new_space)
             .field("folder", &self.folder)
             .field("confirm_existing", &self.confirm_existing)
+            .finish()
+    }
+}
+
+/// Change a Notion source's selected content, its API token, or both. The
+/// node starts a background sync after saving either change.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct UpdateNotionSource {
+    pub source: String,
+    pub roots: Option<Vec<NotionRoot>>,
+    pub token: Option<String>,
+}
+
+impl std::fmt::Debug for UpdateNotionSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpdateNotionSource")
+            .field("source", &self.source)
+            .field("roots", &self.roots)
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
             .finish()
     }
 }

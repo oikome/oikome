@@ -132,6 +132,7 @@ import type {
   SourceSummary,
   NewSource,
   NewNotionSource,
+  UpdateNotionSource,
   NotionSearch,
   NotionSearchItem,
   PauseSource,
@@ -241,7 +242,9 @@ export interface NodeClient {
   listSources(): Promise<SourceSummary[]>;
   addSource(request: NewSource): Promise<SourceSummary>;
   searchNotion(request: NotionSearch): Promise<NotionSearchItem[]>;
+  searchNotionSource(request: SourceRef): Promise<NotionSearchItem[]>;
   addNotionSource(request: NewNotionSource): Promise<SourceSummary>;
+  updateNotionSource(request: UpdateNotionSource): Promise<SourceSummary>;
   pullSource(request: SourceRef): Promise<SourceSummary>;
   pauseSource(request: PauseSource): Promise<SourceSummary>;
   setSourceEvery(request: SetSourceEvery): Promise<SourceSummary>;
@@ -642,8 +645,16 @@ export class HttpClient implements NodeClient {
     return this.#json("search_notion", request);
   }
 
+  searchNotionSource(request: SourceRef): Promise<NotionSearchItem[]> {
+    return this.#json("search_notion_source", request);
+  }
+
   addNotionSource(request: NewNotionSource): Promise<SourceSummary> {
     return this.#json("add_notion_source", request);
+  }
+
+  updateNotionSource(request: UpdateNotionSource): Promise<SourceSummary> {
+    return this.#json("update_notion_source", request);
   }
 
   pullSource(request: SourceRef): Promise<SourceSummary> {

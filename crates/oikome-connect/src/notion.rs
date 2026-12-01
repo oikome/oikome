@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
-use crate::files::{FileConnector, FileMove, FilePull, FileWrite};
+use crate::files::{FileConnector, FileMove, FileProgress, FilePull, FileWrite};
 use crate::ConnectError;
 
 pub const KIND: &str = "notion";
@@ -36,6 +36,14 @@ pub const NOTION_VERSION: &str = "2026-12-01";
 const API: &str = "https://api.notion.com/v1";
 const MAX_ATTACHMENT_BYTES: usize = 64 << 20;
 const MAX_ERROR_CHARS: usize = 300;
+
+type Progress<'a> = Option<&'a (dyn Fn(FileProgress) + Send + Sync)>;
+
+fn report_progress(progress: Progress<'_>, update: FileProgress) {
+    if let Some(report) = progress {
+        report(update);
+    }
+}
 
 /// The kind of Notion content selected for synchronization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +62,16 @@ pub struct NotionRoot {
     pub kind: NotionRootKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_source_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// The selected roots and actual content counts from a completed sync.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotionSyncSummary {
+    pub roots: Vec<NotionRoot>,
+    pub pages: u64,
+    pub databases: u64,
 }
 
 /// One page or database the connection can see.
@@ -78,8 +96,10 @@ struct Item {
 
 impl Item {
     fn search_item(&self) -> NotionSearchItem {
+        let mut root = self.root.clone();
+        root.title = Some(self.title.clone());
         NotionSearchItem {
-            root: self.root.clone(),
+            root,
             title: self.title.clone(),
             parent: self.parent.clone(),
             last_edited_time: self.edited.clone(),
@@ -91,6 +111,22 @@ impl Item {
 struct Cursor {
     #[serde(default)]
     items: BTreeMap<String, CursorItem>,
+    #[serde(default)]
+    folders: BTreeMap<String, CursorFolder>,
+    #[serde(default)]
+    roots: Vec<NotionRoot>,
+    #[serde(default)]
+    pages: u64,
+    #[serde(default)]
+    databases: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CursorFolder {
+    path: String,
+    title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    number: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -199,10 +235,15 @@ impl NotionClient {
                 .and_then(Value::as_str)
                 .map(|message| message.chars().take(MAX_ERROR_CHARS).collect::<String>())
                 .unwrap_or_else(|| format!("HTTP {status}"));
-            return Err(ConnectError::Remote(if status.as_u16() == 404 {
-                format!("Notion content is not found or not shared (404): {message}")
-            } else {
-                format!("Notion could not read this content: {message}")
+            return Err(ConnectError::Remote(match status.as_u16() {
+                401 => format!(
+                    "Notion rejected the API token (401); update the token in source settings: {message}"
+                ),
+                403 => format!(
+                    "Notion denied access (403); share the selected content with this connection: {message}"
+                ),
+                404 => format!("Notion content is not found or not shared (404): {message}"),
+                _ => format!("Notion could not read this content: {message}"),
             }));
         }
         unreachable!("the retry loop returns or retries")
@@ -278,6 +319,16 @@ impl NotionSource {
         let client = NotionClient::new(token)?;
         let items = inventory(&client).await?;
         Ok(items.into_iter().map(|item| item.search_item()).collect())
+    }
+
+    pub fn sync_summary(cursor: &str) -> Result<NotionSyncSummary, ConnectError> {
+        let cursor: Cursor = serde_json::from_str(cursor)
+            .map_err(|e| ConnectError::Format(format!("the Notion cursor is unreadable: {e}")))?;
+        Ok(NotionSyncSummary {
+            roots: cursor.roots,
+            pages: cursor.pages,
+            databases: cursor.databases,
+        })
     }
 
     async fn markdown(&self, id: &str) -> Result<String, ConnectError> {
@@ -371,7 +422,7 @@ fn page_title(raw: &Value) -> String {
 
 fn parent_id(raw: &Value) -> Option<String> {
     let parent = raw.get("parent")?;
-    ["page_id", "database_id", "data_source_id"]
+    ["page_id", "database_id", "data_source_id", "block_id"]
         .into_iter()
         .find_map(|key| parent.get(key).and_then(Value::as_str))
         .map(normalize_id)
@@ -429,6 +480,7 @@ async fn item_from_raw(client: &NotionClient, raw: &Value) -> Result<Option<Item
                 id,
                 kind: NotionRootKind::Page,
                 data_source_id: None,
+                title: None,
             },
             title: page_title(raw),
             parent: parent_id(raw),
@@ -466,6 +518,7 @@ async fn item_from_raw(client: &NotionClient, raw: &Value) -> Result<Option<Item
                     id: database_id,
                     kind: NotionRootKind::Database,
                     data_source_id,
+                    title: None,
                 },
                 title: page_title(&database),
                 parent: parent_id(&database).or_else(|| parent_id(raw)),
@@ -1535,14 +1588,53 @@ fn export_path(database: &Item, primary_path: &str, source_id: &str) -> String {
 struct PathAllocator<'a> {
     by_id: &'a HashMap<String, Item>,
     selected: &'a HashSet<String>,
+    ancestors: &'a HashMap<String, Vec<Item>>,
     previous: &'a Cursor,
     paths: HashMap<String, String>,
     numbers: HashMap<String, u32>,
+    folders: BTreeMap<String, CursorFolder>,
     used: HashSet<String>,
     assigning: HashSet<String>,
 }
 
 impl PathAllocator<'_> {
+    fn assign_folder(&mut self, item: &Item, base: String) -> String {
+        if let Some(existing) = self.folders.get(&item.root.id) {
+            return format!("{}/", existing.path);
+        }
+        let previous = self.previous.folders.get(&item.root.id);
+        let mut number = previous
+            .filter(|old| old.title == item.title)
+            .and_then(|old| old.number)
+            .unwrap_or(1);
+        let stem = safe_stem(&item.title);
+        let path = loop {
+            let suffix = if number == 1 {
+                String::new()
+            } else {
+                format!(" {number}")
+            };
+            let candidate = format!("{base}{stem}{suffix}");
+            let folder = format!("{candidate}/").to_ascii_lowercase();
+            if !self.used.contains(&candidate.to_ascii_lowercase())
+                && !self.used.iter().any(|path| path.starts_with(&folder))
+            {
+                break candidate;
+            }
+            number += 1;
+        };
+        self.used.insert(path.to_ascii_lowercase());
+        self.folders.insert(
+            item.root.id.clone(),
+            CursorFolder {
+                path: path.clone(),
+                title: item.title.clone(),
+                number: Some(number),
+            },
+        );
+        format!("{path}/")
+    }
+
     fn assign(&mut self, id: &str) {
         if self.paths.contains_key(id) || !self.assigning.insert(id.to_string()) {
             return;
@@ -1574,7 +1666,22 @@ impl PathAllocator<'_> {
                     Some(format!("{}/", without_extension(&primary)))
                 }
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|| {
+                let mut base = String::new();
+                for ancestor in self.ancestors.get(id).into_iter().flatten() {
+                    if self.selected.contains(&ancestor.root.id) {
+                        self.assign(&ancestor.root.id);
+                        base = self
+                            .paths
+                            .get(&ancestor.root.id)
+                            .map(|path| format!("{}/", without_extension(path)))
+                            .unwrap_or_default();
+                    } else {
+                        base = self.assign_folder(ancestor, base);
+                    }
+                }
+                base
+            });
         let stem = safe_stem(&item.title);
         let extension = match item.root.kind {
             NotionRootKind::Page => ".md",
@@ -1629,14 +1736,21 @@ impl PathAllocator<'_> {
 fn allocate_paths(
     by_id: &HashMap<String, Item>,
     selected: &HashSet<String>,
+    ancestors: &HashMap<String, Vec<Item>>,
     previous: &Cursor,
-) -> (HashMap<String, String>, HashMap<String, u32>) {
+) -> (
+    HashMap<String, String>,
+    HashMap<String, u32>,
+    BTreeMap<String, CursorFolder>,
+) {
     let mut allocator = PathAllocator {
         by_id,
         selected,
+        ancestors,
         previous,
         paths: HashMap::new(),
         numbers: HashMap::new(),
+        folders: BTreeMap::new(),
         used: HashSet::new(),
         assigning: HashSet::new(),
     };
@@ -1655,7 +1769,7 @@ fn allocate_paths(
     for id in ids {
         allocator.assign(id);
     }
-    (allocator.paths, allocator.numbers)
+    (allocator.paths, allocator.numbers, allocator.folders)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1683,6 +1797,7 @@ struct Discovery {
     by_id: HashMap<String, Item>,
     bodies: HashMap<String, String>,
     exports: HashMap<String, Vec<DatabaseExport>>,
+    ancestors: HashMap<String, Vec<Item>>,
 }
 
 fn without_inline_code(line: &str) -> String {
@@ -1794,14 +1909,58 @@ async fn child_blocks(
     Ok((references, needs_markdown))
 }
 
+async fn readable_ancestors(client: &NotionClient, item: &Item) -> Result<Vec<Item>, ConnectError> {
+    let mut ancestors = Vec::new();
+    let mut parent = item.parent.clone();
+    let mut seen = HashSet::from([item.root.id.clone()]);
+    'ancestors: while let Some(id) = parent {
+        if !seen.insert(id.clone()) {
+            break;
+        }
+        let mut found = None;
+        for endpoint in [
+            format!("/pages/{id}"),
+            format!("/databases/{id}"),
+            format!("/data_sources/{id}"),
+            format!("/blocks/{id}"),
+        ] {
+            match client.get(&endpoint).await {
+                Ok(raw) => {
+                    if raw.get("object").and_then(Value::as_str) == Some("block") {
+                        parent = parent_id(&raw);
+                        continue 'ancestors;
+                    }
+                    found = item_from_raw(client, &raw).await?;
+                    if found.is_some() {
+                        break;
+                    }
+                }
+                Err(error) if is_not_found(&error) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let Some(ancestor) = found else { break };
+        parent = ancestor.parent.clone();
+        ancestors.push(ancestor);
+    }
+    ancestors.reverse();
+    Ok(ancestors)
+}
+
 impl NotionSource {
-    async fn discover(&self, previous: &Cursor) -> Result<Discovery, ConnectError> {
+    async fn discover(
+        &self,
+        previous: &Cursor,
+        progress: Progress<'_>,
+    ) -> Result<Discovery, ConnectError> {
         let metadata = inventory(&self.client)
             .await?
             .into_iter()
             .map(|item| (item.root.id.clone(), item))
             .collect::<HashMap<_, _>>();
         let mut pending = VecDeque::new();
+        let mut discovery = Discovery::default();
+        let mut discovered = 0u64;
         for root in &self.roots {
             let id = normalize_id(&root.id);
             let endpoint = match root.kind {
@@ -1818,6 +1977,25 @@ impl NotionSource {
                 NotionRootKind::Database => DiscoveryKind::Database,
             };
             let item = item_from_raw(&self.client, &raw).await?;
+            if let Some(item) = &item {
+                discovery
+                    .ancestors
+                    .insert(id.clone(), readable_ancestors(&self.client, item).await?);
+            }
+            discovered += 1;
+            report_progress(
+                progress,
+                FileProgress {
+                    discovered,
+                    total: Some(discovered),
+                    stage: "discovering".into(),
+                    current: item
+                        .as_ref()
+                        .map(|item| item.title.clone())
+                        .or_else(|| root.title.clone()),
+                    ..Default::default()
+                },
+            );
             pending.push_back(DiscoveryTask {
                 id,
                 kind,
@@ -1826,7 +2004,6 @@ impl NotionSource {
             });
         }
 
-        let mut discovery = Discovery::default();
         let mut folders = HashSet::new();
         while let Some(task) = pending.pop_front() {
             if task.kind == DiscoveryKind::Folder {
@@ -1839,6 +2016,17 @@ impl NotionSource {
                     Err(error) => return Err(error),
                 };
                 for child in child_references(&markdown) {
+                    discovered += 1;
+                    report_progress(
+                        progress,
+                        FileProgress {
+                            discovered,
+                            total: Some(discovered),
+                            stage: "discovering".into(),
+                            current: Some(task.id.clone()),
+                            ..Default::default()
+                        },
+                    );
                     pending.push_back(DiscoveryTask {
                         id: child.id,
                         kind: child.kind,
@@ -1929,6 +2117,17 @@ impl NotionSource {
                         }
                     }
                     for child in references {
+                        discovered += 1;
+                        report_progress(
+                            progress,
+                            FileProgress {
+                                discovered,
+                                total: Some(discovered),
+                                stage: "discovering".into(),
+                                current: Some(item.title.clone()),
+                                ..Default::default()
+                            },
+                        );
                         pending.push_back(DiscoveryTask {
                             id: child.id,
                             kind: child.kind,
@@ -1957,6 +2156,17 @@ impl NotionSource {
                         let mut rows = Vec::new();
                         for raw in query_rows(&self.client, &source.id).await? {
                             if let Some(row) = item_from_raw(&self.client, &raw).await? {
+                                discovered += 1;
+                                report_progress(
+                                    progress,
+                                    FileProgress {
+                                        discovered,
+                                        total: Some(discovered),
+                                        stage: "discovering".into(),
+                                        current: Some(row.title.clone()),
+                                        ..Default::default()
+                                    },
+                                );
                                 pending.push_back(DiscoveryTask {
                                     id: row.root.id.clone(),
                                     kind: DiscoveryKind::Page,
@@ -1998,6 +2208,15 @@ impl FileConnector for NotionSource {
     }
 
     async fn pull_files(&self, cursor: Option<&str>) -> Result<FilePull, ConnectError> {
+        self.pull_files_with_progress(cursor, &|_| {}).await
+    }
+
+    async fn pull_files_with_progress(
+        &self,
+        cursor: Option<&str>,
+        progress: &(dyn Fn(FileProgress) + Send + Sync),
+    ) -> Result<FilePull, ConnectError> {
+        let progress = Some(progress);
         if self.roots.is_empty() {
             return Err(ConnectError::Config("choose Notion content to sync".into()));
         }
@@ -2010,7 +2229,8 @@ impl FileConnector for NotionSource {
             by_id,
             bodies,
             mut exports,
-        } = self.discover(&previous).await?;
+            ancestors,
+        } = self.discover(&previous, progress).await?;
         if by_id.is_empty() {
             return Err(ConnectError::Remote(
                 "none of the selected Notion pages or databases can be read; nothing was deleted"
@@ -2019,7 +2239,7 @@ impl FileConnector for NotionSource {
         }
         confirm_missing(&self.client, &previous, &by_id).await?;
         let selected: HashSet<String> = by_id.keys().cloned().collect();
-        let (paths, numbers) = allocate_paths(&by_id, &selected, &previous);
+        let (paths, numbers, folders) = allocate_paths(&by_id, &selected, &ancestors, &previous);
         let path_changed: HashSet<String> = previous
             .items
             .iter()
@@ -2039,12 +2259,44 @@ impl FileConnector for NotionSource {
             .collect();
         let mut writes = Vec::new();
         let mut moves = Vec::new();
-        let mut next = Cursor::default();
+        let mut next = Cursor {
+            folders,
+            roots: self
+                .roots
+                .iter()
+                .map(|root| {
+                    let mut root = root.clone();
+                    if let Some(item) = by_id.get(&normalize_id(&root.id)) {
+                        root.title = Some(item.title.clone());
+                    }
+                    root
+                })
+                .collect(),
+            pages: by_id
+                .values()
+                .filter(|item| item.root.kind == NotionRootKind::Page)
+                .count() as u64,
+            databases: by_id
+                .values()
+                .filter(|item| item.root.kind == NotionRootKind::Database)
+                .count() as u64,
+            ..Default::default()
+        };
         let mut readable = 0usize;
         let mut ids: Vec<&String> = selected.iter().collect();
         ids.sort();
         for id in ids {
             let item = &by_id[id];
+            report_progress(
+                progress,
+                FileProgress {
+                    discovered: selected.len() as u64,
+                    processed: readable as u64,
+                    total: Some(selected.len() as u64),
+                    stage: "processing".into(),
+                    current: Some(item.title.clone()),
+                },
+            );
             let path = paths[id].clone();
             let old = previous.items.get(id);
             let unchanged = old.is_some_and(|old| old.edited == item.edited);
@@ -2061,6 +2313,16 @@ impl FileConnector for NotionSource {
                 carried.number = numbers.get(id).copied();
                 next.items.insert(id.clone(), carried);
                 readable += 1;
+                report_progress(
+                    progress,
+                    FileProgress {
+                        discovered: selected.len() as u64,
+                        processed: readable as u64,
+                        total: Some(selected.len() as u64),
+                        stage: "processing".into(),
+                        current: Some(item.title.clone()),
+                    },
+                );
                 continue;
             }
             match item.root.kind {
@@ -2180,6 +2442,16 @@ impl FileConnector for NotionSource {
                     readable += 1;
                 }
             }
+            report_progress(
+                progress,
+                FileProgress {
+                    discovered: selected.len() as u64,
+                    processed: readable as u64,
+                    total: Some(selected.len() as u64),
+                    stage: "processing".into(),
+                    current: Some(item.title.clone()),
+                },
+            );
         }
         if readable == 0 {
             return Err(ConnectError::Remote(
@@ -2309,6 +2581,7 @@ mod tests {
                 id: "1".repeat(32),
                 kind: NotionRootKind::Page,
                 data_source_id: None,
+                title: None,
             },
             title: "Row".into(),
             parent: None,
@@ -2326,6 +2599,7 @@ mod tests {
             id: id.into(),
             kind,
             data_source_id: None,
+            title: None,
         };
         let page = Item {
             root: root("page", NotionRootKind::Page),
@@ -2346,7 +2620,8 @@ mod tests {
             (database.root.id.clone(), database.clone()),
         ]);
         let selected = HashSet::from(["page".to_string(), "database".to_string()]);
-        let (paths, _) = allocate_paths(&by_id, &selected, &Cursor::default());
+        let (paths, _, _) =
+            allocate_paths(&by_id, &selected, &Default::default(), &Cursor::default());
         assert_eq!(paths["page"], "Same 2.md");
         assert_eq!(paths["database"], "Same.csv");
     }
@@ -2465,6 +2740,7 @@ mod tests {
                 id: id.into(),
                 kind: NotionRootKind::Page,
                 data_source_id: None,
+                title: None,
             },
             title: title.into(),
             parent: parent.map(str::to_string),
@@ -2489,8 +2765,9 @@ mod tests {
                     ..Default::default()
                 },
             )]),
+            ..Default::default()
         };
-        let (paths, _) = allocate_paths(&by_id, &selected, &previous);
+        let (paths, _, _) = allocate_paths(&by_id, &selected, &Default::default(), &previous);
         assert_eq!(paths["child"], "Root/Parent/Renamed.md");
 
         let first = item("first", "Same", None);
@@ -2521,11 +2798,60 @@ mod tests {
                     },
                 ),
             ]),
+            ..Default::default()
         };
-        let (paths, _) = allocate_paths(&by_id, &selected, &previous);
+        let (paths, _, _) = allocate_paths(&by_id, &selected, &Default::default(), &previous);
         assert_eq!(paths["first"], "Same.md");
         assert_eq!(paths["second"], "Same 2.md");
         assert_eq!(paths["added"], "Same 3.md");
+    }
+
+    #[test]
+    fn unselected_ancestors_become_folders_with_stable_names() {
+        let item = |id: &str, title: &str, parent: Option<&str>| Item {
+            root: NotionRoot {
+                id: id.into(),
+                kind: NotionRootKind::Page,
+                data_source_id: None,
+                title: None,
+            },
+            title: title.into(),
+            parent: parent.map(str::to_string),
+            edited: String::new(),
+            raw: Value::Null,
+        };
+        let workspace = item("workspace", "Workspace", None);
+        let section = item("section", "Section", Some("workspace"));
+        let selected = item("selected", "Selected", Some("section"));
+        let other = item("other", "Other", Some("workspace"));
+        let by_id = HashMap::from([("selected".into(), selected), ("other".into(), other)]);
+        let selected_ids = HashSet::from(["selected".into(), "other".into()]);
+        let ancestors = HashMap::from([
+            ("selected".into(), vec![workspace.clone(), section.clone()]),
+            ("other".into(), vec![workspace.clone()]),
+        ]);
+        let (paths, _, folders) =
+            allocate_paths(&by_id, &selected_ids, &ancestors, &Cursor::default());
+        assert_eq!(paths["selected"], "Workspace/Section/Selected.md");
+        assert_eq!(paths["other"], "Workspace/Other.md");
+        assert!(!by_id.contains_key("workspace"));
+        assert_eq!(folders["workspace"].path, "Workspace");
+        assert_eq!(folders["section"].path, "Workspace/Section");
+
+        let previous = Cursor {
+            folders,
+            ..Default::default()
+        };
+        let ancestors = HashMap::from([
+            (
+                "selected".into(),
+                vec![item("workspace", "Renamed", None), section],
+            ),
+            ("other".into(), vec![item("workspace", "Renamed", None)]),
+        ]);
+        let (paths, _, _) = allocate_paths(&by_id, &selected_ids, &ancestors, &previous);
+        assert_eq!(paths["selected"], "Renamed/Section/Selected.md");
+        assert_eq!(paths["other"], "Renamed/Other.md");
     }
 
     #[test]
@@ -2540,6 +2866,7 @@ mod tests {
                 id: database_id.clone(),
                 kind: NotionRootKind::Database,
                 data_source_id: Some(first_source.clone()),
+                title: None,
             },
             title: "Records".into(),
             parent: None,
@@ -2554,6 +2881,7 @@ mod tests {
                 id: id.into(),
                 kind: NotionRootKind::Page,
                 data_source_id: None,
+                title: None,
             },
             title: title.into(),
             parent: Some(source.into()),
@@ -2566,7 +2894,8 @@ mod tests {
             (second_row.clone(), row(&second_row, &second_source, "Two")),
         ]);
         let selected = HashSet::from([database_id.clone(), first_row.clone(), second_row.clone()]);
-        let (paths, _) = allocate_paths(&by_id, &selected, &Cursor::default());
+        let (paths, _, _) =
+            allocate_paths(&by_id, &selected, &Default::default(), &Cursor::default());
         assert_eq!(paths[&database_id], "Records/First.csv");
         assert_eq!(paths[&first_row], "Records/First/One.md");
         assert_eq!(paths[&second_row], "Records/Second/Two.md");
@@ -2582,13 +2911,83 @@ mod tests {
             (first_row.clone(), row(&first_row, &first_source, "One")),
         ]);
         let selected = HashSet::from([database_id.clone(), first_row.clone()]);
-        let (paths, _) = allocate_paths(&by_id, &selected, &Cursor::default());
+        let (paths, _, _) =
+            allocate_paths(&by_id, &selected, &Default::default(), &Cursor::default());
         assert_eq!(paths[&database_id], "Records.csv");
         assert_eq!(paths[&first_row], "Records/One.md");
         assert_eq!(
             export_path(&single, &paths[&database_id], &first_source),
             "Records.csv"
         );
+    }
+
+    #[tokio::test]
+    async fn ancestors_cross_blocks_and_stop_at_the_highest_readable_page() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let block = "b".repeat(32);
+        let parent = "a".repeat(32);
+        let workspace = "c".repeat(32);
+        let server_block = block.clone();
+        let server_parent = parent.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = vec![0; 4096];
+                let read = stream.read(&mut request).await.unwrap();
+                let request = String::from_utf8_lossy(&request[..read]);
+                let path = request
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_string();
+                let (status, body) = if path == format!("/blocks/{server_block}") {
+                    (
+                        "200 OK",
+                        json!({"object": "block", "id": server_block, "parent": {"block_id": server_parent}}),
+                    )
+                } else if path == format!("/pages/{server_parent}") {
+                    (
+                        "200 OK",
+                        json!({
+                            "object": "page", "id": server_parent,
+                            "parent": {"page_id": workspace},
+                            "properties": {"title": {"type": "title", "title": [{"plain_text": "Readable"}]}},
+                            "last_edited_time": "2026-01-01T00:00:00Z"
+                        }),
+                    )
+                } else {
+                    ("404 Not Found", json!({"message": "not shared"}))
+                };
+                let body = body.to_string();
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let mut client = NotionClient::new(Zeroizing::new("unused".into())).unwrap();
+        client.base = format!("http://{address}");
+        let child = Item {
+            root: NotionRoot {
+                id: "d".repeat(32),
+                kind: NotionRootKind::Page,
+                data_source_id: None,
+                title: None,
+            },
+            title: "Child".into(),
+            parent: Some(block),
+            edited: String::new(),
+            raw: Value::Null,
+        };
+        let ancestors = readable_ancestors(&client, &child).await.unwrap();
+        server.abort();
+        assert_eq!(ancestors.len(), 1);
+        assert_eq!(ancestors[0].root.id, parent);
+        assert_eq!(ancestors[0].title, "Readable");
     }
 
     #[tokio::test]
@@ -2719,12 +3118,12 @@ mod tests {
             .await?;
             let nested = create_page(&client, &dangerous, "Nested", "Nested body").await?;
             let destination = create_page(&client, &root, "Destination", "Destination body").await?;
-            let _referrer = create_page(
+            let referrer_id = create_page(
                 &client,
                 &root,
                 "Referrer",
                 // A link to another page is a mention; `<page>` would make it a subpage here.
-                &format!("<mention url=\"https://www.notion.so/{dangerous}\">Dangerous</mention>"),
+                &format!("<mention url=\"https://www.notion.so/{dangerous}\">Dangerous</mention>\n\n<mention url=\"https://www.notion.so/{nested}\">Nested</mention>"),
             )
             .await?;
             let database = client
@@ -2791,6 +3190,7 @@ mod tests {
                     id: root.clone(),
                     kind: NotionRootKind::Page,
                     data_source_id: None,
+                    title: None,
                 }],
             };
             let first = source.pull_files(None).await?;
@@ -2814,9 +3214,7 @@ mod tests {
                 .writes
                 .iter()
                 .find(|write| {
-                    write.path.starts_with("Oikome PR37 ")
-                        && write.path.ends_with(".md")
-                        && !write.path.contains('/')
+                    write.path.ends_with(&format!("/Oikome PR37 {suffix}.md"))
                 })
                 .map(|write| String::from_utf8_lossy(&write.bytes).into_owned())
                 .unwrap_or_default();
@@ -2919,6 +3317,105 @@ mod tests {
             check(
                 referrer.contains("Destination/Renamed%20Safe.md"),
                 "a link was not rewritten after move",
+            )?;
+
+            let sandbox_raw = client.get(&format!("/pages/{sandbox}")).await?;
+            let sandbox_title = safe_stem(&page_title(&sandbox_raw));
+            let nested_root = NotionRoot {
+                id: nested.clone(),
+                kind: NotionRootKind::Page,
+                data_source_id: None,
+                title: Some("Nested".into()),
+            };
+            let referrer_root = NotionRoot {
+                id: referrer_id.clone(),
+                kind: NotionRootKind::Page,
+                data_source_id: None,
+                title: Some("Referrer".into()),
+            };
+            let mut selection = NotionSource {
+                client: NotionClient::new(Zeroizing::new(
+                    std::env::var("OIKOME_TEST_NOTION_TOKEN").unwrap(),
+                ))?,
+                roots: vec![nested_root.clone(), referrer_root],
+            };
+            let updates = std::sync::Mutex::new(Vec::new());
+            let selected = selection
+                .pull_files_with_progress(None, &|progress| {
+                    updates.lock().unwrap().push(progress);
+                })
+                .await?;
+            let old_nested = format!(
+                "{sandbox_title}/Oikome PR37 {suffix}/Destination/Renamed Safe/Nested.md"
+            );
+            check(
+                selected.paths.iter().any(|path| path == &old_nested),
+                &format!("a deep selection lost its readable ancestors: {:?}", selected.paths),
+            )?;
+            check(
+                !selected.paths.iter().any(|path| path.ends_with("/Renamed Safe.md")),
+                "an unselected ancestor exported its own body",
+            )?;
+            check(
+                selected.paths.iter().any(|path| path.ends_with("/Referrer.md")),
+                "the second selected root is missing",
+            )?;
+            let summary = NotionSource::sync_summary(selected.cursor.as_deref().unwrap())?;
+            check(
+                summary.pages == 2 && summary.databases == 0 && summary.roots.len() == 2,
+                "the completed Notion summary has the wrong roots or counts",
+            )?;
+            {
+                let updates = updates.lock().unwrap();
+                check(
+                    updates.iter().any(|update| update.stage == "discovering")
+                        && updates.iter().any(|update| {
+                            update.stage == "processing" && update.processed == 2 && update.total == Some(2)
+                        }),
+                    "live Notion progress did not report discovery and processing",
+                )?;
+            }
+
+            client
+                .request(
+                    reqwest::Method::PATCH,
+                    &format!("/pages/{dangerous}"),
+                    Some(&json!({
+                        "properties": {"title": [{"text": {"content": "Ancestor Renamed"}}]}
+                    })),
+                )
+                .await?;
+            let ancestor_renamed = selection.pull_files(selected.cursor.as_deref()).await?;
+            let new_nested = format!(
+                "{sandbox_title}/Oikome PR37 {suffix}/Destination/Ancestor Renamed/Nested.md"
+            );
+            check(
+                ancestor_renamed.paths.iter().any(|path| path == &new_nested)
+                    && ancestor_renamed.moves.iter().any(|movement| {
+                        movement.from == old_nested && movement.to == new_nested
+                    }),
+                &format!(
+                    "renaming an unselected ancestor did not move the deep selection: paths={:?}, moves={:?}",
+                    ancestor_renamed.paths, ancestor_renamed.moves
+                ),
+            )?;
+            let linked = ancestor_renamed
+                .writes
+                .iter()
+                .find(|write| write.path.ends_with("/Referrer.md"))
+                .map(|write| String::from_utf8_lossy(&write.bytes).into_owned())
+                .unwrap_or_default();
+            check(
+                linked.contains("Destination/Ancestor%20Renamed/Nested.md"),
+                &format!("an ancestor rename did not rewrite a relative link: {linked}"),
+            )?;
+
+            selection.roots.retain(|root| root.id == nested_root.id);
+            let narrowed = selection.pull_files(ancestor_renamed.cursor.as_deref()).await?;
+            check(
+                narrowed.paths.iter().any(|path| path == &new_nested)
+                    && !narrowed.paths.iter().any(|path| path.ends_with("/Referrer.md")),
+                "changing selected roots did not reconcile the owned-file inventory",
             )?;
 
             let second_source = client
@@ -3103,6 +3600,7 @@ mod tests {
                     id: root.clone(),
                     kind: NotionRootKind::Page,
                     data_source_id: None,
+                    title: None,
                 }],
             };
             let pulled = source.pull_files(None).await?;

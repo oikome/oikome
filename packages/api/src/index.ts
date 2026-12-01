@@ -374,6 +374,16 @@ export type GoogleSignIn = { url: string, };
 export type SourceKind = "files" | "rustfs" | "photos" | "notes" | "csv" | "flomo-export" | "flomo-mcp" | "notion";
 
 /**
+ * Live file-source synchronization, shared by manual and scheduled pulls.
+ */
+export type SourceProgress = { discovered: number, processed: number, total?: number, stage: string, current?: string, };
+
+/**
+ * Selected Notion roots, actual synced content counts, and live progress.
+ */
+export type NotionSourceSummary = { roots: Array<NotionRoot>, pages?: number, databases?: number, progress?: SourceProgress, };
+
+/**
  * A source: where a collection's data comes from, and how its last pull
  * went. Its identity and destination are different.
  */
@@ -414,7 +424,7 @@ pulledAtMs: number | null,
 /**
  * The last read failed: when, and why.
  */
-failedAtMs: number | null, failure: string | null, };
+failedAtMs: number | null, failure: string | null, notion?: NotionSourceSummary, };
 
 /**
  * `add_source`: a CSV file by its path on this computer, written into an
@@ -448,7 +458,7 @@ export type NotionItemKind = "page" | "database";
 /**
  * A Notion page or database, with the data source used to query a database.
  */
-export type NotionRoot = { id: string, kind: NotionItemKind, dataSourceId?: string, };
+export type NotionRoot = { id: string, kind: NotionItemKind, dataSourceId?: string, title?: string, };
 
 /**
  * One accessible page or database in the content picker.
@@ -464,6 +474,12 @@ export type NewNotionSource = { token: string, roots: Array<NotionRoot>, name?: 
  * Required when writing into an existing collection.
  */
 confirmExisting: boolean, };
+
+/**
+ * Change a Notion source's selected content, its API token, or both. The
+ * node starts a background sync after saving either change.
+ */
+export type UpdateNotionSource = { source: string, roots?: Array<NotionRoot>, token?: string, };
 
 /**
  * `pause_source`: pause a source, or resume it.

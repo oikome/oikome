@@ -22,16 +22,19 @@
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use oikome_catalog::{LocationFormat, SourceTarget};
-use oikome_connect::files::{FileConnector, FileMove, FilePull};
+use oikome_connect::files::{FileConnector, FileMove, FileProgress, FilePull};
+use oikome_connect::notion::{NotionRoot, NotionSyncSummary};
 use oikome_connect::SourceConfig;
 use oikome_identity::unix_now_ms;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::error::SessionError;
+use crate::registry::EngineRegistry;
 use crate::session::OikomeSession;
 use crate::sources::{
     connect_error, token_account, token_env, LastPull, PullReport, PulledTable, SourceRun,
@@ -90,6 +93,30 @@ impl FileState {
         self.runs
             .retain(|run| run.at_ms >= now.saturating_sub(RUNS_KEPT_MS));
         self.runs.truncate(MAX_RUNS);
+    }
+}
+
+pub(crate) struct FileProgressGuard {
+    engines: Arc<EngineRegistry>,
+    name: String,
+}
+
+impl FileProgressGuard {
+    pub(crate) fn begin(session: &OikomeSession, name: &str) -> Result<Self, SessionError> {
+        let engines = session.engines_arc();
+        if !engines.begin_file_progress(name) {
+            return Err(SessionError::SyncInProgress(name.to_string()));
+        }
+        Ok(Self {
+            engines,
+            name: name.to_string(),
+        })
+    }
+}
+
+impl Drop for FileProgressGuard {
+    fn drop(&mut self) {
+        self.engines.finish_file_progress(&self.name);
     }
 }
 
@@ -401,8 +428,8 @@ impl OikomeSession {
         Ok(target)
     }
 
-    /// Register and immediately pull a file connector. The API creates the
-    /// new, source-owned destination folder before this call.
+    /// Register a file connector. The API creates the new, source-owned
+    /// destination folder before this call and starts its first pull.
     pub async fn add_file_source(
         &self,
         name: &str,
@@ -411,7 +438,7 @@ impl OikomeSession {
         config: SourceConfig,
         every: Option<Duration>,
         token: Option<Zeroizing<String>>,
-    ) -> Result<PullReport, SessionError> {
+    ) -> Result<(), SessionError> {
         self.deny_principal("adding a file source")?;
         if !matches!(config, SourceConfig::Notion { .. }) {
             return Err(SessionError::Unsupported("not a file connector".into()));
@@ -424,15 +451,11 @@ impl OikomeSession {
             settings,
             every.map(|every| every.as_secs().max(60)),
         )?;
-        let added = async {
-            if let Some(token) = &token {
-                self.engines()
-                    .secret_backend()?
-                    .set(&token_account(name), token)?;
-            }
-            self.pull_file_source(name).await
-        }
-        .await;
+        let added = token.map_or(Ok(()), |token| {
+            self.engines()
+                .secret_backend()?
+                .set(&token_account(name), &token)
+        });
         if added.is_err() {
             let _ = self.catalog.remove_source(name);
             if let Ok(backend) = self.engines().secret_backend() {
@@ -443,6 +466,15 @@ impl OikomeSession {
     }
 
     pub(crate) async fn pull_file_source(&self, name: &str) -> Result<PullReport, SessionError> {
+        let progress = FileProgressGuard::begin(self, name)?;
+        self.pull_file_source_reserved(name, progress).await
+    }
+
+    pub(crate) async fn pull_file_source_reserved(
+        &self,
+        name: &str,
+        _progress: FileProgressGuard,
+    ) -> Result<PullReport, SessionError> {
         let (def, config) = self.file_config(name)?;
         let root = self.file_root(&def, &config)?;
         let connector = self.file_connector(name, &config)?;
@@ -461,6 +493,10 @@ impl OikomeSession {
                 source: name.into(),
                 tables: Vec::new(),
             });
+        let mut progress = self.engines().file_progress(name).unwrap_or_default();
+        progress.stage = "refreshing".into();
+        progress.current = None;
+        self.engines().update_file_progress(name, progress);
         self.refresh_in_place(def.space()).await?;
         Ok(report)
     }
@@ -483,10 +519,18 @@ impl OikomeSession {
         }
         let state_path = self.state_path(name);
         let previous = read_state(&state_path)?;
+        let engines = self.engines_arc();
+        let progress_name = name.to_string();
         let pull = connector
-            .pull_files(previous.cursor.as_deref())
+            .pull_files_with_progress(previous.cursor.as_deref(), &move |progress| {
+                engines.update_file_progress(&progress_name, progress);
+            })
             .await
             .map_err(|error| connect_error(name, error))?;
+        let mut progress = self.engines().file_progress(name).unwrap_or_default();
+        progress.stage = "writing".into();
+        progress.current = None;
+        self.engines().update_file_progress(name, progress);
         self.apply_file_pull(&root, &previous, &pull)?;
         let changes = file_changes(&previous, &pull);
         let mut next = FileState {
@@ -567,6 +611,69 @@ impl OikomeSession {
             }
         }
         Ok(())
+    }
+
+    pub fn file_progress(&self, name: &str) -> Option<FileProgress> {
+        self.engines().file_progress(name)
+    }
+
+    pub fn notion_token(&self, name: &str) -> Result<Zeroizing<String>, SessionError> {
+        let (_, config) = self.file_config(name)?;
+        if !matches!(config, SourceConfig::Notion { .. }) {
+            return Err(SessionError::Unsupported("not a Notion source".into()));
+        }
+        self.engines()
+            .secret(&token_env(name), &token_account(name))?
+            .ok_or_else(|| SessionError::Unsupported("the Notion API token is not stored".into()))
+    }
+
+    pub fn update_notion_source(
+        &self,
+        name: &str,
+        roots: Option<Vec<NotionRoot>>,
+        token: Option<Zeroizing<String>>,
+    ) -> Result<(), SessionError> {
+        self.deny_principal("updating a Notion source")?;
+        if self.engines().file_progress(name).is_some() {
+            return Err(SessionError::SyncInProgress(name.to_string()));
+        }
+        let (_, mut config) = self.file_config(name)?;
+        let SourceConfig::Notion { roots: current, .. } = &mut config else {
+            return Err(SessionError::Unsupported("not a Notion source".into()));
+        };
+        if let Some(roots) = roots {
+            if roots.is_empty() {
+                return Err(SessionError::Unsupported(
+                    "choose at least one Notion page or database".into(),
+                ));
+            }
+            *current = roots;
+        }
+        if token.as_ref().is_some_and(|token| token.trim().is_empty()) {
+            return Err(SessionError::Unsupported(
+                "the Notion API token is empty".into(),
+            ));
+        }
+        let settings = serde_json::to_value(&config).map_err(internal)?;
+        self.catalog.set_source_config(name, settings)?;
+        if let Some(token) = &token {
+            self.engines()
+                .secret_backend()?
+                .set(&token_account(name), token)?;
+        }
+        Ok(())
+    }
+
+    pub fn notion_sync_summary(
+        &self,
+        name: &str,
+    ) -> Result<Option<NotionSyncSummary>, SessionError> {
+        read_state(&self.state_path(name))?
+            .cursor
+            .as_deref()
+            .map(oikome_connect::notion::NotionSource::sync_summary)
+            .transpose()
+            .map_err(|error| connect_error(name, error))
     }
 
     pub(crate) fn last_file_pull(&self, name: &str) -> Result<Option<LastPull>, SessionError> {

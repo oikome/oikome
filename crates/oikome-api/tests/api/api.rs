@@ -9293,6 +9293,7 @@ fn notion_secret_debug_output_is_redacted() {
                 id: "page".into(),
                 kind: NotionItemKind::Page,
                 data_source_id: None,
+                title: Some("Page".into()),
             }],
             name: Some("Notion".into()),
             space: None,
@@ -9304,4 +9305,14 @@ fn notion_secret_debug_output_is_redacted() {
     assert!(new.contains("<redacted>"));
     assert!(!new.contains("secret-source-token"));
     assert!(new.contains("Notion"));
+    let update = format!(
+        "{:?}",
+        UpdateNotionSource {
+            source: "notion".into(),
+            roots: None,
+            token: Some("secret-updated-token".into()),
+        }
+    );
+    assert!(update.contains("<redacted>"));
+    assert!(!update.contains("secret-updated-token"));
 }

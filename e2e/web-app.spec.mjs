@@ -779,6 +779,47 @@ test("Markdown has a safe reading view and source loads only when asked", async 
   }
 });
 
+test("Markdown links open collection files safely in the current viewer", async () => {
+  const root = join(owner, "Examples", "oikome-guide");
+  const note = join(root, "Linked.md");
+  const child = join(root, "nested", "Child Page.md");
+  mkdirSync(join(root, "nested"), { recursive: true });
+  writeFileSync(child, "# Child page\n\nOpened inside the same collection.\n");
+  writeFileSync(
+    note,
+    '# Linked notes\n\n[Open child](nested/Child%20Page.md)\n\n[Missing](nested/Missing.md)\n\n[Outside](../../outside.md)\n\n[Details](#details)\n\n[Title anchor](#some-heading)\n\n[External](https://example.com/docs)\n\n<h2 id="details">Details</h2>\n\n## Some Heading!\n',
+  );
+  try {
+    await api("refresh_space", { space: "oikome-guide" });
+    await page.goto(`${base}/collections/oikome-guide?table=files&item=${encodeURIComponent("Linked.md")}`);
+    const viewer = page.getByRole("dialog", { name: "Linked.md" });
+    await viewer.getByRole("link", { name: "Open child" }).click();
+    await expect(page.getByRole("dialog", { name: "Child Page.md" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Child page" })).toBeVisible();
+    expect(page.url()).toContain(`item=${encodeURIComponent("nested/Child Page.md")}`);
+
+    await page.goBack();
+    await expect(viewer).toBeVisible();
+    await viewer.getByRole("link", { name: "Missing" }).click();
+    await expect(viewer.getByText(/The linked file or anchor is not available: nested\/Missing.md/)).toBeVisible();
+    await viewer.getByRole("link", { name: "Details", exact: true }).click();
+    await expect(viewer.getByRole("heading", { name: "Details", exact: true })).toBeInViewport();
+    await expect(viewer.getByText(/The linked file or anchor is not available/)).toHaveCount(0);
+    await viewer.getByRole("link", { name: "Title anchor" }).click();
+    await expect(viewer.locator("#some-heading")).toBeInViewport();
+    await expect(viewer.getByText(/The linked file or anchor is not available/)).toHaveCount(0);
+    await viewer.getByRole("link", { name: "Outside" }).click();
+    await expect(viewer.getByText(/This link points outside the collection/)).toBeVisible();
+    const external = viewer.getByRole("link", { name: "External" });
+    await expect(external).toHaveAttribute("target", "_blank");
+    await expect(external).toHaveAttribute("rel", "noreferrer nofollow");
+  } finally {
+    rmSync(note, { force: true });
+    rmSync(join(root, "nested"), { recursive: true, force: true });
+    await api("refresh_space", { space: "oikome-guide" });
+  }
+});
+
 test("Markdown saves originals and copies with confirmations and version conflicts", async () => {
   const note = join(owner, "Examples", "oikome-guide", "1 Welcome.md");
   const copy = join(owner, "Examples", "oikome-guide", "1 Welcome copy.md");

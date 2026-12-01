@@ -3700,6 +3700,22 @@ a.screen-lift:hover {
 .screen-source__meta a {
   color: inherit;
 }
+.screen-sync-progress {
+  display: grid;
+  gap: 6px;
+  max-width: 46ch;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.screen-sync-progress progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--ink);
+}
+
 .screen-source__failure {
   max-width: 46ch;
   font-size: 12px;

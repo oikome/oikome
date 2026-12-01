@@ -67,7 +67,7 @@ use oikome_api::{
     PublicAuthVerification, PublicFileRef, PublicQuery, PublicShareRef, ReadFileRows, ReadRow,
     ReadRows, RegistryPluginRef, RestoreBackup, Rows, RunSql, Search, SetAnalysisField,
     SetAnalysisType, SetLending, SetSourceEvery, ShareRef, ShareSpace, SourceRef, SpaceRef,
-    SqlResult, StorageRef, UseBorrowed, PLUGIN_SDK,
+    SqlResult, StorageRef, UpdateNotionSource, UseBorrowed, PLUGIN_SDK,
 };
 use oikome_api::{AnalysisChart, AnalysisValues, AnalysisViewRef, SaveAnalysisView};
 use oikome_api::{
@@ -518,7 +518,9 @@ impl WebState {
             "list_sources" => json_op!(list_sources, Empty),
             "add_source" => json_op!(add_source, NewSource),
             "search_notion" => json_op!(search_notion, NotionSearch),
+            "search_notion_source" => json_op!(search_notion_source, SourceRef),
             "add_notion_source" => json_op!(add_notion_source, NewNotionSource),
+            "update_notion_source" => json_op!(update_notion_source, UpdateNotionSource),
             "pull_source" => json_op!(pull_source, SourceRef),
             "pause_source" => json_op!(pause_source, PauseSource),
             "set_source_every" => json_op!(set_source_every, SetSourceEvery),

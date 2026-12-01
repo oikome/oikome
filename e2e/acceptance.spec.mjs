@@ -697,7 +697,23 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
 
     if (notionConfigured) {
       await page.goto(`${running.base}/sources`);
-      await expect(page.locator("tbody tr", { hasText: "Notion" }).first()).toBeVisible();
+      const notionRow = page.locator("tbody tr", { hasText: "Notion" }).first();
+      await expect(notionRow).toBeVisible();
+      await expect(notionRow).toContainText(/\d+ pages?/);
+      await notionRow.locator("a.screen-source__name").click();
+      await expect(page.getByRole("heading", { name: "Notion", level: 1 })).toBeVisible();
+      await expect(page.locator(".screen-facts")).not.toContainText("notion / notion");
+      await expect(page.getByRole("button", { name: "Change Pages…" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Update API Token…" })).toBeVisible();
+      await page.getByRole("button", { name: "Change Pages…" }).click();
+      const picker = page.getByRole("dialog", { name: "Change Pages…" });
+      await expect(picker.getByRole("checkbox").first()).toBeVisible({ timeout: 30_000 });
+      await picker.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Update API Token…" }).click();
+      await expect(page.getByLabel("Internal connection API token")).toBeVisible();
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Sync Now" }).click();
+      await expect(page.locator(".screen-facts")).toContainText("Up to date", { timeout: 120_000 });
       await page.goto(`${running.base}/collections/Notion`);
       const notionFile = page.locator('a.screen-ftile[href*="item="]').first();
       await expect(notionFile).toBeVisible();

@@ -654,6 +654,8 @@ export const en = {
     position: (i: number, n: number) => `${i.toLocaleString("en")} of ${n.toLocaleString("en")} · ← → to move`,
     open: (what: string) => `Open ${what}`,
     itemGone: (c: string) => `This one isn’t in ${c} anymore. It may have been changed or removed at its source.`,
+    linkedFileUnavailable: (path: string) => `The linked file or anchor is not available: ${path}`,
+    linkedFileOutside: (path: string) => `This link points outside the collection and cannot be opened: ${path}`,
     previous: "Previous",
     next: "Next",
   },
@@ -731,6 +733,23 @@ export const en = {
     syncNowFor: (name: string) => `Sync now: ${name}`,
     syncNow: "Sync Now",
     synced: (name: string) => `Read ${name} again.`,
+    syncStarted: "Sync started in the background.",
+    syncing: "Syncing",
+    progressOf: (done: number, total: number) => `${done} / ${total}`,
+    progressProcessed: (done: number) => `${done} processed`,
+    progressFound: (found: number) => `${found} found`,
+    progressStages: {
+      discovering: "Discovering content",
+      processing: "Reading",
+      writing: "Writing files",
+      refreshing: "Refreshing the collection",
+    } as Record<string, string>,
+    notionCount: (pages: number, databases: number) => {
+      const pageText = pages === 1 ? "1 page" : `${pages} pages`;
+      if (databases === 0) return pageText;
+      const databaseText = databases === 1 ? "1 database" : `${databases} databases`;
+      return `${pageText}, ${databaseText}`;
+    },
     showFiles: "Show Files",
     openCollection: "Open Collection",
     pause: "Pause",
@@ -828,7 +847,16 @@ export const en = {
       noLocal: "There is no local file collection. Choose New collection instead.",
       syncHelp: "Notion syncs one way, every hour. Its files are read-only here because the next sync would overwrite edits. Removed or unshared content is removed only from this source's own files.",
       add: "Add Notion Source",
-      adding: "Adding and syncing…",
+      adding: "Adding…",
+      pages: "Pages",
+      changePages: "Change Pages…",
+      updateToken: "Update API Token…",
+      save: "Save and Sync",
+      saving: "Saving…",
+      untitled: "Untitled",
+      rootSeparator: ", ",
+      rootsMore: (first: string, count: number) => `${first} and ${count - 1} more`,
+      removeWarning: "Files synced from these pages will be removed from Oikome. Their content in Notion is not affected.",
     },
   },
 

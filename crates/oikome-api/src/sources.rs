@@ -295,8 +295,8 @@ impl Api {
         Ok(out)
     }
 
-    /// List the pages and databases an internal integration can see. The
-    /// secret is kept only when the owner finishes adding the source.
+    /// List the pages and databases an internal connection can see. The
+    /// API token is kept only when the owner finishes adding the source.
     pub async fn search_notion(
         &self,
         caller: &Caller,

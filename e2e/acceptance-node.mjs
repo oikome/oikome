@@ -609,13 +609,12 @@ async function seedWorkspace(config, files, loginLink, rustfs, peerDid, analysed
 
     if (process.env.OIKOME_TEST_NOTION_TOKEN && process.env.OIKOME_TEST_NOTION_PAGE) {
       const token = process.env.OIKOME_TEST_NOTION_TOKEN;
-      const wanted = process.env.OIKOME_TEST_NOTION_PAGE.replaceAll("-", "").toLowerCase();
-      const accessible = await call("search_notion", { token });
-      const root = accessible.find((item) => item.root.id.replaceAll("-", "").toLowerCase() === wanted);
-      if (!root) throw new Error("the Notion sandbox root is not visible to its integration");
       await call("add_notion_source", {
         token,
-        roots: [root.root],
+        roots: [
+          { id: process.env.OIKOME_TEST_NOTION_PAGE, kind: "page" },
+          { id: "64374045-4b16-422e-9510-2653b42f5fc4", kind: "page" },
+        ],
         newSpace: "Notion",
       });
     }

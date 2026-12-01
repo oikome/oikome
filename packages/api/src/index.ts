@@ -435,8 +435,8 @@ table?: string,
 name?: string, };
 
 /**
- * `search_notion`: list content an internal integration secret can read.
- * The secret is used for this call only and is never returned or logged.
+ * `search_notion`: list content an internal connection API token can read.
+ * The token is used for this call only and is never returned or logged.
  */
 export type NotionSearch = { token: string, };
 

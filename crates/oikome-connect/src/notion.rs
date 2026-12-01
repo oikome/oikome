@@ -13,11 +13,11 @@
 // limitations under the License.
 
 //! Notion pages and databases as ordinary GitHub-flavored Markdown, their
-//! attachments, and one CSV per data source. Search omissions are confirmed by
-//! direct retrieval before deletion. Cached Markdown rewrites relative links
-//! when pages move without reading their bodies again.
+//! attachments, and one CSV per data source. Selected roots are traversed
+//! through page-body child references rather than search. Cached Markdown
+//! discovers unchanged children and rewrites relative links after moves.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -32,7 +32,7 @@ use crate::ConnectError;
 
 pub const KIND: &str = "notion";
 /// The current public API version, kept in one place for every request.
-pub const NOTION_VERSION: &str = "2026-03-11";
+pub const NOTION_VERSION: &str = "2026-12-01";
 const API: &str = "https://api.notion.com/v1";
 const MAX_ATTACHMENT_BYTES: usize = 64 << 20;
 const MAX_ERROR_CHARS: usize = 300;
@@ -56,7 +56,7 @@ pub struct NotionRoot {
     pub data_source_id: Option<String>,
 }
 
-/// One page or database the integration can see.
+/// One page or database the connection can see.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotionSearchItem {
@@ -126,7 +126,7 @@ impl NotionClient {
     fn new(token: Zeroizing<String>) -> Result<Self, ConnectError> {
         if token.trim().is_empty() {
             return Err(ConnectError::Config(
-                "Notion needs an internal integration secret".into(),
+                "Notion needs an internal connection API token".into(),
             ));
         }
         let http = reqwest::Client::builder()
@@ -167,7 +167,14 @@ impl NotionClient {
             if let Some(body) = body {
                 request = request.json(body);
             }
-            let response = request.send().await.map_err(remote)?;
+            let response = match request.send().await {
+                Ok(response) => response,
+                Err(_) if method == reqwest::Method::GET && attempt < 3 => {
+                    tokio::time::sleep(Duration::from_secs(attempt + 1)).await;
+                    continue;
+                }
+                Err(error) => return Err(remote(error)),
+            };
             let status = response.status();
             let retry_after = response
                 .headers()
@@ -216,7 +223,7 @@ impl NotionClient {
             ));
         }
         // Attachment signatures belong to their object store. Never send the
-        // integration secret to an attachment host.
+        // connection API token to an attachment host.
         let response = self.http.get(url).send().await.map_err(remote)?;
         if !response.status().is_success() {
             return Err(ConnectError::Remote(format!(
@@ -266,7 +273,7 @@ impl NotionSource {
         })
     }
 
-    /// List pages and databases visible to an integration, with pagination.
+    /// List pages and databases visible to a connection, with pagination.
     pub async fn search(token: Zeroizing<String>) -> Result<Vec<NotionSearchItem>, ConnectError> {
         let client = NotionClient::new(token)?;
         let items = inventory(&client).await?;
@@ -326,7 +333,7 @@ impl NotionSource {
                                     .unwrap_or_default(),
                             );
                         }
-                        // An unknown block can simply be one the integration
+                        // An unknown block can simply be one the connection
                         // may not see. Notion returns 404 in that case.
                         Err(ConnectError::Remote(message)) if message.contains("404") => {}
                         Err(error) => return Err(error),
@@ -515,10 +522,9 @@ fn is_not_found(error: &ConnectError) -> bool {
 async fn confirm_missing(
     client: &NotionClient,
     previous: &Cursor,
-    roots: &[NotionRoot],
-    by_id: &mut HashMap<String, Item>,
+    by_id: &HashMap<String, Item>,
 ) -> Result<(), ConnectError> {
-    let mut missing: BTreeMap<String, NotionRootKind> = previous
+    let missing: BTreeMap<String, NotionRootKind> = previous
         .items
         .iter()
         .filter(|(id, _)| !by_id.contains_key(*id))
@@ -533,31 +539,22 @@ async fn confirm_missing(
             )
         })
         .collect();
-    for root in roots {
-        let id = normalize_id(&root.id);
-        if !by_id.contains_key(&id) {
-            missing.insert(id, root.kind);
-        }
-    }
     for (id, kind) in missing {
         let endpoint = match kind {
             NotionRootKind::Page => format!("/pages/{id}"),
             NotionRootKind::Database => format!("/databases/{id}"),
         };
-        let raw = match client.get(&endpoint).await {
-            Ok(raw) => raw,
-            Err(error) if is_not_found(&error) => continue,
+        match client.get(&endpoint).await {
+            Ok(raw) => {
+                // A readable object outside the selected tree is deliberately
+                // removed locally. Trash is removed locally as well.
+                let _ = item_from_raw(client, &raw).await?;
+            }
+            Err(error) if is_not_found(&error) => {}
             Err(error) => return Err(error),
-        };
-        restore_confirmed(by_id, id, item_from_raw(client, &raw).await?);
+        }
     }
     Ok(())
-}
-
-fn restore_confirmed(by_id: &mut HashMap<String, Item>, id: String, confirmed: Option<Item>) {
-    if let Some(item) = confirmed {
-        by_id.insert(id, item);
-    }
 }
 
 fn normalize_id(id: &str) -> String {
@@ -735,9 +732,102 @@ fn attributes(text: &str) -> HashMap<String, String> {
     out
 }
 
+fn matching_tag<'a>(
+    input: &'a str,
+    content_start: usize,
+    name: &str,
+    self_closing: bool,
+) -> (&'a str, &'a str) {
+    if self_closing {
+        return ("", &input[content_start..]);
+    }
+    let close = format!("</{name}>");
+    let open = format!("<{name}");
+    let mut depth = 1usize;
+    let mut cursor = content_start;
+    while let Some(relative_close) = input[cursor..].find(&close) {
+        let close_at = cursor + relative_close;
+        let mut open_at = input[cursor..close_at].find(&open).map(|at| cursor + at);
+        while let Some(at) = open_at {
+            let valid = input[at + open.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_whitespace() || matches!(c, '>' | '/'));
+            if valid {
+                break;
+            }
+            open_at = input[at + open.len()..close_at]
+                .find(&open)
+                .map(|next| at + open.len() + next);
+        }
+        if let Some(at) = open_at {
+            depth += 1;
+            cursor = at + open.len();
+            continue;
+        }
+        depth -= 1;
+        if depth == 0 {
+            return (
+                &input[content_start..close_at],
+                &input[close_at + close.len()..],
+            );
+        }
+        cursor = close_at + close.len();
+    }
+    ("", &input[content_start..])
+}
+
+fn fenced_code_end(input: &str) -> Option<usize> {
+    let marker = input.chars().next()?;
+    let count = input.chars().take_while(|c| *c == marker).count();
+    let first_line = input.find('\n').unwrap_or(input.len());
+    let mut at = first_line;
+    for line in input[first_line..].split_inclusive('\n') {
+        at += line.len();
+        let closing = line.trim();
+        if closing.chars().all(|c| c == marker) && closing.chars().count() >= count {
+            return Some(at);
+        }
+    }
+    None
+}
+
+fn markdown_link(input: &str, image: bool) -> Option<(&str, &str, &str)> {
+    let prefix = if image { "![" } else { "[" };
+    if !input.starts_with(prefix) {
+        return None;
+    }
+    let middle = input.find("](")?;
+    let end = input[middle + 2..].find(')').map(|end| middle + 2 + end)?;
+    Some((
+        &input[prefix.len()..middle],
+        &input[middle + 2..end],
+        &input[end + 1..],
+    ))
+}
+
+fn plain_title(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        if let Some(end) = rest[start..].find('>').map(|end| start + end + 1) {
+            rest = &rest[end..];
+        } else {
+            out.push_str(&rest[start..]);
+            rest = "";
+        }
+    }
+    out.push_str(rest);
+    out.replace("**", "")
+        .replace("~~", "")
+        .replace(['*', '\\'], "")
+}
+
 struct MarkdownConverter<'a> {
     client: &'a NotionClient,
     paths: &'a HashMap<String, String>,
+    titles: &'a HashMap<String, String>,
     page_path: &'a str,
     previous: Option<&'a CursorItem>,
     reuse_assets: bool,
@@ -749,12 +839,18 @@ struct MarkdownConverter<'a> {
 
 impl<'a> MarkdownConverter<'a> {
     fn link(&mut self, url: &str, title: &str, database: bool) -> String {
-        let title = markdown_text(title);
         if let Some((id, path)) = url_id(url).and_then(|id| {
             self.paths
                 .get_key_value(&id)
                 .map(|(id, path)| (id.clone(), path.clone()))
         }) {
+            let title = self
+                .titles
+                .get(&id)
+                .filter(|current| plain_title(title) != plain_title(current))
+                .map(String::as_str)
+                .unwrap_or(title);
+            let title = markdown_text(title);
             self.links.insert(id);
             let target = if database && !path.ends_with(".csv") {
                 format!("{}.csv", without_extension(&path))
@@ -763,6 +859,7 @@ impl<'a> MarkdownConverter<'a> {
             };
             return format!("[{title}]({})", relative_link(self.page_path, &target));
         }
+        let title = markdown_text(title);
         if url.starts_with("https://") || url.starts_with("http://") {
             format!("[{title}]({url})")
         } else {
@@ -832,18 +929,135 @@ impl<'a> MarkdownConverter<'a> {
         })
     }
 
+    fn convert_list_item<'b>(
+        &'b mut self,
+        inner: &'b str,
+        prefix: &'b str,
+    ) -> BoxFuture<'b, Result<String, ConnectError>> {
+        Box::pin(async move {
+            let (title, body) = inner.split_once("\n\n").unwrap_or((inner, ""));
+            let mut out = format!("{prefix}{}", self.convert(title.trim()).await?);
+            let body = self.convert(body.trim()).await?;
+            if !body.is_empty() {
+                out.push('\n');
+                for line in body.lines() {
+                    out.push_str("  ");
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    fn convert_list<'b>(
+        &'b mut self,
+        input: &'b str,
+        ordered: bool,
+    ) -> BoxFuture<'b, Result<String, ConnectError>> {
+        Box::pin(async move {
+            let mut out = String::new();
+            let mut rest = input;
+            let mut index = 1usize;
+            while let Some(start) = rest.find("<li") {
+                let item = &rest[start..];
+                let Some(end) = item.find('>') else {
+                    break;
+                };
+                let (inner, after) = matching_tag(item, end + 1, "li", false);
+                let prefix = if ordered {
+                    format!("{index}. ")
+                } else {
+                    "- ".to_string()
+                };
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(&self.convert_list_item(inner, &prefix).await?);
+                index += 1;
+                rest = after;
+            }
+            Ok(out)
+        })
+    }
+
     fn convert<'b>(&'b mut self, input: &'b str) -> BoxFuture<'b, Result<String, ConnectError>> {
         Box::pin(async move {
             let mut out = String::new();
             let mut rest = input;
-            while let Some(start) = rest.find('<') {
-                out.push_str(&rest[..start]);
-                let Some(end) = rest[start..].find('>').map(|end| start + end + 1) else {
-                    out.push_str(&rest[start..]);
-                    rest = "";
+            while !rest.is_empty() {
+                let Some((start, _)) = rest
+                    .char_indices()
+                    .find(|(_, c)| matches!(c, '<' | '`' | '[' | '!'))
+                else {
+                    out.push_str(rest);
                     break;
                 };
-                let tag = &rest[start..end];
+                out.push_str(&rest[..start]);
+                rest = &rest[start..];
+                if rest.starts_with('`') {
+                    let ticks = rest.chars().take_while(|c| *c == '`').count();
+                    if ticks >= 3 {
+                        let end = fenced_code_end(rest).unwrap_or(rest.len());
+                        out.push_str(&rest[..end]);
+                        rest = &rest[end..];
+                        continue;
+                    }
+                    let marker = "`".repeat(ticks);
+                    if let Some(end) = rest[ticks..].find(&marker) {
+                        let end = ticks + end + ticks;
+                        out.push_str(&rest[..end]);
+                        rest = &rest[end..];
+                    } else {
+                        out.push_str(&marker);
+                        rest = &rest[ticks..];
+                    }
+                    continue;
+                }
+                if rest.starts_with("![") {
+                    if let Some((caption, source, after)) = markdown_link(rest, true) {
+                        if source.starts_with("https://") {
+                            out.push_str(&self.attachment(source, caption, true).await?);
+                        } else {
+                            out.push_str(&rest[..rest.len() - after.len()]);
+                        }
+                        rest = after;
+                        continue;
+                    }
+                }
+                if rest.starts_with("[^") {
+                    if let Some(end) = rest.find(']') {
+                        let url = &rest[2..end];
+                        if url.starts_with("https://") || url.starts_with("http://") {
+                            out.push_str(&self.link(url, url, false));
+                            rest = &rest[end + 1..];
+                            continue;
+                        }
+                    }
+                }
+                if rest.starts_with('[') {
+                    if let Some((title, url, after)) = markdown_link(rest, false) {
+                        out.push_str(&self.link(url, title, false));
+                        rest = after;
+                        continue;
+                    }
+                }
+                if !rest.starts_with('<') {
+                    let c = rest.chars().next().unwrap_or('!');
+                    out.push(c);
+                    rest = &rest[c.len_utf8()..];
+                    continue;
+                }
+                let Some(end) = rest.find('>') else {
+                    out.push_str(rest);
+                    break;
+                };
+                let tag = &rest[..=end];
+                if tag.starts_with("</") {
+                    out.push_str(tag);
+                    rest = &rest[end + 1..];
+                    continue;
+                }
                 let (name, attribute_text, self_closing) = tag_parts(tag);
                 let lower = name.to_ascii_lowercase();
                 let known = matches!(
@@ -904,36 +1118,29 @@ impl<'a> MarkdownConverter<'a> {
                 );
                 if !known {
                     out.push_str(tag);
-                    rest = &rest[end..];
+                    rest = &rest[end + 1..];
                     continue;
                 }
                 let attrs = attributes(attribute_text);
-                let close = format!("</{name}>");
-                let (inner, after) = if self_closing {
-                    ("", &rest[end..])
-                } else if let Some(close_at) = rest[end..].find(&close) {
-                    let inner_end = end + close_at;
-                    (&rest[end..inner_end], &rest[inner_end + close.len()..])
-                } else {
-                    ("", &rest[end..])
-                };
+                let (inner, after) = matching_tag(rest, end + 1, name, self_closing);
                 match lower.as_str() {
                     "page" | "database" | "folder" => {
+                        let title = self.convert(inner.trim()).await?;
                         out.push_str(&self.link(
                             attrs.get("url").map(String::as_str).unwrap_or_default(),
-                            inner.trim(),
+                            &title,
                             lower == "database",
                         ));
                     }
                     "mention" => {
                         let title = if inner.trim().is_empty() {
-                            attrs.get("url").map(String::as_str).unwrap_or_default()
+                            attrs.get("url").cloned().unwrap_or_default()
                         } else {
-                            inner.trim()
+                            self.convert(inner.trim()).await?
                         };
                         out.push_str(&self.link(
                             attrs.get("url").map(String::as_str).unwrap_or_default(),
-                            title,
+                            &title,
                             attrs.get("type").is_some_and(|kind| kind == "database"),
                         ));
                     }
@@ -955,16 +1162,17 @@ impl<'a> MarkdownConverter<'a> {
                             .or_else(|| attrs.get("source"))
                             .map(String::as_str)
                             .unwrap_or_default();
-                        out.push_str(&self.link(
-                            url,
-                            if inner.is_empty() { url } else { inner.trim() },
-                            false,
-                        ));
+                        let title = if inner.is_empty() {
+                            url.to_string()
+                        } else {
+                            self.convert(inner.trim()).await?
+                        };
+                        out.push_str(&self.link(url, &title, false));
                     }
                     "toggle" => {
                         let (summary, body) = inner.split_once("\n\n").unwrap_or((inner, ""));
                         out.push_str("<details><summary>");
-                        out.push_str(summary.trim());
+                        out.push_str(&self.convert(summary.trim()).await?);
                         out.push_str("</summary>\n\n");
                         out.push_str(&self.convert(body).await?);
                         out.push_str("\n\n</details>");
@@ -987,15 +1195,22 @@ impl<'a> MarkdownConverter<'a> {
                     | "meeting-notes-section-notes"
                     | "meeting-notes-section-summary"
                     | "meeting-notes-section-transcript"
-                    | "mail" => {
-                        out.push_str(&self.convert(inner).await?);
-                    }
+                    | "mail" => out.push_str(&self.convert(inner).await?),
                     "equation" => out.push_str(&format!("$$\n{}\n$$", inner.trim())),
                     "date" => {
                         let start = attrs.get("start").map(String::as_str).unwrap_or_default();
                         out.push_str(start);
+                        if let Some(time) = attrs.get("start-time") {
+                            out.push_str(&format!(" {time}"));
+                        }
                         if let Some(end) = attrs.get("end") {
                             out.push_str(&format!(" → {end}"));
+                            if let Some(time) = attrs.get("end-time") {
+                                out.push_str(&format!(" {time}"));
+                            }
+                        }
+                        if let Some(zone) = attrs.get("time-zone") {
+                            out.push_str(&format!(" ({zone})"));
                         }
                     }
                     "quote" => {
@@ -1007,36 +1222,61 @@ impl<'a> MarkdownConverter<'a> {
                         }
                     }
                     "todo" => {
-                        out.push_str(if attrs.get("checked").is_some_and(|v| v == "true") {
+                        let prefix = if attrs.get("checked").is_some_and(|v| v == "true") {
                             "- [x] "
                         } else {
                             "- [ ] "
-                        });
-                        out.push_str(&self.convert(inner.trim()).await?);
+                        };
+                        out.push_str(&self.convert_list_item(inner, prefix).await?);
                     }
                     "h1" | "h2" | "h3" | "h4" => {
                         out.push_str(&"#".repeat(lower[1..].parse().unwrap_or(1)));
                         out.push(' ');
                         out.push_str(&self.convert(inner.trim()).await?);
                     }
-                    "li" => {
-                        out.push_str("- ");
-                        out.push_str(&self.convert(inner.trim()).await?);
+                    "li" => out.push_str(&self.convert_list_item(inner, "- ").await?),
+                    "ul" | "ol" => out.push_str(&self.convert_list(inner, lower == "ol").await?),
+                    "table" => {
+                        for (index, row) in html_table_rows(inner).into_iter().enumerate() {
+                            let mut cells = Vec::new();
+                            for cell in row {
+                                let cell = cell.replace("<br />", " ").replace("<br/>", " ");
+                                cells.push(
+                                    self.convert(cell.trim())
+                                        .await?
+                                        .replace('|', "\\|")
+                                        .replace('\n', " "),
+                                );
+                            }
+                            out.push_str(&format!("| {} |\n", cells.join(" | ")));
+                            if index == 0 {
+                                out.push_str(&format!(
+                                    "| {} |\n",
+                                    vec!["---"; cells.len()].join(" | ")
+                                ));
+                            }
+                        }
                     }
-                    "ul" | "ol" => out.push_str(&self.convert(inner).await?),
-                    "table" => out.push_str(&html_table(inner)),
-                    "tr" | "th" | "td" | "colgroup" | "col" => {}
-                    "b" | "i" | "u" | "span" => out.push_str(&self.convert(inner).await?),
+                    "tr" | "th" | "td" => out.push_str(&self.convert(inner).await?),
+                    "colgroup" | "col" => {}
+                    "b" => out.push_str(&format!("**{}**", self.convert(inner).await?)),
+                    "i" => out.push_str(&format!("*{}*", self.convert(inner).await?)),
                     "s" => out.push_str(&format!("~~{}~~", self.convert(inner).await?)),
-                    "br" => out.push('\n'),
-                    "p" => out.push('\n'),
+                    "u" | "span" => out.push_str(&self.convert(inner).await?),
+                    "br" => out.push_str("\\\n"),
+                    "p" => {
+                        if self_closing {
+                            out.push('\n');
+                        } else {
+                            out.push_str(&self.convert(inner).await?);
+                        }
+                    }
                     "external_object_instance" => out.push_str(&markdown_text(inner.trim())),
                     "table-of-contents" | "unknown" | "custom-block" => {}
                     _ => {}
                 }
                 rest = after;
             }
-            out.push_str(rest);
             Ok(out)
         })
     }
@@ -1055,7 +1295,7 @@ impl PathExtension {
     }
 }
 
-fn html_table(table: &str) -> String {
+fn html_table_rows(table: &str) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     let mut rest = table;
     while let Some(start) = rest.find("<tr") {
@@ -1082,10 +1322,7 @@ fn html_table(table: &str) -> String {
             else {
                 break;
             };
-            let text = cell[open_end + 1..cell_end]
-                .replace("<br />", " ")
-                .replace("<br/>", " ")
-                .replace('|', "\\|");
+            let text = cell[open_end + 1..cell_end].to_string();
             cells.push(text.trim().to_string());
             cell_rest = &cell[cell_end + close.len()..];
         }
@@ -1094,17 +1331,7 @@ fn html_table(table: &str) -> String {
         }
         rest = &rest[end + 5..];
     }
-    if rows.is_empty() {
-        return String::new();
-    }
-    let mut out = String::new();
-    for (index, row) in rows.iter().enumerate() {
-        out.push_str(&format!("| {} |\n", row.join(" | ")));
-        if index == 0 {
-            out.push_str(&format!("| {} |\n", vec!["---"; row.len()].join(" | ")));
-        }
-    }
-    out
+    rows
 }
 
 fn property_value(property: &Value) -> Value {
@@ -1274,41 +1501,6 @@ fn parent_item<'a>(item: &Item, by_id: &'a HashMap<String, Item>) -> Option<&'a 
     })
 }
 
-fn aliases(by_id: &HashMap<String, Item>) -> HashMap<String, String> {
-    by_id
-        .values()
-        .filter(|item| item.root.kind == NotionRootKind::Database)
-        .flat_map(|item| {
-            data_sources(&item.raw)
-                .into_iter()
-                .map(|source| (source.id, item.root.id.clone()))
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
-fn select_descendants(selected: &mut HashSet<String>, by_id: &HashMap<String, Item>) {
-    let aliases = aliases(by_id);
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for item in by_id.values() {
-            if selected.contains(&item.root.id) {
-                continue;
-            }
-            if item.parent.as_ref().is_some_and(|parent| {
-                selected.contains(parent)
-                    || aliases
-                        .get(parent)
-                        .is_some_and(|parent| selected.contains(parent))
-            }) {
-                selected.insert(item.root.id.clone());
-                changed = true;
-            }
-        }
-    }
-}
-
 fn source_paths(container: &str, sources: &[DataSource]) -> Vec<(String, String)> {
     let mut numbers: HashMap<String, u32> = HashMap::new();
     sources
@@ -1466,6 +1658,339 @@ fn allocate_paths(
     (allocator.paths, allocator.numbers)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DiscoveryKind {
+    Page,
+    Database,
+    Folder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ChildReference {
+    id: String,
+    kind: DiscoveryKind,
+}
+
+struct DiscoveryTask {
+    id: String,
+    kind: DiscoveryKind,
+    parent: Option<String>,
+    item: Option<Item>,
+}
+
+#[derive(Default)]
+struct Discovery {
+    by_id: HashMap<String, Item>,
+    bodies: HashMap<String, String>,
+    exports: HashMap<String, Vec<DatabaseExport>>,
+}
+
+fn without_inline_code(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(start) = rest.find('`') {
+        out.push_str(&rest[..start]);
+        let ticks = rest[start..].chars().take_while(|c| *c == '`').count();
+        let marker = "`".repeat(ticks);
+        let after = &rest[start + ticks..];
+        if let Some(end) = after.find(&marker) {
+            rest = &after[end + ticks..];
+        } else {
+            out.push_str(&rest[start..]);
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn child_references(markdown: &str) -> Vec<ChildReference> {
+    let mut references = Vec::new();
+    let mut fence = None;
+    for line in markdown.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let marker = trimmed.chars().next().filter(|c| matches!(c, '`' | '~'));
+        let fence_marker = marker.filter(|marker| trimmed.chars().take(3).all(|c| c == *marker));
+        if let Some(active) = fence {
+            if fence_marker == Some(active) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some(marker) = fence_marker {
+            fence = Some(marker);
+            continue;
+        }
+        let line = without_inline_code(line);
+        let mut rest = line.as_str();
+        while let Some(start) = rest.find('<') {
+            let Some(end) = rest[start..].find('>').map(|end| start + end + 1) else {
+                break;
+            };
+            let tag = &rest[start..end];
+            rest = &rest[end..];
+            if tag.starts_with("</") {
+                continue;
+            }
+            let (name, attribute_text, _) = tag_parts(tag);
+            let kind = match name {
+                "page" => DiscoveryKind::Page,
+                "database" => DiscoveryKind::Database,
+                "folder" => DiscoveryKind::Folder,
+                _ => continue,
+            };
+            let attrs = attributes(attribute_text);
+            if let Some(id) = attrs.get("url").and_then(|url| url_id(url)) {
+                references.push(ChildReference { id, kind });
+            }
+        }
+    }
+    references
+}
+
+async fn child_blocks(
+    client: &NotionClient,
+    id: &str,
+) -> Result<(Vec<ChildReference>, bool), ConnectError> {
+    let mut cursor: Option<String> = None;
+    let mut references = Vec::new();
+    let mut needs_markdown = false;
+    loop {
+        let mut path = format!("/blocks/{id}/children?page_size=100");
+        if let Some(cursor) = &cursor {
+            path.push_str(&format!("&start_cursor={cursor}"));
+        }
+        let page = client.get(&path).await?;
+        for raw in page
+            .get("results")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let kind = raw.get("type").and_then(Value::as_str);
+            if kind == Some("unsupported")
+                && raw.get("has_children").and_then(Value::as_bool) == Some(true)
+            {
+                needs_markdown = true;
+            }
+            let kind = match kind {
+                Some("child_page") => DiscoveryKind::Page,
+                Some("child_database") => DiscoveryKind::Database,
+                Some("folder") => DiscoveryKind::Folder,
+                _ => continue,
+            };
+            if let Some(id) = raw.get("id").and_then(Value::as_str).map(normalize_id) {
+                references.push(ChildReference { id, kind });
+            }
+        }
+        cursor = page
+            .get("next_cursor")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        if page.get("has_more").and_then(Value::as_bool) != Some(true) || cursor.is_none() {
+            break;
+        }
+    }
+    Ok((references, needs_markdown))
+}
+
+impl NotionSource {
+    async fn discover(&self, previous: &Cursor) -> Result<Discovery, ConnectError> {
+        let metadata = inventory(&self.client)
+            .await?
+            .into_iter()
+            .map(|item| (item.root.id.clone(), item))
+            .collect::<HashMap<_, _>>();
+        let mut pending = VecDeque::new();
+        for root in &self.roots {
+            let id = normalize_id(&root.id);
+            let endpoint = match root.kind {
+                NotionRootKind::Page => format!("/pages/{id}"),
+                NotionRootKind::Database => format!("/databases/{id}"),
+            };
+            let raw = match self.client.get(&endpoint).await {
+                Ok(raw) => raw,
+                Err(error) if is_not_found(&error) => continue,
+                Err(error) => return Err(error),
+            };
+            let kind = match root.kind {
+                NotionRootKind::Page => DiscoveryKind::Page,
+                NotionRootKind::Database => DiscoveryKind::Database,
+            };
+            let item = item_from_raw(&self.client, &raw).await?;
+            pending.push_back(DiscoveryTask {
+                id,
+                kind,
+                parent: None,
+                item,
+            });
+        }
+
+        let mut discovery = Discovery::default();
+        let mut folders = HashSet::new();
+        while let Some(task) = pending.pop_front() {
+            if task.kind == DiscoveryKind::Folder {
+                if !folders.insert(task.id.clone()) {
+                    continue;
+                }
+                let markdown = match self.markdown(&task.id).await {
+                    Ok(markdown) => markdown,
+                    Err(error) if is_not_found(&error) => continue,
+                    Err(error) => return Err(error),
+                };
+                for child in child_references(&markdown) {
+                    pending.push_back(DiscoveryTask {
+                        id: child.id,
+                        kind: child.kind,
+                        parent: task.parent.clone(),
+                        item: None,
+                    });
+                }
+                continue;
+            }
+            if discovery.by_id.contains_key(&task.id) {
+                continue;
+            }
+            let expected = match task.kind {
+                DiscoveryKind::Page => NotionRootKind::Page,
+                DiscoveryKind::Database => NotionRootKind::Database,
+                DiscoveryKind::Folder => unreachable!(),
+            };
+            let item = match task.item {
+                Some(item) => Some(item),
+                None => {
+                    let endpoint = match expected {
+                        NotionRootKind::Page => format!("/pages/{}", task.id),
+                        NotionRootKind::Database => format!("/databases/{}", task.id),
+                    };
+                    match self.client.get(&endpoint).await {
+                        Ok(raw) => item_from_raw(&self.client, &raw).await?,
+                        Err(error) if is_not_found(&error) => None,
+                        Err(error) => return Err(error),
+                    }
+                }
+            };
+            let Some(mut item) = item else {
+                continue;
+            };
+            if item.edited.is_empty() {
+                if let Some(hint) = metadata.get(&task.id) {
+                    item.edited = hint.edited.clone();
+                }
+            }
+            if item.root.kind != expected {
+                continue;
+            }
+            item.parent = task.parent;
+            let id = item.root.id.clone();
+            discovery.by_id.insert(id.clone(), item.clone());
+            match expected {
+                NotionRootKind::Page => {
+                    let (mut references, mut needs_markdown) =
+                        match child_blocks(&self.client, &id).await {
+                            Ok(references) => references,
+                            Err(error) if is_not_found(&error) => {
+                                discovery.by_id.remove(&id);
+                                continue;
+                            }
+                            Err(error) => return Err(error),
+                        };
+                    let old = previous.items.get(&id);
+                    let cached_children = old
+                        .and_then(|old| old.markdown.as_deref())
+                        .map(child_references);
+                    needs_markdown |= cached_children.as_ref().is_some_and(|children| {
+                        children
+                            .iter()
+                            .any(|child| child.kind == DiscoveryKind::Folder)
+                    });
+                    let structure_changed =
+                        needs_markdown || cached_children.as_ref() != Some(&references);
+                    let cached = old
+                        .filter(|old| old.edited == item.edited && !structure_changed)
+                        .and_then(|old| old.markdown.clone());
+                    let markdown = match cached {
+                        Some(markdown) => markdown,
+                        None => match self.markdown(&id).await {
+                            Ok(markdown) => markdown,
+                            Err(error) if is_not_found(&error) => {
+                                discovery.by_id.remove(&id);
+                                continue;
+                            }
+                            Err(error) => return Err(error),
+                        },
+                    };
+                    for child in child_references(&markdown)
+                        .into_iter()
+                        .filter(|child| child.kind == DiscoveryKind::Folder)
+                    {
+                        if !references.contains(&child) {
+                            references.push(child);
+                        }
+                    }
+                    for child in references {
+                        pending.push_back(DiscoveryTask {
+                            id: child.id,
+                            kind: child.kind,
+                            parent: Some(id.clone()),
+                            item: None,
+                        });
+                    }
+                    discovery.bodies.insert(id, markdown);
+                }
+                NotionRootKind::Database => {
+                    for source in data_sources(&item.raw) {
+                        let schema = self
+                            .client
+                            .get(&format!("/data_sources/{}", source.id))
+                            .await?;
+                        let properties = schema
+                            .get("properties")
+                            .cloned()
+                            .unwrap_or_else(|| json!({}));
+                        let properties = properties
+                            .as_object()
+                            .into_iter()
+                            .flatten()
+                            .map(|(name, value)| (name.clone(), value.clone()))
+                            .collect();
+                        let mut rows = Vec::new();
+                        for raw in query_rows(&self.client, &source.id).await? {
+                            if let Some(row) = item_from_raw(&self.client, &raw).await? {
+                                pending.push_back(DiscoveryTask {
+                                    id: row.root.id.clone(),
+                                    kind: DiscoveryKind::Page,
+                                    parent: Some(source.id.clone()),
+                                    item: Some(row.clone()),
+                                });
+                                rows.push(row);
+                            }
+                        }
+                        discovery
+                            .exports
+                            .entry(id.clone())
+                            .or_default()
+                            .push(DatabaseExport {
+                                source_id: source.id,
+                                path: String::new(),
+                                properties,
+                                rows,
+                            });
+                    }
+                }
+            }
+        }
+        for exports in discovery.exports.values_mut() {
+            for export in exports {
+                export
+                    .rows
+                    .retain(|row| discovery.by_id.contains_key(&row.root.id));
+            }
+        }
+        Ok(discovery)
+    }
+}
+
 #[async_trait]
 impl FileConnector for NotionSource {
     fn kind(&self) -> &'static str {
@@ -1481,75 +2006,19 @@ impl FileConnector for NotionSource {
             .transpose()
             .map_err(|e| ConnectError::Format(format!("the Notion cursor is unreadable: {e}")))?
             .unwrap_or_default();
-        let items = inventory(&self.client).await?;
-        let mut by_id: HashMap<String, Item> = items
-            .into_iter()
-            .map(|item| (item.root.id.clone(), item))
-            .collect();
-        confirm_missing(&self.client, &previous, &self.roots, &mut by_id).await?;
-        let mut selected = HashSet::new();
-        for root in &self.roots {
-            let id = normalize_id(&root.id);
-            if by_id.contains_key(&id) {
-                selected.insert(id);
-            }
-        }
-        if selected.is_empty() {
+        let Discovery {
+            by_id,
+            bodies,
+            mut exports,
+        } = self.discover(&previous).await?;
+        if by_id.is_empty() {
             return Err(ConnectError::Remote(
                 "none of the selected Notion pages or databases can be read; nothing was deleted"
                     .into(),
             ));
         }
-        select_descendants(&mut selected, &by_id);
-
-        let mut exports: HashMap<String, Vec<DatabaseExport>> = HashMap::new();
-        let mut database_ids: Vec<String> = selected
-            .iter()
-            .filter(|id| {
-                by_id
-                    .get(*id)
-                    .is_some_and(|item| item.root.kind == NotionRootKind::Database)
-            })
-            .cloned()
-            .collect();
-        database_ids.sort();
-        for database_id in database_ids {
-            let database = &by_id[&database_id];
-            for source in data_sources(&database.raw) {
-                let schema = self
-                    .client
-                    .get(&format!("/data_sources/{}", source.id))
-                    .await?;
-                let properties = schema
-                    .get("properties")
-                    .cloned()
-                    .unwrap_or_else(|| json!({}));
-                let properties = properties
-                    .as_object()
-                    .into_iter()
-                    .flatten()
-                    .map(|(name, value)| (name.clone(), value.clone()))
-                    .collect();
-                let mut rows = Vec::new();
-                for raw in query_rows(&self.client, &source.id).await? {
-                    if let Some(row) = item_from_raw(&self.client, &raw).await? {
-                        selected.insert(row.root.id.clone());
-                        by_id.insert(row.root.id.clone(), row.clone());
-                        rows.push(row);
-                    }
-                }
-                exports
-                    .entry(database_id.clone())
-                    .or_default()
-                    .push(DatabaseExport {
-                        source_id: source.id,
-                        path: String::new(),
-                        properties,
-                        rows,
-                    });
-            }
-        }
-        select_descendants(&mut selected, &by_id);
+        confirm_missing(&self.client, &previous, &by_id).await?;
+        let selected: HashSet<String> = by_id.keys().cloned().collect();
         let (paths, numbers) = allocate_paths(&by_id, &selected, &previous);
         let path_changed: HashSet<String> = previous
             .items
@@ -1557,7 +2026,6 @@ impl FileConnector for NotionSource {
             .filter(|(id, old)| paths.get(*id).is_some_and(|path| path != &old.path))
             .map(|(id, _)| id.clone())
             .collect();
-        let any_paths_changed = !path_changed.is_empty();
         for (database_id, database_exports) in &mut exports {
             let database = &by_id[database_id];
             for export in database_exports {
@@ -1565,6 +2033,10 @@ impl FileConnector for NotionSource {
             }
         }
 
+        let titles: HashMap<String, String> = by_id
+            .iter()
+            .map(|(id, item)| (id.clone(), item.title.clone()))
+            .collect();
         let mut writes = Vec::new();
         let mut moves = Vec::new();
         let mut next = Cursor::default();
@@ -1578,8 +2050,7 @@ impl FileConnector for NotionSource {
             let unchanged = old.is_some_and(|old| old.edited == item.edited);
             let links_changed =
                 old.is_some_and(|old| old.links.iter().any(|linked| path_changed.contains(linked)));
-            let legacy_refresh =
-                unchanged && any_paths_changed && old.is_some_and(|old| old.markdown.is_none());
+            let legacy_refresh = unchanged && old.is_some_and(|old| old.markdown.is_none());
             if unchanged
                 && item.root.kind == NotionRootKind::Page
                 && old.is_some_and(|old| old.path == path)
@@ -1594,23 +2065,12 @@ impl FileConnector for NotionSource {
             }
             match item.root.kind {
                 NotionRootKind::Page => {
-                    let cached = if unchanged {
-                        old.and_then(|old| old.markdown.clone())
-                    } else {
-                        None
-                    };
-                    let reuse_assets = cached.is_some();
-                    let markdown = match cached {
-                        Some(markdown) => markdown,
-                        None => match self.markdown(&item.root.id).await {
-                            Ok(markdown) => markdown,
-                            Err(error) if is_not_found(&error) => continue,
-                            Err(error) => return Err(error),
-                        },
-                    };
+                    let reuse_assets = unchanged && old.is_some_and(|old| old.markdown.is_some());
+                    let markdown = bodies.get(id).cloned().unwrap_or_default();
                     let mut converter = MarkdownConverter {
                         client: &self.client,
                         paths: &paths,
+                        titles: &titles,
                         page_path: &path,
                         previous: if reuse_assets { old } else { None },
                         reuse_assets,
@@ -1638,6 +2098,11 @@ impl FileConnector for NotionSource {
                             to: path.clone(),
                         });
                     }
+                    let moved_assets: Vec<String> = converter
+                        .moves
+                        .iter()
+                        .map(|movement| movement.to.clone())
+                        .collect();
                     moves.extend(converter.moves);
                     let mut files = vec![FileWrite {
                         path: path.clone(),
@@ -1650,7 +2115,11 @@ impl FileConnector for NotionSource {
                         CursorItem {
                             path: path.clone(),
                             edited: item.edited.clone(),
-                            files: files.into_iter().map(|file| file.path).collect(),
+                            files: files
+                                .into_iter()
+                                .map(|file| file.path)
+                                .chain(moved_assets)
+                                .collect(),
                             markdown: Some(markdown),
                             links: converter.links,
                             number: numbers.get(id).copied(),
@@ -1888,9 +2357,11 @@ mod tests {
         let page = "Root/Page.md".to_string();
         let child = "1".repeat(32);
         let paths = HashMap::from([(child.clone(), "Root/Child.md".to_string())]);
+        let titles = HashMap::from([(child.clone(), "Child".to_string())]);
         let mut converter = MarkdownConverter {
             client: &client,
             paths: &paths,
+            titles: &titles,
             page_path: &page,
             previous: None,
             reuse_assets: false,
@@ -1901,42 +2372,90 @@ mod tests {
         };
         let markdown = converter
             .convert(&format!(
-                "<toggle>Summary\n\nBody</toggle>\n\n<callout>Remember</callout>\n\n<columns><column>One</column><column>Two</column></columns>\n\n<page url=\"https://www.notion.so/{child}\">Child</page>"
+                "<toggle>Summary\n\nBody</toggle>\n\n<callout>Remember</callout>\n\n<columns><column>One</column><column>Two</column></columns>\n\n<page url=\"https://www.notion.so/{child}\"><b>Child</b></page>"
             ))
             .await
             .unwrap();
         assert!(markdown.contains("<details><summary>Summary</summary>"));
         assert!(markdown.contains("> [!note]\n> Remember"));
         assert!(markdown.contains("One") && markdown.contains("Two"));
-        assert!(markdown.contains("[Child](Child.md)"));
+        assert!(markdown.contains("[**Child**](Child.md)"));
         assert!(!markdown.contains("<page") && !markdown.contains("<columns>"));
     }
 
     #[tokio::test]
-    async fn a_live_page_missing_from_search_is_restored_by_confirmation() {
+    async fn inline_formatting_citations_and_container_tags_survive() {
         let client = NotionClient::new(Zeroizing::new("unused".into())).unwrap();
-        let id = "a".repeat(32);
-        let raw = json!({
-            "object": "page",
-            "id": id,
-            "properties": {"title": {"type": "title", "title": [{"plain_text": "Still here"}]}},
-            "parent": {"type": "workspace"},
-            "last_edited_time": "2026-11-30T00:00:00Z",
-            "in_trash": false
-        });
-        let confirmed = item_from_raw(&client, &raw).await.unwrap();
-        let mut by_id = HashMap::new();
-        restore_confirmed(&mut by_id, id.clone(), confirmed);
-        assert_eq!(by_id[&id].title, "Still here");
+        let paths = HashMap::new();
+        let mut converter = MarkdownConverter {
+            client: &client,
+            paths: &paths,
+            titles: &HashMap::new(),
+            page_path: "Root.md",
+            previous: None,
+            reuse_assets: false,
+            files: Vec::new(),
+            moves: Vec::new(),
+            links: BTreeSet::new(),
+            asset_names: HashSet::new(),
+        };
+        let markdown = converter
+            .convert(
+                "<p>Paragraph <b>bold <i>both</i></b> <i>italic</i> <s>gone</s> <u>under</u> <span color=\"orange\">color</span> $x + y$</p>\n\n\
+                 [^https://example.com/source]\n\n\
+                 <date start=\"2026-12-01\" end=\"2026-12-02\" start-time=\"09:30\" end-time=\"10:30\" time-zone=\"Asia/Shanghai\" />\n\n\
+                 <ol><li>First</li><li>Second</li></ol>\n\n\
+                 <ul><li>Parent\n\n<ul><li>Nested</li></ul></li></ul>\n\n\
+                 `<b>inline code</b>`\n\n```html\n<b>fenced code</b>\n```\n\n\
+                 <table><tr><th><b>Head</b></th></tr><tr><td>Cell</td></tr></table>\n\n\
+                 <div>literal</div>",
+            )
+            .await
+            .unwrap();
+        assert!(
+            markdown.contains("Paragraph **bold *both*** *italic* ~~gone~~ under color $x + y$")
+        );
+        assert!(markdown.contains("[https://example.com/source](https://example.com/source)"));
+        assert!(markdown.contains("2026-12-01 09:30 → 2026-12-02 10:30 (Asia/Shanghai)"));
+        assert!(markdown.contains("1. First\n2. Second"));
+        assert!(markdown.contains("- Parent\n  - Nested"));
+        assert!(markdown.contains("`<b>inline code</b>`"));
+        assert!(markdown.contains("```html\n<b>fenced code</b>\n```"));
+        assert!(markdown.contains("| **Head** |"));
+        assert!(markdown.contains("<div>literal</div>"));
+    }
 
-        let trashed = item_from_raw(
-            &client,
-            &json!({"object": "page", "id": id, "in_trash": true}),
-        )
-        .await
-        .unwrap();
-        restore_confirmed(&mut by_id, id.clone(), trashed);
-        assert!(by_id.contains_key(&id));
+    #[test]
+    fn child_references_come_from_page_bodies_not_search_or_mentions() {
+        let page = "a".repeat(32);
+        let database = "b".repeat(32);
+        let folder = "c".repeat(32);
+        let mentioned = "d".repeat(32);
+        let markdown = format!(
+            "<page url=\"https://www.notion.so/{page}\">Page</page>\n\n\
+             <database url=\"https://www.notion.so/{database}\">Database</database>\n\n\
+             <folder url=\"https://www.notion.so/{folder}\">Folder</folder>\n\n\
+             <mention url=\"https://www.notion.so/{mentioned}\">Mention</mention>\n\n\
+             `<page url=\"https://www.notion.so/{mentioned}\">Inline code</page>`\n\n\
+             ```html\n<page url=\"https://www.notion.so/{mentioned}\">Code</page>\n```"
+        );
+        assert_eq!(
+            child_references(&markdown),
+            vec![
+                ChildReference {
+                    id: page,
+                    kind: DiscoveryKind::Page,
+                },
+                ChildReference {
+                    id: database,
+                    kind: DiscoveryKind::Database,
+                },
+                ChildReference {
+                    id: folder,
+                    kind: DiscoveryKind::Folder,
+                },
+            ]
+        );
     }
 
     #[test]
@@ -2086,6 +2605,7 @@ mod tests {
         let mut converter = MarkdownConverter {
             client: &client,
             paths: &paths,
+            titles: &HashMap::new(),
             page_path: &page_path,
             previous: Some(&previous),
             reuse_assets: true,
@@ -2165,7 +2685,7 @@ mod tests {
 
     /// Uses the real Notion account only when explicitly configured. Every
     /// object is created beneath the designated sandbox page and the fixture
-    /// root is archived at the end. No other workspace content is touched.
+    /// root is moved to trash at the end. No other workspace content is touched.
     #[tokio::test]
     async fn real_notion_sync_reconciles_pages_databases_and_attachments() {
         let (Ok(token), Ok(sandbox)) = (
@@ -2184,10 +2704,11 @@ mod tests {
             &client,
             &sandbox,
             &format!("Oikome PR37 {suffix}"),
-            "# PR 37 fixture\n\n<toggle>Folded\n\nInside the fold.</toggle>\n\n<callout>Note text</callout>\n\n<columns><column>First</column><column>Second</column></columns>\n\n```rust\nlet answer = 42;\n```\n\n$$\nx + y = z\n$$\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<image source=\"https://www.notion.so/images/meta/default.png\">Image</image>\n\n<file source=\"https://www.notion.so/images/meta/default.png\">Attachment</file>",
+            "# PR 37 fixture\n\nInline <b>bold</b> <i>italic</i> <s>removed</s> <u>under</u> <span color=\"orange\">color</span> $x + y$ [^https://example.com/source]\n\n<ol><li>One</li><li>Two</li></ol>\n\n<ul><li>Parent\n\n<ul><li>Nested item</li></ul></li></ul>\n\n<bookmark source=\"https://example.com\">Bookmark title</bookmark>\n\n<toggle>Folded\n\nInside the fold.</toggle>\n\n<callout>Note text</callout>\n\n<columns><column>First</column><column>Second</column></columns>\n\n```rust\nlet answer = 42;\n```\n\n$$\nx + y = z\n$$\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<image source=\"https://www.notion.so/images/meta/default.png\">Image</image>\n\n<file source=\"https://www.notion.so/images/meta/default.png\">Attachment</file>",
         )
         .await
         .unwrap();
+        let mut moved_outside = None;
         let result: Result<(), ConnectError> = async {
             let dangerous = create_page(
                 &client,
@@ -2202,19 +2723,10 @@ mod tests {
                 &client,
                 &root,
                 "Referrer",
-                &format!("<page url=\"https://www.notion.so/{dangerous}\">Dangerous</page>"),
+                // A link to another page is a mention; `<page>` would make it a subpage here.
+                &format!("<mention url=\"https://www.notion.so/{dangerous}\">Dangerous</mention>"),
             )
             .await?;
-            let long = create_page(&client, &root, "Long", "First paragraph").await?;
-            // More than the roughly 20,000-record retrieval limit. Requests
-            // stay below Notion's per-call content limit and its rate limit.
-            for start in (0..20_100).step_by(100) {
-                let markdown = (start..start + 100)
-                    .map(|n| format!("Paragraph {n}."))
-                    .collect::<Vec<_>>()
-                    .join("\n\n");
-                insert_markdown(&client, &long, &markdown).await?;
-            }
             let database = client
                 .post(
                     "/databases",
@@ -2222,13 +2734,16 @@ mod tests {
                         "parent": {"type": "page_id", "page_id": root},
                         "title": [{"text": {"content": "Records"}}],
                         "is_inline": true,
-                        "properties": {
-                            "Name": {"title": {}},
-                            "Amount": {"number": {}},
-                            "Day": {"date": {}},
-                            "Choice": {"select": {"options": [{"name": "One"}]}},
-                            "Tags": {"multi_select": {"options": [{"name": "A"}, {"name": "B"}]}},
-                            "Done": {"checkbox": {}}
+                        // Since 2025-09-03 a database's columns belong to its first data source.
+                        "initial_data_source": {
+                            "properties": {
+                                "Name": {"title": {}},
+                                "Amount": {"number": {}},
+                                "Day": {"date": {}},
+                                "Choice": {"select": {"options": [{"name": "One"}]}},
+                                "Tags": {"multi_select": {"options": [{"name": "A"}, {"name": "B"}]}},
+                                "Done": {"checkbox": {}}
+                            }
                         }
                     }),
                 )
@@ -2281,7 +2796,7 @@ mod tests {
             let first = source.pull_files(None).await?;
             check(
                 first.paths.iter().any(|path| path.ends_with(".csv")),
-                "database CSV missing",
+                &format!("database CSV missing from {:?}", first.paths),
             )?;
             check(
                 first.paths.iter().any(|path| path.contains(".assets/")),
@@ -2291,44 +2806,37 @@ mod tests {
                 first
                     .paths
                     .iter()
-                    .any(|path| path.ends_with("Paragraph 20100.") || path.ends_with(".md")),
-                "long page missing",
-            )?;
-            check(
-                first
-                    .paths
-                    .iter()
                     .all(|path| !path.contains("..") && !path.starts_with('/')),
                 "unsafe exported path",
             )?;
             check(first.paths.len() >= 9, "pages or database rows missing")?;
-            let long_markdown = first
+            let root_markdown = first
                 .writes
                 .iter()
-                .find(|write| write.path.ends_with("/Long.md"))
+                .find(|write| {
+                    write.path.starts_with("Oikome PR37 ")
+                        && write.path.ends_with(".md")
+                        && !write.path.contains('/')
+                })
                 .map(|write| String::from_utf8_lossy(&write.bytes).into_owned())
                 .unwrap_or_default();
             check(
-                long_markdown.contains("Paragraph 20099"),
-                "truncated page was not completed",
+                root_markdown.contains("**bold**")
+                    && root_markdown.contains("*italic*")
+                    && root_markdown.contains("~~removed~~")
+                    && root_markdown.contains("under color")
+                    && root_markdown.contains("$x + y$")
+                    && root_markdown.contains("](https://example.com/source)")
+                    && root_markdown.contains("1. One\n2. Two")
+                    && root_markdown.contains("- Parent\n  - Nested item")
+                    && root_markdown.contains("[Bookmark title](https://example.com)"),
+                &format!(
+                    "inline formatting, citations, lists or bookmark titles were lost: {root_markdown}"
+                ),
             )?;
-            let previous: Cursor = serde_json::from_str(
-                first
-                    .cursor
-                    .as_deref()
-                    .ok_or_else(|| ConnectError::Format("first cursor missing".into()))?,
-            )
-            .map_err(|error| ConnectError::Format(error.to_string()))?;
-            let mut search_items: HashMap<String, Item> = inventory(&client)
-                .await?
-                .into_iter()
-                .map(|item| (item.root.id.clone(), item))
-                .collect();
-            search_items.remove(&nested);
-            confirm_missing(&client, &previous, &source.roots, &mut search_items).await?;
             check(
-                search_items.contains_key(&nested),
-                "GET did not restore a live page omitted from search",
+                first.paths.iter().any(|path| path.ends_with("/Nested.md")),
+                "a child missing from the search index was not discovered from its parent",
             )?;
             let cursor = first.cursor.as_deref();
             let second = source.pull_files(cursor).await?;
@@ -2362,7 +2870,7 @@ mod tests {
                         .paths
                         .iter()
                         .any(|path| path.contains("Renamed Safe.assets/")),
-                "renamed page or attachment did not move",
+                &format!("renamed page or attachment did not move: {:?}", renamed.paths),
             )?;
             check(
                 renamed.paths.iter().all(|path| !path.contains("_CON unsafe")),
@@ -2380,10 +2888,9 @@ mod tests {
             )?;
 
             client
-                .request(
-                    reqwest::Method::PATCH,
-                    &format!("/pages/{dangerous}"),
-                    Some(&json!({"parent": {"page_id": destination}})),
+                .post(
+                    &format!("/pages/{dangerous}/move"),
+                    &json!({"parent": {"type": "page_id", "page_id": destination}}),
                 )
                 .await?;
             let moved = source.pull_files(renamed.cursor.as_deref()).await?;
@@ -2398,7 +2905,10 @@ mod tests {
                     && moved.paths.iter().any(|path| {
                         path.contains("/Destination/Renamed Safe.assets/")
                     }),
-                "moved page, child or attachment did not follow its parent",
+                &format!(
+                    "moved page, child or attachment did not follow its parent: {:?}",
+                    moved.paths
+                ),
             )?;
             let referrer = moved
                 .writes
@@ -2448,19 +2958,24 @@ mod tests {
                 with_sources
                     .paths
                     .iter()
-                    .any(|path| path.ends_with("/Records/Second.csv"))
+                    .any(|path| path.ends_with("/Second.csv"))
                     && with_sources
                         .paths
                         .iter()
-                        .any(|path| path.ends_with("/Records/Second/Other.md")),
-                "multiple data sources did not export separately",
+                        .any(|path| path.ends_with("/Second/Other.md")),
+                &format!(
+                    "multiple data sources did not export separately: {:?}",
+                    with_sources.paths
+                ),
             )?;
             check(
                 with_sources
                     .paths
                     .iter()
-                    .all(|path| !path.ends_with("/Records.csv")),
-                "multi-source database kept the single-source CSV",
+                    .filter(|path| path.ends_with(".csv"))
+                    .count()
+                    == 2,
+                "multi-source database did not replace the single-source export with two CSVs",
             )?;
 
             let added = create_page(&client, &root, "Added", "Added body").await?;
@@ -2473,7 +2988,7 @@ mod tests {
                 .request(
                     reqwest::Method::PATCH,
                     &format!("/pages/{added}"),
-                    Some(&json!({"is_archived": true})),
+                    Some(&json!({"in_trash": true})),
                 )
                 .await?;
             let fifth = source.pull_files(fourth.cursor.as_deref()).await?;
@@ -2482,34 +2997,135 @@ mod tests {
                 "deleted page remains",
             )?;
 
+            let outside = create_page(&client, &root, "Outside", "Outside body").await?;
+            moved_outside = Some(outside.clone());
+            let sixth = source.pull_files(fifth.cursor.as_deref()).await?;
+            check(
+                sixth.paths.iter().any(|path| path.ends_with("Outside.md")),
+                &format!(
+                    "the page later moved outside was not initially synced: {:?}",
+                    sixth.paths
+                ),
+            )?;
+            client
+                .post(
+                    &format!("/pages/{outside}/move"),
+                    &json!({"parent": {"type": "page_id", "page_id": sandbox}}),
+                )
+                .await?;
+            let seventh = source.pull_files(sixth.cursor.as_deref()).await?;
+            check(
+                !seventh.paths.iter().any(|path| path.ends_with("Outside.md")),
+                "a readable page moved outside the selected root remains synced",
+            )?;
+
             client
                 .request(
                     reqwest::Method::PATCH,
                     &format!("/pages/{root}"),
-                    Some(&json!({"is_archived": true})),
+                    Some(&json!({"in_trash": true})),
                 )
                 .await?;
-            let failed = source.pull_files(fifth.cursor.as_deref()).await;
+            let failed = source.pull_files(seventh.cursor.as_deref()).await;
             check(
                 failed.is_err(),
                 "an unreadable root was treated as an empty sync",
             )?;
             check(
-                fifth.paths.len() >= 9,
+                seventh.paths.len() >= 9,
                 "the unreadable-root check lost its previous inventory",
             )?;
             Ok(())
         }
         .await;
+        if let Some(outside) = moved_outside {
+            let _ = client
+                .request(
+                    reqwest::Method::PATCH,
+                    &format!("/pages/{outside}"),
+                    Some(&json!({"in_trash": true})),
+                )
+                .await;
+        }
         if result.is_err() {
             let _ = client
                 .request(
                     reqwest::Method::PATCH,
                     &format!("/pages/{root}"),
-                    Some(&json!({"is_archived": true})),
+                    Some(&json!({"in_trash": true})),
                 )
                 .await;
         }
+        result.unwrap();
+    }
+
+    /// Reads past Notion's retrieval limit of about 20,000 blocks: a page of
+    /// 20,100 paragraphs comes back truncated, and the blocks left out are
+    /// read from `unknown_block_ids`. Building the page takes Notion about a
+    /// quarter of an hour, so this runs only when asked, with the same
+    /// sandbox: `cargo t --lib real_notion -- --ignored`.
+    #[tokio::test]
+    #[ignore = "builds a 20,100-paragraph page in the Notion sandbox, about 15 minutes"]
+    async fn real_notion_long_page_is_read_past_truncation() {
+        let (Ok(token), Ok(sandbox)) = (
+            std::env::var("OIKOME_TEST_NOTION_TOKEN"),
+            std::env::var("OIKOME_TEST_NOTION_PAGE"),
+        ) else {
+            eprintln!("skipping real Notion test: OIKOME_TEST_NOTION_TOKEN or OIKOME_TEST_NOTION_PAGE is not set");
+            return;
+        };
+        let client = NotionClient::new(Zeroizing::new(token.clone())).unwrap();
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        let root = create_page(
+            &client,
+            &sandbox,
+            &format!("Oikome PR37 long {suffix}"),
+            "Paragraph start.",
+        )
+        .await
+        .unwrap();
+        let result: Result<(), ConnectError> = async {
+            // More than the retrieval limit; each request stays below
+            // Notion's per-call content limit, and the client its rate limit.
+            for start in (0..20_100).step_by(100) {
+                let markdown = (start..start + 100)
+                    .map(|n| format!("Paragraph {n}."))
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                insert_markdown(&client, &root, &markdown).await?;
+            }
+            let source = NotionSource {
+                client: NotionClient::new(Zeroizing::new(token))?,
+                roots: vec![NotionRoot {
+                    id: root.clone(),
+                    kind: NotionRootKind::Page,
+                    data_source_id: None,
+                }],
+            };
+            let pulled = source.pull_files(None).await?;
+            let markdown = pulled
+                .writes
+                .iter()
+                .find(|write| write.path.ends_with(".md"))
+                .map(|write| String::from_utf8_lossy(&write.bytes).into_owned())
+                .unwrap_or_default();
+            check(
+                markdown.contains("Paragraph 0.") && markdown.contains("Paragraph 20099."),
+                "the truncated page was not completed",
+            )
+        }
+        .await;
+        // Trashed whatever happened: the sandbox keeps nothing of it.
+        let _ = client
+            .request(
+                reqwest::Method::PATCH,
+                &format!("/pages/{root}"),
+                Some(&json!({"in_trash": true})),
+            )
+            .await;
         result.unwrap();
     }
 }

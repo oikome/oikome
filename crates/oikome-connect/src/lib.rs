@@ -256,7 +256,9 @@ impl SourceConfig {
         match self {
             SourceConfig::Notion { roots, .. } => Ok(Box::new(notion::NotionSource::new(
                 token.ok_or_else(|| {
-                    ConnectError::Config("Notion needs an internal integration secret".to_string())
+                    ConnectError::Config(
+                        "Notion needs an internal connection API token".to_string(),
+                    )
                 })?,
                 roots.clone(),
             )?)),

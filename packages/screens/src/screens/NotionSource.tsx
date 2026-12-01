@@ -1,7 +1,7 @@
 // Copyright 2025 The Oikome Authors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Add Notion through its internal integration secret. The secret is sent
+// Add Notion through an internal connection's API token. The token is sent
 // only to the owner's node; search uses it in memory and adding the source
 // stores it in the node's secret backend.
 

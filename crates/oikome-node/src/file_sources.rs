@@ -27,9 +27,9 @@ use std::time::Duration;
 
 use oikome_catalog::{LocationFormat, SourceTarget};
 use oikome_connect::files::{FileConnector, FileMove, FileProgress, FilePull};
-use oikome_connect::notion::{NotionRoot, NotionSyncSummary};
 use oikome_connect::SourceConfig;
 use oikome_identity::unix_now_ms;
+use oikome_plugin_notion::{NotionRoot, NotionSource, NotionSyncSummary};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -388,12 +388,18 @@ impl OikomeSession {
         name: &str,
         config: &SourceConfig,
     ) -> Result<Box<dyn FileConnector>, SessionError> {
+        let SourceConfig::Notion { roots, .. } = config else {
+            return Err(SessionError::Unsupported("not a file source".into()));
+        };
         let token = self
             .engines()
-            .secret(&token_env(name), &token_account(name))?;
-        config
-            .file_connector(token)
-            .map_err(|error| connect_error(name, error))
+            .secret(&token_env(name), &token_account(name))?
+            .ok_or_else(|| {
+                SessionError::Unsupported("Notion needs an internal connection API token".into())
+            })?;
+        Ok(Box::new(
+            NotionSource::new(token, roots.clone()).map_err(|error| connect_error(name, error))?,
+        ))
     }
 
     fn file_root(
@@ -671,7 +677,7 @@ impl OikomeSession {
         read_state(&self.state_path(name))?
             .cursor
             .as_deref()
-            .map(oikome_connect::notion::NotionSource::sync_summary)
+            .map(NotionSource::sync_summary)
             .transpose()
             .map_err(|error| connect_error(name, error))
     }

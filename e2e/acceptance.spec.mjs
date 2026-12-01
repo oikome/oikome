@@ -8,7 +8,8 @@ import { expect, test } from "@playwright/test";
 import { launchAcceptance } from "./acceptance-node.mjs";
 
 test("acceptance opens real content, storages and a shared peer", async ({ page }) => {
-  test.setTimeout(120_000);
+  const notionConfigured = Boolean(process.env.OIKOME_TEST_NOTION_TOKEN && process.env.OIKOME_TEST_NOTION_PAGE);
+  test.setTimeout(notionConfigured ? 240_000 : 120_000);
   const parent = mkdtempSync(join(tmpdir(), "oikome-acceptance-"));
   const openerBin = join(parent, "opener-bin");
   mkdirSync(openerBin);
@@ -32,7 +33,6 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await page.goto(running.loginLink);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.goto(`${running.base}/collections`);
-    const notionConfigured = Boolean(process.env.OIKOME_TEST_NOTION_TOKEN && process.env.OIKOME_TEST_NOTION_PAGE);
     await expect(page.locator(".screen-cover")).toHaveCount(notionConfigured ? 9 : 8);
     expect(pdfRequests).toHaveLength(0);
     const mediaCover = page.locator('a.screen-cover[href="/collections/media"]');

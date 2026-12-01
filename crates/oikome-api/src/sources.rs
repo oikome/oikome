@@ -23,10 +23,10 @@ use std::time::Duration;
 
 use oikome_catalog::{SourceDef, SourceTarget};
 use oikome_connect::csv::CsvSource;
-use oikome_connect::notion::{
+use oikome_connect::{Connector, SourceConfig, Value};
+use oikome_plugin_notion::{
     NotionRoot as ConnectNotionRoot, NotionRootKind as ConnectNotionKind, NotionSource,
 };
-use oikome_connect::{Connector, SourceConfig, Value};
 
 use crate::{
     Api, ApiError, Caller, ConvertSource, ConvertedSource, Empty, ErrorCode, NewNotionSource,

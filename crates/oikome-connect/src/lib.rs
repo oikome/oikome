@@ -23,17 +23,14 @@
 //! a failed pull changes nothing. Connectors only move data: reshaping is
 //! done with views.
 //!
-//! Built-in connectors: [`csv::CsvSource`] (a CSV file), the files of a
-//! folder as photos or notes ([`folder::PhotosFolder`],
-//! [`folder::NotesFolder`]), and flomo through its HTML export
-//! ([`flomo_export::FlomoExport`]) or its MCP server ([`flomo_mcp::FlomoMcp`],
-//! flomo MAX). [`files::FileConnector`] is the separate contract for sources
-//! such as [`notion::NotionSource`] that keep ordinary files in a collection.
+//! Generic connectors live here: [`csv::CsvSource`] (a CSV file) and the
+//! files of a folder as photos or notes ([`folder::PhotosFolder`],
+//! [`folder::NotesFolder`]). Service-specific connectors live beside their
+//! plugin manifests in `plugins/<id>/connector/`. [`files::FileConnector`] is
+//! the separate contract for sources that keep ordinary files in a collection.
 
 pub mod csv;
 pub mod files;
-pub mod flomo_export;
-pub mod flomo_mcp;
 pub mod folder;
 pub mod mcp;
 pub mod notion;
@@ -193,10 +190,10 @@ impl SourceConfig {
     pub fn kind(&self) -> &'static str {
         match self {
             SourceConfig::Csv { .. } => csv::KIND,
-            SourceConfig::FlomoExport { .. } => flomo_export::KIND,
+            SourceConfig::FlomoExport { .. } => "flomo-export",
             SourceConfig::PhotosFolder { .. } => folder::PHOTOS_KIND,
             SourceConfig::NotesFolder { .. } => folder::NOTES_KIND,
-            SourceConfig::FlomoMcp { .. } => flomo_mcp::KIND,
+            SourceConfig::FlomoMcp { .. } => "flomo-mcp",
             SourceConfig::Notion { .. } => notion::KIND,
         }
     }
@@ -209,67 +206,30 @@ impl SourceConfig {
         )
     }
 
-    /// The connector this configuration describes; `token` for those that
-    /// need one.
+    /// The generic connector this configuration describes. The node builds
+    /// service-specific connectors from their plugin crates instead.
     pub fn connector(
         &self,
-        token: Option<Zeroizing<String>>,
+        _token: Option<Zeroizing<String>>,
     ) -> Result<Box<dyn Connector>, ConnectError> {
         Ok(match self {
             SourceConfig::Csv { path, table } => {
                 Box::new(csv::CsvSource::new(path.into(), table.clone()))
             }
-            SourceConfig::FlomoExport { path } => {
-                Box::new(flomo_export::FlomoExport::new(path.into()))
-            }
             SourceConfig::PhotosFolder { path } => Box::new(folder::PhotosFolder::new(path.into())),
             SourceConfig::NotesFolder { path } => Box::new(folder::NotesFolder::new(path.into())),
-            SourceConfig::FlomoMcp {
-                endpoint,
-                tool,
-                arguments,
-            } => {
-                let token = token.ok_or_else(|| {
-                    ConnectError::Config("flomo over MCP needs a token".to_string())
-                })?;
-                Box::new(flomo_mcp::FlomoMcp::new(
-                    endpoint.clone(),
-                    token,
-                    tool.clone(),
-                    arguments.clone(),
-                )?)
-            }
-            SourceConfig::Notion { .. } => {
+            SourceConfig::FlomoExport { .. }
+            | SourceConfig::FlomoMcp { .. }
+            | SourceConfig::Notion { .. } => {
                 return Err(ConnectError::Config(
-                    "Notion is a file connector, not a table connector".to_string(),
+                    "this service connector is built by the node".to_string(),
                 ))
             }
         })
     }
-
-    /// The file connector this configuration describes, when it writes
-    /// ordinary files rather than SQLite rows.
-    pub fn file_connector(
-        &self,
-        token: Option<Zeroizing<String>>,
-    ) -> Result<Box<dyn files::FileConnector>, ConnectError> {
-        match self {
-            SourceConfig::Notion { roots, .. } => Ok(Box::new(notion::NotionSource::new(
-                token.ok_or_else(|| {
-                    ConnectError::Config(
-                        "Notion needs an internal connection API token".to_string(),
-                    )
-                })?,
-                roots.clone(),
-            )?)),
-            _ => Err(ConnectError::Config(
-                "this source is not a file connector".to_string(),
-            )),
-        }
-    }
 }
 
 /// BLAKE3 of `bytes`, as hex: the cursor of a file read whole.
-pub(crate) fn content_hash(bytes: &[u8]) -> String {
+pub fn content_hash(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }

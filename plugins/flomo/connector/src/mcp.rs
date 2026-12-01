@@ -27,8 +27,8 @@ use async_trait::async_trait;
 use serde_json::{json, Value as Json};
 use zeroize::Zeroizing;
 
-use crate::mcp::{McpClient, Tool, ToolResult};
-use crate::{ColumnDef, ColumnKind, ConnectError, Connector, Pull, Row, TableDef, Value};
+use oikome_connect::mcp::{McpClient, Tool, ToolResult};
+use oikome_connect::{ColumnDef, ColumnKind, ConnectError, Connector, Pull, Row, TableDef, Value};
 
 pub const KIND: &str = "flomo-mcp";
 pub const DEFAULT_ENDPOINT: &str = "https://flomoapp.com/mcp";
@@ -228,8 +228,7 @@ fn memo_row(memo: &Json) -> Result<Row, ConnectError> {
         Some(other) => Value::Text(text_of(other)),
         None => match &content {
             Value::Text(c) => Value::Text(
-                serde_json::to_string(&crate::flomo_export::tags_in(c))
-                    .unwrap_or_else(|_| "[]".into()),
+                serde_json::to_string(&crate::export::tags_in(c)).unwrap_or_else(|_| "[]".into()),
             ),
             _ => Value::Null,
         },

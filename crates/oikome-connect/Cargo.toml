@@ -21,9 +21,6 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 # The same reqwest and TLS stack as oikome-vfs (and iceberg): ring.
 reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
 futures = { workspace = true }
-# flomo's HTML export, read with its tokenizer (no DOM, no CSS selectors,
-# which are MPL-2.0).
-html5ever = "0.40"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

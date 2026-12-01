@@ -40,6 +40,8 @@ use oikome_core::{CatalogError, CreateSpaceRequest, SpaceKind};
 use oikome_engine::name::quote_ident;
 use oikome_engine::QueryEngine;
 use oikome_identity::unix_now_ms;
+use oikome_plugin_flomo::export::FlomoExport;
+use oikome_plugin_flomo::mcp::FlomoMcp;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
@@ -423,7 +425,26 @@ impl OikomeSession {
         } else {
             None
         };
-        config.connector(token).map_err(|e| connect_error(name, e))
+        let connector: Box<dyn Connector> = match config {
+            SourceConfig::FlomoExport { path } => Box::new(FlomoExport::new(path.into())),
+            SourceConfig::FlomoMcp {
+                endpoint,
+                tool,
+                arguments,
+            } => {
+                let token = token
+                    .ok_or_else(|| ConnectError::Config("flomo over MCP needs a token".into()))
+                    .map_err(|error| connect_error(name, error))?;
+                Box::new(
+                    FlomoMcp::new(endpoint.clone(), token, tool.clone(), arguments.clone())
+                        .map_err(|error| connect_error(name, error))?,
+                )
+            }
+            _ => config
+                .connector(token)
+                .map_err(|e| connect_error(name, e))?,
+        };
+        Ok(connector)
     }
 
     /// Create the tables of `tables` and the cursor table in the Space

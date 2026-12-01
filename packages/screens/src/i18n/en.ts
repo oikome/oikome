@@ -271,6 +271,7 @@ export const en = {
     plugin_folder: "Choose a folder on this computer.",
     plugin_not_there: (p: { path: string }) => `${p.path} is not there.`,
     plugin_not_folder: (p: { path: string }) => `${p.path} is not a folder.`,
+    notion_roots_unreadable: (p: { titles: string }) => `This token cannot read: ${p.titles}. Connect these pages to this integration in Notion first, or remove them in Change Pages.`,
     plugin_no_manifest: (p: { path: string }) => `${p.path} has no oikome-plugin.json, so it isn't a plugin.`,
     plugin_unknown: (p: { id: string }) => `There is no plugin ${p.id}.`,
     plugin_not_built_in: (p: { id: string }) => `Oikome has no plugin ${p.id}.`,

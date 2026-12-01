@@ -289,6 +289,7 @@ export const ru: Strings = {
     plugin_folder: "Выберите папку на этом компьютере.",
     plugin_not_there: (p: { path: string }) => `Не найдено: ${p.path}.`,
     plugin_not_folder: (p: { path: string }) => `${p.path} — это не папка.`,
+    notion_roots_unreadable: (p: { titles: string }) => `Этот токен не может прочитать: ${p.titles}. Сначала подключите эти страницы к этой интеграции в Notion или удалите их в разделе «Изменить страницы».`,
     plugin_no_manifest: (p: { path: string }) => `В папке ${p.path} нет oikome-plugin.json, поэтому это не плагин.`,
     plugin_unknown: (p: { id: string }) => `Плагина ${p.id} нет.`,
     plugin_not_built_in: (p: { id: string }) => `В Oikome нет плагина ${p.id}.`,

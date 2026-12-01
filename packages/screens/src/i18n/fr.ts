@@ -272,6 +272,7 @@ export const fr: Strings = {
     plugin_folder: "Choisissez un dossier sur cet ordinateur.",
     plugin_not_there: (p: { path: string }) => `${p.path} est introuvable.`,
     plugin_not_folder: (p: { path: string }) => `${p.path} n’est pas un dossier.`,
+    notion_roots_unreadable: (p: { titles: string }) => `Ce jeton ne peut pas lire : ${p.titles}. Connectez d’abord ces pages à cette intégration dans Notion, ou retirez-les dans « Modifier les pages ».`,
     plugin_no_manifest: (p: { path: string }) =>
       `${p.path} ne contient aucun fichier oikome-plugin.json : ce n’est donc pas un plugin.`,
     plugin_unknown: (p: { id: string }) => `Il n’y a pas de plugin ${p.id}.`,

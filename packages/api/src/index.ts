@@ -424,7 +424,7 @@ pulledAtMs: number | null,
 /**
  * The last read failed: when, and why.
  */
-failedAtMs: number | null, failure: string | null, notion?: NotionSourceSummary, };
+failedAtMs: number | null, failure: string | null, failureReason?: string, notion?: NotionSourceSummary, };
 
 /**
  * `add_source`: a CSV file by its path on this computer, written into an

@@ -262,6 +262,7 @@ export const ja: Strings = {
     plugin_folder: "このコンピュータ上のフォルダを選んでください。",
     plugin_not_there: (p: { path: string }) => `${p.path} が見つかりません。`,
     plugin_not_folder: (p: { path: string }) => `${p.path} はフォルダではありません。`,
+    notion_roots_unreadable: (p: { titles: string }) => `このトークンでは読み取れません: ${p.titles}。先に Notion でこれらのページをこの連携に接続するか、「ページを変更」で選択を解除してください。`,
     plugin_no_manifest: (p: { path: string }) => `${p.path} には oikome-plugin.json がないため、プラグインではありません。`,
     plugin_unknown: (p: { id: string }) => `プラグイン ${p.id} はありません。`,
     plugin_not_built_in: (p: { id: string }) => `Oikome にはプラグイン ${p.id} はありません。`,

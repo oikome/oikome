@@ -796,7 +796,7 @@ test("Markdown links open collection files safely in the current viewer", async 
     await viewer.getByRole("link", { name: "Open child" }).click();
     await expect(page.getByRole("dialog", { name: "Child Page.md" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Child page", exact: true })).toBeVisible();
-    expect(page.url()).toContain(`item=${encodeURIComponent("nested/Child Page.md")}`);
+    expect(new URL(page.url()).searchParams.get("item")).toBe("nested/Child Page.md");
 
     await page.goBack();
     await expect(viewer).toBeVisible();

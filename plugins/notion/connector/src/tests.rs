@@ -483,6 +483,72 @@ async fn ancestors_cross_blocks_and_stop_at_the_highest_readable_page() {
 }
 
 #[tokio::test]
+async fn candidate_tokens_must_read_every_selected_root() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let good = "a".repeat(32);
+    let missing = "b".repeat(32);
+    let server_good = good.clone();
+    let server_missing = missing.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = vec![0; 4096];
+            let read = stream.read(&mut request).await.unwrap();
+            let request = String::from_utf8_lossy(&request[..read]);
+            let path = request.split_whitespace().nth(1).unwrap_or_default();
+            let rejected = request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer bad");
+            let (status, body) = if rejected {
+                ("401 Unauthorized", json!({"message": "bad token"}))
+            } else if path == format!("/pages/{server_missing}") {
+                ("404 Not Found", json!({"message": "not shared"}))
+            } else if path == format!("/pages/{server_good}") {
+                ("200 OK", json!({"object": "page", "id": server_good}))
+            } else {
+                ("404 Not Found", json!({"message": "missing"}))
+            };
+            let body = body.to_string();
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+    let mut client = NotionClient::new(Zeroizing::new("good".into())).unwrap();
+    client.base = format!("http://{address}");
+    let roots = vec![
+        NotionRoot {
+            id: good,
+            kind: NotionRootKind::Page,
+            data_source_id: None,
+            title: Some("Good".into()),
+        },
+        NotionRoot {
+            id: missing,
+            kind: NotionRootKind::Page,
+            data_source_id: None,
+            title: Some("Missing".into()),
+        },
+    ];
+    let unreadable =
+        NotionSource::unreadable_roots_at(Zeroizing::new("good".into()), &roots, &client.base)
+            .await
+            .unwrap();
+    assert_eq!(unreadable, vec!["Missing"]);
+    let rejected =
+        NotionSource::unreadable_roots_at(Zeroizing::new("bad".into()), &roots, &client.base)
+            .await
+            .unwrap();
+    assert_eq!(rejected, vec!["Good", "Missing"]);
+    server.abort();
+}
+
+#[tokio::test]
 async fn cached_markdown_moves_assets_and_rewrites_links_without_downloading() {
     let client = NotionClient::new(Zeroizing::new("unused".into())).unwrap();
     let child = "c".repeat(32);

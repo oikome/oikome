@@ -53,6 +53,12 @@ pub enum ConnectError {
     /// The app's service failed or refused the request.
     #[error("{0}")]
     Remote(String),
+    /// The app rejected the credential with its authentication response.
+    #[error("{0}")]
+    TokenRejected(String),
+    /// The requested remote object does not exist or is not shared.
+    #[error("{0}")]
+    NotFound(String),
     #[error("{0}")]
     Config(String),
 }

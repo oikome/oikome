@@ -77,6 +77,9 @@ pub enum SessionError {
     #[error("source '{0}' is already syncing")]
     SyncInProgress(String),
 
+    #[error("{0}")]
+    NotionTokenRejected(String),
+
     #[error("space '{0}' is read-only (ACCESS = 'readonly'); write through the space that owns its location")]
     ReadOnlySpace(String),
 

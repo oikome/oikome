@@ -82,6 +82,7 @@ fn summary(
         pulled_at_ms,
         failed_at_ms: def.failure.as_ref().map(|f| f.at_ms),
         failure: def.failure.as_ref().map(|f| f.message.clone()),
+        failure_reason: def.failure.as_ref().and_then(|f| f.reason.clone()),
         notion,
     }
 }
@@ -756,12 +757,33 @@ impl Api {
                     .collect::<Result<Vec<_>, _>>()
             })
             .transpose()?;
-        self.session(None).update_notion_source(
-            &req.source,
+        if let Some(token) = &req.token {
+            let def = self.catalog.get_source(&req.source)?;
+            let SourceConfig::Notion { roots: current, .. } =
+                serde_json::from_value::<SourceConfig>(def.config).map_err(ApiError::internal)?
+            else {
+                return Err(ApiError::invalid("not a Notion source"));
+            };
+            let unreadable = NotionSource::unreadable_roots(
+                zeroize::Zeroizing::new(token.clone()),
+                roots.as_deref().unwrap_or(&current),
+            )
+            .await
+            .map_err(|error| ApiError::invalid(error.to_string()))?;
+            if !unreadable.is_empty() {
+                let titles = unreadable.join(", ");
+                return Err(ApiError::invalid(format!(
+                    "this token cannot read: {titles}. Connect those pages to this integration in Notion, or remove them in Change Pages"
+                ))
+                .because("notion_roots_unreadable")
+                .with("titles", titles));
+            }
+        }
+        self.session(None).spawn_notion_update(
+            req.source.clone(),
             roots,
             req.token.map(zeroize::Zeroizing::new),
         )?;
-        self.spawn_source_pull(&req.source);
         self.list_sources(caller, Empty {})
             .await?
             .into_iter()

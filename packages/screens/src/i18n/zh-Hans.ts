@@ -263,6 +263,7 @@ export const zhHans: Strings = {
     plugin_folder: "选择这台电脑上的一个文件夹。",
     plugin_not_there: (p: { path: string }) => `${p.path} 不存在。`,
     plugin_not_folder: (p: { path: string }) => `${p.path} 不是文件夹。`,
+    notion_roots_unreadable: (p: { titles: string }) => `这个 token 读不到：${p.titles}。请先在 Notion 里把这些页面连接到这个集成，或者在「更改页面」里去掉它们。`,
     plugin_no_manifest: (p: { path: string }) => `${p.path} 里没有 oikome-plugin.json，所以它不是插件。`,
     plugin_unknown: (p: { id: string }) => `没有名为 ${p.id} 的插件。`,
     plugin_not_built_in: (p: { id: string }) => `Oikome 没有自带 ${p.id} 插件。`,

@@ -197,16 +197,18 @@ impl NotionClient {
                 .and_then(Value::as_str)
                 .map(|message| message.chars().take(MAX_ERROR_CHARS).collect::<String>())
                 .unwrap_or_else(|| format!("HTTP {status}"));
-            return Err(ConnectError::Remote(match status.as_u16() {
-                401 => format!(
+            return Err(match status.as_u16() {
+                401 => ConnectError::TokenRejected(format!(
                     "Notion rejected the API token (401); update the token in source settings: {message}"
-                ),
-                403 => format!(
+                )),
+                403 => ConnectError::Remote(format!(
                     "Notion denied access (403); share the selected content with this connection: {message}"
-                ),
-                404 => format!("Notion content is not found or not shared (404): {message}"),
-                _ => format!("Notion could not read this content: {message}"),
-            }));
+                )),
+                404 => ConnectError::NotFound(format!(
+                    "Notion content is not found or not shared (404): {message}"
+                )),
+                _ => ConnectError::Remote(format!("Notion could not read this content: {message}")),
+            });
         }
         unreachable!("the retry loop returns or retries")
     }
@@ -281,6 +283,48 @@ impl NotionSource {
         let client = NotionClient::new(token)?;
         let items = inventory(&client).await?;
         Ok(items.into_iter().map(|item| item.search_item()).collect())
+    }
+
+    /// Read every selected root with a candidate token before it is saved.
+    /// Authentication failure makes every root unreadable; a 404 only marks
+    /// that root. Other API failures abort without authorizing a token change.
+    pub async fn unreadable_roots(
+        token: Zeroizing<String>,
+        roots: &[NotionRoot],
+    ) -> Result<Vec<String>, ConnectError> {
+        Self::unreadable_roots_at(token, roots, API).await
+    }
+
+    pub(crate) async fn unreadable_roots_at(
+        token: Zeroizing<String>,
+        roots: &[NotionRoot],
+        base: &str,
+    ) -> Result<Vec<String>, ConnectError> {
+        let mut client = NotionClient::new(token)?;
+        client.base = base.to_string();
+        let titles = || {
+            roots
+                .iter()
+                .map(|root| root.title.clone().unwrap_or_else(|| "Untitled".into()))
+                .collect::<Vec<_>>()
+        };
+        let mut unreadable = Vec::new();
+        for root in roots {
+            let id = normalize_id(&root.id);
+            let endpoint = match root.kind {
+                NotionRootKind::Page => format!("/pages/{id}"),
+                NotionRootKind::Database => format!("/databases/{id}"),
+            };
+            match client.get(&endpoint).await {
+                Ok(_) => {}
+                Err(ConnectError::TokenRejected(_)) => return Ok(titles()),
+                Err(error) if is_not_found(&error) => {
+                    unreadable.push(root.title.clone().unwrap_or_else(|| "Untitled".into()));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(unreadable)
     }
 
     pub fn sync_summary(cursor: &str) -> Result<NotionSyncSummary, ConnectError> {
@@ -534,7 +578,7 @@ pub(crate) async fn inventory(client: &NotionClient) -> Result<Vec<Item>, Connec
 }
 
 pub(crate) fn is_not_found(error: &ConnectError) -> bool {
-    matches!(error, ConnectError::Remote(message) if message.contains("404"))
+    matches!(error, ConnectError::NotFound(_))
 }
 
 pub(crate) async fn confirm_missing(

@@ -289,6 +289,7 @@ export const ko: Strings = {
     plugin_folder: "이 컴퓨터에 있는 폴더를 고르세요.",
     plugin_not_there: (p: { path: string }) => `${p.path} 경로가 없어요.`,
     plugin_not_folder: (p: { path: string }) => `${p.path} 경로는 폴더가 아니에요.`,
+    notion_roots_unreadable: (p: { titles: string }) => `이 토큰으로 읽을 수 없는 페이지: ${p.titles}. Notion에서 먼저 이 페이지들을 이 통합에 연결하거나 '페이지 변경'에서 선택을 해제하세요.`,
     plugin_no_manifest: (p: { path: string }) => `${p.path}에 oikome-plugin.json이 없어서 플러그인이 아니에요.`,
     plugin_unknown: (p: { id: string }) => `${p.id} 플러그인이 없어요.`,
     plugin_not_built_in: (p: { id: string }) => `Oikome에는 ${p.id} 플러그인이 없어요.`,

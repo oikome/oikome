@@ -9316,3 +9316,114 @@ fn notion_secret_debug_output_is_redacted() {
     assert!(update.contains("<redacted>"));
     assert!(!update.contains("secret-updated-token"));
 }
+
+/// Uses the real Notion sandbox read-only. An invalid candidate token must not
+/// replace the working credential or delete any synchronized local file.
+#[tokio::test]
+async fn real_notion_token_update_keeps_the_old_token_and_files() {
+    let (Ok(token), Ok(sandbox)) = (
+        std::env::var("OIKOME_TEST_NOTION_TOKEN"),
+        std::env::var("OIKOME_TEST_NOTION_PAGE"),
+    ) else {
+        eprintln!("skipping real Notion token update test: credentials are not set");
+        return;
+    };
+    let n = node();
+    let source = n
+        .api
+        .add_notion_source(
+            &OWNER,
+            NewNotionSource {
+                token,
+                roots: vec![NotionRoot {
+                    id: sandbox,
+                    kind: NotionItemKind::Page,
+                    data_source_id: None,
+                    title: Some("Sandbox".into()),
+                }],
+                name: None,
+                space: None,
+                new_space: Some("notion-token-check".into()),
+                folder: None,
+                confirm_existing: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(source.notion.as_ref().unwrap().progress.is_some());
+    for _ in 0..600 {
+        let source = n
+            .api
+            .list_sources(&OWNER, Empty {})
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|source| source.name == "notion")
+            .unwrap();
+        assert!(source.failure.is_none(), "{:?}", source.failure);
+        let notion = source.notion.unwrap();
+        if notion.progress.is_none() && notion.pages.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    let before = n
+        .api
+        .list_files(
+            &OWNER,
+            ListFiles {
+                space: "notion-token-check".into(),
+                folder: None,
+                offset: None,
+                limit: Some(1000),
+                deep: Some(true),
+                kind: None,
+                sort: None,
+                descending: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!before.files.is_empty());
+    let error = n
+        .api
+        .update_notion_source(
+            &OWNER,
+            UpdateNotionSource {
+                source: "notion".into(),
+                roots: None,
+                token: Some("invalid-candidate-token".into()),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.reason.as_deref(), Some("notion_roots_unreadable"));
+    assert!(error.params["titles"].contains("Sandbox"));
+    let after = n
+        .api
+        .list_files(
+            &OWNER,
+            ListFiles {
+                space: "notion-token-check".into(),
+                folder: None,
+                offset: None,
+                limit: Some(1000),
+                deep: Some(true),
+                kind: None,
+                sort: None,
+                descending: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(before.files, after.files);
+    n.api
+        .search_notion_source(
+            &OWNER,
+            SourceRef {
+                source: "notion".into(),
+            },
+        )
+        .await
+        .unwrap();
+}

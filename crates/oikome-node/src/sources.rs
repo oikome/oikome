@@ -167,7 +167,12 @@ pub(crate) fn token_account(source: &str) -> String {
 }
 
 pub(crate) fn connect_error(source: &str, e: ConnectError) -> SessionError {
-    SessionError::Unsupported(format!("source '{source}': {e}"))
+    match e {
+        ConnectError::TokenRejected(message) => {
+            SessionError::NotionTokenRejected(format!("source '{source}': {message}"))
+        }
+        other => SessionError::Unsupported(format!("source '{source}': {other}")),
+    }
 }
 
 /// One table of a [`PullReport`].
@@ -635,7 +640,7 @@ impl OikomeSession {
         self.pull_source_inner(name, None).await
     }
 
-    async fn pull_source_inner(
+    pub(crate) async fn pull_source_inner(
         &self,
         name: &str,
         reserved: Option<FileProgressGuard>,
@@ -660,6 +665,8 @@ impl OikomeSession {
         let failure = pulled.as_ref().err().map(|e| SourceFailure {
             at_ms: unix_now_ms(),
             message: e.to_string(),
+            reason: matches!(e, SessionError::NotionTokenRejected(_))
+                .then(|| "notion_token_rejected".to_string()),
         });
         let had = self
             .catalog

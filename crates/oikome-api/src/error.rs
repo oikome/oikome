@@ -143,6 +143,7 @@ impl From<SessionError> for ApiError {
             | SessionError::Engine(EngineError::TableNotFound(_)) => Self::not_found(e.to_string()),
             // The owner's own statements: what went wrong is useful to them.
             SessionError::Semantic(_)
+            | SessionError::NotionTokenRejected(_)
             | SessionError::Unsupported(_)
             | SessionError::NoDefaultSpace
             | SessionError::TransactionOpen(_)

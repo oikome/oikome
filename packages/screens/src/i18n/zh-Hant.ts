@@ -260,6 +260,7 @@ export const zhHant: Strings = {
     plugin_folder: "請選擇這台電腦上的資料夾。",
     plugin_not_there: (p: { path: string }) => `${p.path} 不存在。`,
     plugin_not_folder: (p: { path: string }) => `${p.path} 不是資料夾。`,
+    notion_roots_unreadable: (p: { titles: string }) => `這個 token 讀不到：${p.titles}。請先在 Notion 裡把這些頁面連接到這個整合，或者在「更改頁面」裡去掉它們。`,
     plugin_no_manifest: (p: { path: string }) => `${p.path} 中沒有 oikome-plugin.json，所以不是外掛程式。`,
     plugin_unknown: (p: { id: string }) => `沒有 ${p.id} 這個外掛程式。`,
     plugin_not_built_in: (p: { id: string }) => `Oikome 沒有 ${p.id} 這個外掛程式。`,

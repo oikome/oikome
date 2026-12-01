@@ -1735,6 +1735,9 @@ pub struct SourceSummary {
     pub failure: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub failure_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub notion: Option<NotionSourceSummary>,
 }
 

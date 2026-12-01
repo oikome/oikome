@@ -270,6 +270,7 @@ export const de: Strings = {
     plugin_folder: "Wähle einen Ordner auf diesem Computer.",
     plugin_not_there: (p: { path: string }) => `${p.path} gibt es nicht.`,
     plugin_not_folder: (p: { path: string }) => `${p.path} ist kein Ordner.`,
+    notion_roots_unreadable: (p: { titles: string }) => `Dieses Token kann nicht lesen: ${p.titles}. Verbinden Sie diese Seiten zuerst in Notion mit dieser Integration oder entfernen Sie sie unter „Seiten ändern“.`,
     plugin_no_manifest: (p: { path: string }) =>
       `${p.path} enthält keine oikome-plugin.json und ist daher kein Plugin.`,
     plugin_unknown: (p: { id: string }) => `Es gibt kein Plugin ${p.id}.`,

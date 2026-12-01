@@ -207,7 +207,15 @@ export function SourceDetail({ name }: { name: string }) {
       </ScreenHeader>
       {sync.error && <ErrorText>{sync.error}</ErrorText>}
 
-      {status.kind === "bad" && source.failure && <Banner title={source.failure} body={s.badBody(source.space)} />}
+      {status.kind === "bad" && source.failure && (
+        <Banner
+          title={source.failure}
+          body={s.badBody(source.space)}
+          action={source.failureReason === "notion_token_rejected" ? (
+            <Button onClick={() => setUpdatingToken(true)}>{s.notion.updateToken}</Button>
+          ) : undefined}
+        />
+      )}
 
       <dl className="oik-card screen-facts">
         <div>
@@ -237,7 +245,7 @@ export function SourceDetail({ name }: { name: string }) {
               : source.kind === "photos" || source.kind === "notes"
                 ? s.readsFolder(homeRelative(source.place))
                 : s.readsFile(homeRelative(source.place))}
-            {source.plugin && <span className="screen-facts__note"> · {source.plugin} / {source.capability}</span>}
+            {source.plugin && source.kind !== "notion" && <span className="screen-facts__note"> · {source.plugin} / {source.capability}</span>}
           </dd>
         </div>
       </dl>

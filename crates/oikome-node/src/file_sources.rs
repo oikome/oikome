@@ -633,16 +633,13 @@ impl OikomeSession {
             .ok_or_else(|| SessionError::Unsupported("the Notion API token is not stored".into()))
     }
 
-    pub fn update_notion_source(
+    fn write_notion_source(
         &self,
         name: &str,
         roots: Option<Vec<NotionRoot>>,
         token: Option<Zeroizing<String>>,
     ) -> Result<(), SessionError> {
         self.deny_principal("updating a Notion source")?;
-        if self.engines().file_progress(name).is_some() {
-            return Err(SessionError::SyncInProgress(name.to_string()));
-        }
         let (_, mut config) = self.file_config(name)?;
         let SourceConfig::Notion { roots: current, .. } = &mut config else {
             return Err(SessionError::Unsupported("not a Notion source".into()));
@@ -667,6 +664,24 @@ impl OikomeSession {
                 .secret_backend()?
                 .set(&token_account(name), token)?;
         }
+        Ok(())
+    }
+
+    /// Reserve the source before changing its settings, then use that same
+    /// reservation for the pull so no scheduled pull can slip between them.
+    pub fn spawn_notion_update(
+        self,
+        name: String,
+        roots: Option<Vec<NotionRoot>>,
+        token: Option<Zeroizing<String>>,
+    ) -> Result<(), SessionError> {
+        let progress = FileProgressGuard::begin(&self, &name)?;
+        self.write_notion_source(&name, roots, token)?;
+        tokio::spawn(async move {
+            if let Err(error) = self.pull_source_inner(&name, Some(progress)).await {
+                tracing::warn!(source = %name, error = %error, "Notion update sync failed");
+            }
+        });
         Ok(())
     }
 

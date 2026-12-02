@@ -207,6 +207,10 @@ rustyline (rustyline; the oiql prompt of `oikome sql`)
   On Windows, with clipboard-win and error-code (by Douman):
   https://github.com/DoumanAsh/clipboard-win  -  Boost Software License 1.0
 
+fs2 (fs2; the data directory's cross-process file lock)
+  https://github.com/danburkert/fs2-rs  -  MIT License or Apache License 2.0
+  Copyright (c) 2015 Dan Burkert
+
 option-ext (option-ext, via rustic_core -> dirs -> dirs-sys)
   https://github.com/soc/option-ext  -  Mozilla Public License 2.0
   Used unmodified. Its source is available at https://crates.io/crates/option-ext
@@ -344,6 +348,12 @@ wit-bindgen and wasm-tools (wit-bindgen in the code of the tests' own plugins,
 
 Tauri (tauri, tauri-build, @tauri-apps/cli; the desktop application shell)
   https://github.com/tauri-apps/tauri  -  MIT License or Apache License 2.0
+  Copyright Tauri Programme within The Commons Conservancy
+
+Tauri official plugins (dialog, single-instance, autostart, updater and
+  window-state; native dialogs, one app instance, launch at login, updates and
+  the window's size and place)
+  https://github.com/tauri-apps/plugins-workspace  -  MIT License or Apache License 2.0
   Copyright Tauri Programme within The Commons Conservancy
 
 Servo CSS crates (cssparser, cssparser-macros, dtoa-short, selectors; used by

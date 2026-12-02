@@ -35,6 +35,13 @@ import { navigate } from "../router";
 import { BackupSettings } from "./BackupSettings";
 import { ModelsSettings } from "./Knowledge";
 import { strings } from "../strings";
+import {
+  desktopInfo,
+  installDesktopCommandLine,
+  isDesktop,
+  setDesktopBackground,
+  setDesktopLaunchAtLogin,
+} from "../desktop";
 
 const s = strings.settings;
 
@@ -242,6 +249,74 @@ function Appearance() {
   );
 }
 
+function DesktopSettings() {
+  const loaded = useLoad(() => desktopInfo(), []);
+  const [current, setCurrent] = useState(loaded.data);
+  const change = useAction();
+  const info = current ?? loaded.data;
+  return (
+    <Group title={s.desktopTitle} footnote={s.desktopBody}>
+      {loaded.error && <Row title={loaded.error} muted />}
+      {info && (
+        <>
+          <Row
+            title={s.desktopBackground}
+            trailing={
+              <Switch
+                label={s.desktopBackground}
+                checked={info.background}
+                disabled={change.busy}
+                onChange={(enabled) => {
+                  void change.run(async () => {
+                    await setDesktopBackground(enabled);
+                    setCurrent({ ...info, background: enabled });
+                  });
+                }}
+              />
+            }
+          />
+          <Row
+            title={s.desktopLaunchAtLogin}
+            trailing={
+              <Switch
+                label={s.desktopLaunchAtLogin}
+                checked={info.launchAtLogin}
+                disabled={change.busy}
+                onChange={(enabled) => {
+                  void change.run(async () => {
+                    await setDesktopLaunchAtLogin(enabled);
+                    setCurrent({ ...info, launchAtLogin: enabled });
+                  });
+                }}
+              />
+            }
+          />
+          <Row
+            title={info.cliInstalled ? s.desktopCliInstalled : s.desktopCliBody}
+            trailing={
+              !info.cliInstalled && (
+                <Button
+                  variant="secondary"
+                  disabled={change.busy}
+                  onClick={() => {
+                    void change.run(async () => {
+                      await installDesktopCommandLine();
+                      setCurrent({ ...info, cliInstalled: true });
+                    });
+                  }}
+                >
+                  {s.desktopInstallCli}
+                </Button>
+              )
+            }
+          />
+        </>
+      )}
+      {change.error && <Row title={change.error} muted />}
+    </Group>
+  );
+}
+
 function SaveConfirmations() {
   const client = useClient();
   const toast = useToast();
@@ -411,6 +486,7 @@ export function Settings({
           <ModelsSettings />
         </div>
         <div>
+          {isDesktop() && <DesktopSettings />}
           <Appearance />
           <SaveConfirmations />
           <Group title={s.centerTitle}>

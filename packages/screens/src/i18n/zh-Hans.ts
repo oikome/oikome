@@ -1317,6 +1317,13 @@ export const zhHans: Strings = {
     helpContactsBody:
       "这台电脑能被直接访问时，互相连不上的联系人会先在这里碰头。经过这里的只有几 KB，从不包括他们的数据。",
     networkFootnote: "Oikome 只请路由器为它打开一个端口。它自己的页面和你的 MCP 客户端留在这台电脑上。",
+    desktopTitle: "桌面应用",
+    desktopBody: "这些选项用于这台 Mac。",
+    desktopBackground: "关闭窗口后继续在后台运行",
+    desktopLaunchAtLogin: "登录时启动 Oikome",
+    desktopInstallCli: "安装命令行工具",
+    desktopCliBody: "在终端中使用 `oikome` 命令。",
+    desktopCliInstalled: "命令行工具已安装。",
     networkSaved: "已保存",
   },
 

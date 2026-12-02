@@ -1389,6 +1389,13 @@ export const fr: Strings = {
       "Quand cet ordinateur est accessible directement, les contacts qui ne peuvent pas se joindre se retrouvent d’abord ici. Seuls quelques kilo-octets passent, jamais leurs données.",
     networkFootnote:
       "Oikome demande à votre routeur d’ouvrir un seul port pour lui. Ses pages et vos assistants IA restent sur cet ordinateur.",
+    desktopTitle: "App de bureau",
+    desktopBody: "Ces choix s’appliquent à ce Mac.",
+    desktopBackground: "Continuer à fonctionner après la fermeture de la fenêtre",
+    desktopLaunchAtLogin: "Démarrer Oikome à la connexion",
+    desktopInstallCli: "Installer l’outil en ligne de commande",
+    desktopCliBody: "Utiliser la commande `oikome` dans un terminal.",
+    desktopCliInstalled: "L’outil en ligne de commande est installé.",
     networkSaved: "Enregistré.",
   },
 

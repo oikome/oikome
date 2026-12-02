@@ -352,6 +352,24 @@ async fn the_web_api_listens_on_loopback_only() {
 }
 
 #[tokio::test]
+async fn the_version_is_public_only_on_this_host() {
+    let w = web(LOGIN_TTL);
+    let response = w.get("/version").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json(response).await["version"], env!("CARGO_PKG_VERSION"));
+
+    let response = w
+        .send(
+            Request::get("/version")
+                .header(header::HOST, "attacker.example:7999")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn the_app_is_served_with_a_strict_policy() {
     let node = Node::new(43);
     let pages = tempfile::tempdir().unwrap();

@@ -1369,6 +1369,13 @@ export const en = {
       "When this computer can be reached directly, contacts who can't reach each other meet here first. Only a few kilobytes pass through, never their data.",
     networkFootnote:
       "Oikome asks your router to open one port for itself. Its own pages and your MCP clients stay on this computer.",
+    desktopTitle: "Desktop App",
+    desktopBody: "These choices apply to this Mac.",
+    desktopBackground: "Keep running after the window closes",
+    desktopLaunchAtLogin: "Start Oikome when you log in",
+    desktopInstallCli: "Install Command-Line Tool",
+    desktopCliBody: "Use the `oikome` command in a terminal.",
+    desktopCliInstalled: "The command-line tool is installed.",
     networkSaved: "Saved.",
   },
 

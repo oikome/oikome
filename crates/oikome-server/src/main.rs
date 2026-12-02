@@ -65,6 +65,7 @@ use oikome_node::{
     spawn_source_sync, spawn_storage_sync, AccessEntry, AccessLog, EngineRegistry, NodeConfig,
     OikomeSession, QueryResult, SessionConfig, StorageCredentials,
 };
+use oikome_server::runtime::DataDirectoryLock;
 use oikome_server::web::{login_file, DEFAULT_WEB_LISTEN};
 use oikome_server::{serve_webrtc, serve_with_peers, DtlsIdentity, OikomeFlightService, WebApp};
 use tokio::net::{TcpListener, UdpSocket};
@@ -438,7 +439,7 @@ enum Command {
         #[arg(long, env = "OIKOME_P2P_LISTEN", default_value = "/ip4/0.0.0.0/tcp/0")]
         p2p_listen: String,
         /// Do not look for peers on the local network (mDNS).
-        #[arg(long)]
+        #[arg(long, env = "OIKOME_NO_MDNS")]
         no_mdns: bool,
         /// libp2p address of a known peer to connect to (repeatable).
         #[arg(long)]
@@ -471,10 +472,16 @@ enum Command {
         /// Loopback address of the web API; port 0 picks a free one.
         #[arg(long, env = "OIKOME_WEB_LISTEN", default_value = DEFAULT_WEB_LISTEN)]
         web_listen: SocketAddr,
-        /// The web app's files (the `apps/web` build, `apps/web/dist`);
+        /// The web app's files (the `apps/web` build, `apps/web/dist`). The
+        /// Mac app's own copy when this `oikome` is the app's; otherwise,
         /// without it the web API serves no pages.
         #[arg(long, env = "OIKOME_WEB_ROOT", requires = "web")]
         web_root: Option<PathBuf>,
+        /// Started by the Mac app, which may stop it when it quits: say so in
+        /// the lock file, and log when the app goes away (it keeps serving,
+        /// for the app's next run or the command line to attach to).
+        #[arg(long)]
+        desktop_shell: bool,
     },
 }
 
@@ -539,6 +546,15 @@ fn open_node(
     let catalog = Arc::new(OikomeCatalog::open(FileIO::new_with_fs(), root)?);
     let engines = Arc::new(EngineRegistry::new(catalog.clone(), config)?);
     Ok((catalog, engines))
+}
+
+/// The web app inside the Mac app, beside this executable or the one the
+/// app's command-line tool links to: `oikome serve --web` then serves the
+/// same screens without `--web-root`.
+fn bundled_web_root() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let web = exe.parent()?.parent()?.join("Resources").join("web");
+    web.join("index.html").is_file().then_some(web)
 }
 
 /// Open `url` in the default browser. The URL is one argument of the
@@ -1147,6 +1163,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             web,
             web_listen,
             web_root,
+            desktop_shell,
         } => {
             if plaintext && !cli.allow_http {
                 return Err("--plaintext needs --allow-http".into());
@@ -1154,6 +1171,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             if web && !web_listen.ip().is_loopback() {
                 return Err("--web-listen must be a loopback address (127.0.0.1 or ::1)".into());
             }
+            let mut directory_lock = DataDirectoryLock::acquire(&cli.root)?;
             let (catalog, engines) =
                 open_node(&cli.root, cli.allow_http, cli.extension_dir.as_deref())?;
             let catalog_dir = catalog.oikome_dir();
@@ -1263,14 +1281,24 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                     .with_flight_url(format!("{scheme}://{}", listener.local_addr()?))
                     .with_network(network);
                 let mut app = WebApp::new(api, addr, login_file(&catalog_dir))?;
-                if let Some(root) = &web_root {
-                    app = app.with_web_root(root)?;
+                if let Some(root) = web_root.or_else(bundled_web_root) {
+                    app = app.with_web_root(&root)?;
                 }
                 tracing::info!(%addr, "serving the web API (`oikome web open` logs in)");
                 Some((app, web_listener))
             } else {
                 None
             };
+            let web_address = web
+                .as_ref()
+                .map(|(_, listener)| listener.local_addr())
+                .transpose()?
+                .map(|address| format!("http://{address}"));
+            directory_lock.publish(
+                format!("{scheme}://{}", listener.local_addr()?),
+                web_address,
+                desktop_shell,
+            )?;
             let webrtc = match webrtc_listen {
                 Some(addr) => {
                     let socket = UdpSocket::bind(addr).await?;
@@ -1303,10 +1331,28 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             let service = Arc::new(service);
             let (stop, stopped) = tokio::sync::watch::channel(false);
             tokio::spawn(async move {
-                let _ = tokio::signal::ctrl_c().await;
+                shutdown_requested().await;
                 tracing::info!("shutting down");
                 let _ = stop.send(true);
             });
+            if desktop_shell {
+                tokio::spawn(async {
+                    use tokio::io::AsyncReadExt;
+                    let mut stdin = tokio::io::stdin();
+                    let mut byte = [0_u8; 1];
+                    loop {
+                        match stdin.read(&mut byte).await {
+                            Ok(0) => break,
+                            Ok(_) => {}
+                            Err(error) => {
+                                tracing::info!(%error, "desktop shell input closed");
+                                break;
+                            }
+                        }
+                    }
+                    tracing::info!("desktop shell detached; keeping this data center running");
+                });
+            }
             let until_stopped = || {
                 let mut stopped = stopped.clone();
                 async move {
@@ -1363,6 +1409,26 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
         }
     }
     Ok(())
+}
+
+/// Ctrl-C, or SIGTERM where there is one (Activity Monitor's Quit, `kill`):
+/// either stops the node cleanly, removing its login link and lock.
+async fn shutdown_requested() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = terminate.recv() => {}
+                }
+                return;
+            }
+            Err(e) => tracing::warn!(error = %e, "SIGTERM will not stop the node cleanly"),
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// The stack of each of the runtime's threads. Queries run on them: a

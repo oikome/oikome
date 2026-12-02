@@ -1,0 +1,91 @@
+# Build the unsigned Apple-silicon app and its signed updater artifacts on a tag.
+name: release-desktop
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos-arm64:
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check that the tag is the workspace version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match the workspace version $version." >&2
+            exit 1
+          fi
+
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-release
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Build the app and updater archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: npm --workspace @oikome/desktop run build:app
+
+      - name: Package the terminal-install download
+        run: |
+          cp target/release/bundle/macos/Oikome.app.tar.gz "$RUNNER_TEMP/"
+          cp target/release/bundle/macos/Oikome.app.tar.gz.sig "$RUNNER_TEMP/"
+          ditto -c -k --keepParent \
+            target/release/bundle/macos/Oikome.app \
+            "$RUNNER_TEMP/Oikome-aarch64-apple-darwin.zip"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 Oikome-aarch64-apple-darwin.zip > Oikome-aarch64-apple-darwin.zip.sha256
+
+      - name: Make the updater manifest
+        run: |
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            const tag = process.env.GITHUB_REF_NAME;
+            const version = tag.replace(/^v/, "");
+            const manifest = {
+              version,
+              notes: `Oikome ${version}`,
+              pub_date: new Date().toISOString(),
+              platforms: {
+                "darwin-aarch64": {
+                  signature: readFileSync(`${process.env.RUNNER_TEMP}/Oikome.app.tar.gz.sig`, "utf8").trim(),
+                  url: `https://github.com/oikome/oikome/releases/download/${tag}/Oikome.app.tar.gz`,
+                },
+              },
+            };
+            writeFileSync(`${process.env.RUNNER_TEMP}/latest.json`, `${JSON.stringify(manifest, null, 2)}\n`);
+          '
+
+      - name: Attach the downloads to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ runner.temp }}/Oikome-aarch64-apple-darwin.zip
+            ${{ runner.temp }}/Oikome-aarch64-apple-darwin.zip.sha256
+            ${{ runner.temp }}/Oikome.app.tar.gz
+            ${{ runner.temp }}/Oikome.app.tar.gz.sig
+            ${{ runner.temp }}/latest.json
+            ${{ github.workspace }}/target/release/bundle/dmg/*.dmg

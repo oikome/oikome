@@ -9360,6 +9360,7 @@ async fn real_notion_token_update_keeps_the_old_token_and_files() {
         )
         .await
         .unwrap();
+    assert!(source.progress.is_some());
     assert!(source.notion.as_ref().unwrap().progress.is_some());
     for _ in 0..600 {
         let source = n

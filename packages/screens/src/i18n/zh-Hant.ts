@@ -1312,6 +1312,13 @@ export const zhHant: Strings = {
     helpContactsBody:
       "這台電腦能被直接存取時，互相連不上的聯絡人會先在這裡碰頭。經過這裡的只有幾 KB，從不包括他們的資料。",
     networkFootnote: "Oikome 會請路由器為它開啟一個連接埠。它自己的頁面和你的 MCP 用戶端留在這台電腦上。",
+    desktopTitle: "桌面應用程式",
+    desktopBody: "這些選項用於這台 Mac。",
+    desktopBackground: "關閉視窗後繼續在背景執行",
+    desktopLaunchAtLogin: "登入時啟動 Oikome",
+    desktopInstallCli: "安裝命令列工具",
+    desktopCliBody: "在終端機中使用 `oikome` 指令。",
+    desktopCliInstalled: "命令列工具已安裝。",
     networkSaved: "已儲存。",
   },
 

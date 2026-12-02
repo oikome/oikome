@@ -1006,12 +1006,12 @@ The apps that people use (web now; desktop and phone later) live in this reposit
 
 ```
 oikome/
-├── Cargo.toml        Rust workspace: crates/*, plugins/*/connector, tests, tests/tools/data-gen; apps/desktop/src-tauri later
+├── Cargo.toml        Rust workspace: apps/desktop/src-tauri, crates/*, plugins/*/connector, tests, tests/tools/data-gen
 ├── package.json      npm workspaces: packages/*, e2e; apps/* and plugins/* join when created        [M1a ✅]
 ├── crates/           Rust core; adds oikome-api [M1b]; MCP is served by oikome-server [M3]
 ├── apps/             one thin shell per client: entry, platform glue, packaging; no screens
 │   ├── web/          the web app, served by `oikome serve --web --web-root apps/web/dist`          [M1c ✅]
-│   ├── desktop/      Tauri 2; runs a Full Node in process                                           [later]
+│   ├── desktop/      Tauri 2 thin shell; the bundled Full Node is a background service           [M6]
 │   │   └── src-tauri/
 │   └── mobile/       Tauri 2; reaches the owner's node over WebRTC, as a phone browser does         [later]
 ├── packages/         TypeScript shared by every client
@@ -1047,8 +1047,8 @@ oikome/
 ### 13.4 Apps and the API Layer
 
 ```
- apps/web (browser)          apps/desktop (Tauri 2, later)      AI tools (MCP clients)
-       │ HTTP                        │ in-process call                  │ MCP (stdio or HTTP)
+ apps/web (browser)          apps/desktop (Tauri 2)              AI tools (MCP clients)
+       │ HTTP                        │ loopback HTTP                   │ MCP (stdio or HTTP)
  oikome-server --web                 │                   oikome-server /mcp (HTTP)  [M3]
        └─────────────────────────────┼──────────────────────────────────┘
                                oikome-api                                                 [M1b]
@@ -1066,7 +1066,13 @@ oikome/
   - **Every request**: `Host` must name this server (DNS rebinding).
   - **API calls**: `Origin` must be this server, `Sec-Fetch-Site` (when sent) `same-origin`, `Content-Type` `application/json`, and the session valid. Bodies are capped at 1 MiB; token comparison is constant-time.
   - Operations are `POST /api/<operation>` with a JSON request. Replies are JSON, or an Arrow IPC stream (`application/vnd.apache.arrow.stream`) for rows. Errors are `{code, message}` with code `invalid` (400), `unauthenticated` (401), `permission_denied` (403), `not_found` (404), `conflict` (409) or `internal` (500, details only in the node's log).
-- **Desktop** (later) links `oikome-api` into its Tauri process and runs the Full Node there. Tauri commands call the handlers directly, so no port is opened.
+- **Desktop (M6).** `apps/desktop` is a thin Tauri 2 shell around the same `oikome serve --web` that the command line and a NAS run, as a background service of its own. The app bundles the `oikome` executable (`Contents/MacOS`), DuckDB (`Contents/Frameworks`) and the `apps/web` build (`Contents/Resources/web`). The shell knows the node only as any client does: its lock file and login link under `.oikome/`, and loopback HTTP. The window opens the one-time login link, as `oikome web open` does in a browser, and keeps to the node's pages: other links open in the browser, downloads go to Downloads.
+  - **Division of work.** The node does everything with data, as anywhere else. The shell starts or finds it, shows the window, keeps the menu-bar icon (a status line, Open Oikome, Quit Oikome) and the app's own settings: background running, launch at login (a LaunchAgent started with `--background`, which opens no window) and the command-line tool. Settings shows these only in the app (`window.__TAURI__` is defined there); the page may call those four commands and nothing else of Tauri's (`capabilities/default.json`, for `http://127.0.0.1:*` only).
+  - **One app.** The official single-instance plugin hands a second launch to the first, which brings its window back.
+  - **One node per data directory.** `serve` takes an exclusive operating-system lock on `.oikome/server.lock` before opening anything and writes its process id, version, Flight and web addresses into it, and whether the app started it (`--desktop-shell`). A second `serve`, from the app or the command line, exits naming the running one and its address. The lock goes with the process, a crash included.
+  - **Whoever starts it stops it.** The shell finds a node by that lock (held, and `GET /version` answering on its web address) and attaches to it; otherwise it starts the bundled one in a process group of its own, with the command line's default ports (the web app and MCP stay on `127.0.0.1:7340`) and its output in `~/Library/Logs/app.oikome.desktop/oikome.log`. Quitting (the menu, Cmd+Q, SIGTERM) stops a node the app started, with SIGTERM and after ten seconds a kill; one started on the command line is left running.
+  - **A lost shell is found again.** After a crash or a forced quit the node keeps serving (it logs that the shell went away when its standard input closes). The next launch attaches to it, and still stops it on quit, since the lock says the app started it. A node of another version is not used: the app says which versions differ. A node that fails to start is shown with its last error and the log's path, and in the menu's status line.
+  - The `oikome` the app installs in `/usr/local/bin` (macOS asks for an administrator's password) is a link to the bundled one, which serves the bundled web build when `--web-root` is not given.
 - **`packages/api`** is generated from `oikome-api`'s types with ts-rs (MIT). The `bindings` test fails when `packages/api/src/index.ts` is out of date; `UPDATE_BINDINGS=1 cargo test -p oikome-api --test bindings` rewrites it.
 - **Operations (M1b)**, the same names for HTTP, later Tauri commands and MCP tools. All are owner-only except `node_info`:
 
@@ -1126,7 +1132,7 @@ How each client reaches data (screens depend only on `NodeClient`):
 | Client | Runs in | Reaches data through | Layout |
 |--------|---------|----------------------|--------|
 | Web, desktop browser | Page served by the Full Node | HTTP on loopback, owner session | Desktop |
-| Desktop app (later) | Tauri 2 window | In-process calls to `oikome-api` | Desktop |
+| Desktop app | Tauri 2 window | HTTP on loopback, owner session; the shell starts or attaches to the bundled node | Desktop |
 | Phone app (later) | Tauri 2, paired with the owner's node (§13.5) | WebRTC with a UCAN issued at pairing | Phone |
 
 **Phones.** Pairing a phone comes with the phone app. A phone browser would need the browser node's page over HTTPS, which the owner's loopback server cannot give it, and a page from a public origin or a self-signed certificate on the local network was turned down. The screens have a phone layout already, which the phone app reuses. Which Owner operations a paired phone may perform is decided with it. How each kind of device pairs and reaches the node is in §13.5.
@@ -1140,7 +1146,7 @@ How each client reaches data (screens depend only on `NodeClient`):
   - GET serves the app's files under `Content-Security-Policy: default-src 'self'` (`script-src 'self'` permits no inline scripts; `style-src 'self' 'unsafe-inline'` permits the styles CodeMirror and AG Grid inject; `frame-ancestors 'none'`) with `X-Frame-Options: DENY`.
   - Paths are checked segment by segment (no escapes, dots or hidden names) and must resolve inside the root. A path without an extension gets `index.html`.
   - Hashed assets are cached for a year; everything else is `no-store`.
-  - Embedding the build in the binary waits for packaging.
+  - The desktop package includes this build as the background service's `web/` resource. Lance and other large DuckDB extensions remain downloads, not bundled resources.
 - **Words for people:** Collection (a Space), Contact, Share, Stop sharing, Activity (the access log), Your ID (the DID), invite code (the token, with where the sharer is and its name). A collection shared with you says whom it is from (`from_did`, `from_name`) and until when (`expires_at`), and is left by dropping it. The web app runs no SQL of the owner's: `run_sql` stays in the API for the command line and tests. Add Files offers Keep in Place (`view_in_place` for new references, `add_in_place_files` for an existing collection) or Copy to Oikome (`import_files`). References may be selected files or a whole folder; copies hold up to 32 MiB and never replace an existing file. Either first add converts an empty analytical collection without renaming it; neither implicitly converts a non-empty Space.
 - **Screens:** Home (what the data center holds, where and who reads it, what came in last, recent Activity, the room on every place, and the recovery key until it is stored), Collections (a cover per collection), a page per collection, Sources and a page per source (its status, recent syncs, how often it is read, a Pause switch and Remove), Sharing, Plugins, Activity, Settings. Activity says who each line was as `list_access` names them, and opens what a line means and where to act on it; it filters Everyone, People, Plugins and You. The sidebar lists the places collections are kept in; the card under it shows the room on the one picked (`list_storages` reports free and total space for this computer and a folder).
 - **Two styles,** picked under Settings › Appearance and kept by the browser: Ink (the default: black ink on white, hairlines and no shadows, data in IBM Plex Mono, states as ink glyphs, crimson only for what needs the owner) and Bold (neubrutalist: 2px outlines, hard shadows, bright fills, Archivo Black). Both are sets of values for the same tokens; the faces ship with the app under the SIL Open Font License.
@@ -1167,7 +1173,7 @@ How each client reaches data (screens depend only on `NodeClient`):
 - **Recovery key:** the identity seed, shown to the owner as 56 Crockford Base32 characters in 14 groups. It is made of a version byte, the 32-byte seed and two BLAKE3 check bytes (`oikome-identity::recovery`).
   - Reading it forgives case, spaces and look-alike characters, and rejects typos.
   - `recovery_key` returns it (owner only, never logged); `confirm_recovery_key` records that it was stored. The node's name and that record live in `.oikome/node.json`.
-  - `oikome identity restore` reads a key from standard input and writes it as the node key. It only does this on a node that holds nothing yet: no Spaces, contacts or issued tokens. A running node keeps its identity until it is restarted, so the web app only explains this step; the desktop app can do it in process later.
+  - `oikome identity restore` reads a key from standard input and writes it as the node key. It only does this on a node that holds nothing yet: no Spaces, contacts or issued tokens. A running node keeps its identity until it is restarted, so the web app only explains this step; the desktop shell can guide the same command-line restoration flow later.
 
 **Scope of the apps.**
 - They serve the owner's personal data center: onboarding, Spaces, sources, sharing, AI assistants, plugins and settings. Node operations (engines, logs, peers' internals) stay in the CLI. Family members are contacts; teams come later.
@@ -1280,7 +1286,7 @@ The user-facing apps (§13.3, §13.4) run beside the core phases. They do not bl
 | **M3 Find** ✅ | Full-text search, photo and note views, MCP Access screen, MCP over HTTP (`/mcp`) | 3.3 ✅, M2 | An MCP client lists and searches only the Spaces granted to it; revoking the grant in the app cuts it off; Owner commands are not offered over MCP |
 | **M4 Extend** ✅ | Borrowed compute in the apps: Home's big summaries worked out on a computer lent here, for collections shared with its owner only (§12.2). Third-party plugins and the plugin directory move out of M4, to come one plugin at a time; drives over their APIs stay with 3.4c | 3.4b, 3.6, M3 | With a contact lending to this node and a collection of at least 100,000 rows shared with them, turning their computer on makes its daily totals worked out on their node, to the same totals as here, and both Activities say so; a collection not shared with them, or one they may see only part of, is never sent; when they pause or can't be reached, the totals are worked out here |
 | **M5 Pay** | Pricing in the apps (what, for how long or per query, query-only or copy); payment plugins with the order contract (§13.4); the buyer's side for contacts and strangers; orders in Activity. Comes last, with third-party plugins, after the core phases 3.4c–3.10 | 3.8, M4 | Set when M5 starts |
-| **M6 Desktop app** | `apps/desktop` (Tauri 2): the Full Node in process with the same screens (§13.3); the web app embedded in the binary; installers for macOS, Windows and Linux, so no command line is needed | M4 | Set when M6 starts |
+| **M6 Desktop app** | `apps/desktop` (Tauri 2): a thin shell starts or attaches to the bundled `oikome serve --web` background service, with the same screens and loopback HTTP; one app instance and one node per data directory; menu-bar background running, login launch, updater, terminal installer and signed update artifacts. Apple-silicon macOS comes first; Windows and Linux remain later | M4 | The PRD's Mac acceptance cases: first run, MCP after closing the window, single instance, attach/ownership on exit, directory-lock refusal, reattach after a forced shell exit, login launch, update and retained data after uninstall |
 | **M7 Phone app and devices** | `apps/mobile` (Tauri 2): pairing by QR code (§13.5), My Devices and Add a Device; the phone reads Home and collections over WebRTC, away from home once 3.12 is done | M6, 3.12 | Set when M7 starts |
 | **M8 Languages** ✅ | The apps in nine languages (English US and UK, German, French, Russian, Japanese, Korean, Simplified and Traditional Chinese), picked per device; dates and numbers in the language; the node's failures for people translated by reason; the examples and Oikome's plugins in the language; user data never translated (§13.4) | M1c | Every screen in every language fits 1280 and 390 px in Bold; the first run in a language writes the examples in it; a language picked in Settings applies at once and is kept; no catalog misses a key, leaves words in English or drops a value |
 | **M9 Family** | Family members, each with an identity of their own and what they may see | M4 | Not planned: family members are contacts (2026-12-01) |

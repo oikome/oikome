@@ -1,0 +1,7 @@
+# The commands of the Desktop App group in Settings, the only ones the
+# window's page (served by the node on loopback) may call.
+
+[[permission]]
+identifier = "settings"
+description = "Read and change the app's own settings: background running, launch at login and the command-line tool."
+commands.allow = ["info", "set_background", "set_launch_at_login", "install_command_line"]

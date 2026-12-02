@@ -175,7 +175,7 @@ User-facing track (in parallel with the core phases above, neither blocks the ot
 | M3 Find | Full-text search, photo and note views, AI Assistants screen, MCP over HTTP | 3.3, M2 | ✅ (M3a–M3e: full-text search, search in the web app, photo and note views, assistant grants, MCP and the AI Assistants page) |
 | M4 Extend | Borrowed compute in the apps (big summaries of collections shared with the lender only); third-party plugins and the plugin directory moved out, to come one plugin at a time; drives over their APIs stay with 3.4c | 3.4b, 3.6, M3 | ✅ |
 | M5 Pay | Pricing in the UI (content, by duration or per use, query-only or copyable); payment plugins and order API (architecture §13.4); purchase flow for contacts and strangers; orders recorded in Activity | 3.8, M4 | Not started; P2 |
-| M6 Desktop app | Tauri 2 app running the Full Node in process with the same screens; the web app embedded in the binary; installers for macOS, Windows, Linux | M4 | Not started; P0 |
+| M6 Desktop app | Tauri 2 thin shell with the same screens over loopback HTTP; the bundled Full Node runs as a background service; menu-bar running, login launch, updater and terminal installation on Apple-silicon macOS; Windows and Linux later | M4 | In progress; P0 |
 | M7 Phone app and devices | Tauri 2 phone app: pairing by QR code, My Devices / Add a Device, reading Home and collections over WebRTC (away from home once 3.12 is done) | M6, 3.12 | Not started |
 | M8 Languages | The apps in nine languages, the prototype's; picked per device; examples and Oikome's plugins in the language; user data never translated | M1c | ✅ Done |
 | M9 Family | Family members with their own identity and what each may see | M4 | Not planned (family members are contacts) |
@@ -560,6 +560,7 @@ Records important architecture or process decisions:
 | 2026-12-01 | Plugins may reach the network (#42, P1): declared HTTPS domains, owner approval, requests made by the node with local and loopback addresses refused, secrets kept by the node, access logged, and a prominent warning when a source also reaches the network | Plugins need selected external services without receiving credentials or unrestricted access to the owner's computer and local network |
 | 2026-12-01 | Publishing becomes the fifth plugin capability (#43, P2), with writing articles in Oikome | Publishing is distinct from cards, sources, previews and MCP adapters; it needs its own capability and permission model |
 | 2026-12-02 | Home chart cards store a published snapshot and update only when the owner publishes; deleting a chart asks whether to remove its card, off by default | Analysis edits, even when saved, never silently change Home, assistants cannot publish, and a removed chart does not leave a broken card: the snapshot keeps working and can open as a new unsaved chart. This follows Power BI tiles and Quick BI/Tableau publishing rather than live-linked dashboards |
+| 2026-12-02 | M6 changes from an in-process node to a thin Tauri shell plus the bundled `oikome serve --web` background service | Closing the window must not stop sync, MCP or sharing; the command line, phone and desktop attach to one data center, and a NAS runs the same entry point. The spike found app size, startup and memory effectively unchanged, while the sidecar avoids relinking the node for every shell change |
 
 ---
 

@@ -1788,6 +1788,10 @@ pub struct SourceSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub failure_reason: Option<String>,
+    /// Live synchronization, whether this source is file- or service-backed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub progress: Option<SourceProgress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub notion: Option<NotionSourceSummary>,

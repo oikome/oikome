@@ -1,0 +1,14 @@
+{
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "resources": {
+      "../../web/dist": "web/"
+    },
+    "externalBin": ["binaries/oikome"],
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "frameworks": ["binaries/libduckdb.dylib"]
+    }
+  }
+}

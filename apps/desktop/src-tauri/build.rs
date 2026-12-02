@@ -12,22 +12,83 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! Draws the app icon (`icons/icon.png`, not kept in git) before Tauri
+//! reads its configuration, then runs `tauri-build`.
+
+#[path = "src/glyph.rs"]
+mod glyph;
+
+const ICON_SIZE: usize = 512;
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0_u32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & (0_u32.wrapping_sub(crc & 1)));
+        }
+    }
+    !crc
+}
+
+fn adler32(bytes: &[u8]) -> u32 {
+    let mut a = 1_u32;
+    let mut b = 0_u32;
+    for byte in bytes {
+        a = (a + u32::from(*byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    (b << 16) | a
+}
+
+fn chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    let length = u32::try_from(data.len()).expect("a PNG chunk under 4 GiB");
+    png.extend_from_slice(&length.to_be_bytes());
+    png.extend_from_slice(kind);
+    png.extend_from_slice(data);
+    let mut checked = kind.to_vec();
+    checked.extend_from_slice(data);
+    png.extend_from_slice(&crc32(&checked).to_be_bytes());
+}
+
+/// An RGBA PNG, its zlib stream in stored (uncompressed) deflate blocks: the
+/// bundler compresses the icon it makes from it.
+fn png(rgba: &[u8], size: usize) -> Vec<u8> {
+    let mut rows = Vec::with_capacity(rgba.len() + size);
+    for row in rgba.chunks(size * 4) {
+        rows.push(0);
+        rows.extend_from_slice(row);
+    }
+    let mut zlib = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = rows.chunks(usize::from(u16::MAX)).collect();
+    for (index, block) in blocks.iter().enumerate() {
+        zlib.push(u8::from(index + 1 == blocks.len()));
+        let length = u16::try_from(block.len()).expect("a stored block under 64 KiB");
+        zlib.extend_from_slice(&length.to_le_bytes());
+        zlib.extend_from_slice(&(!length).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
+    zlib.extend_from_slice(&adler32(&rows).to_be_bytes());
+
+    let side = u32::try_from(size).expect("an icon side under 4 G");
+    let mut header = Vec::new();
+    header.extend_from_slice(&side.to_be_bytes());
+    header.extend_from_slice(&side.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut png, b"IHDR", &header);
+    chunk(&mut png, b"IDAT", &zlib);
+    chunk(&mut png, b"IEND", &[]);
+    png
+}
+
 fn main() {
-    let icon = std::path::Path::new("icons/icon.png");
-    if !icon.exists() {
-        std::fs::create_dir_all("icons").expect("create the generated icon directory");
-        std::fs::write(
-            icon,
-            [
-                137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 32, 0, 0, 0,
-                32, 8, 6, 0, 0, 0, 115, 122, 122, 244, 0, 0, 0, 47, 73, 68, 65, 84, 120, 218, 237,
-                206, 33, 1, 0, 0, 8, 3, 48, 250, 144, 131, 246, 116, 130, 24, 55, 19, 243, 171,
-                237, 185, 164, 18, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16,
-                16, 16, 72, 7, 30, 161, 63, 236, 121, 133, 3, 175, 109, 0, 0, 0, 0, 73, 69, 78, 68,
-                174, 66, 96, 130,
-            ],
-        )
-        .expect("write the generated application icon");
+    println!("cargo:rerun-if-changed=src/glyph.rs");
+    println!("cargo:rerun-if-changed=icons/icon.png");
+    let icon = png(&glyph::app_icon(ICON_SIZE), ICON_SIZE);
+    std::fs::create_dir_all("icons").expect("create the generated icon directory");
+    if std::fs::read("icons/icon.png").ok().as_deref() != Some(icon.as_slice()) {
+        std::fs::write("icons/icon.png", icon).expect("write the generated application icon");
     }
     tauri_build::build()
 }

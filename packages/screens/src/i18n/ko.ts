@@ -1363,6 +1363,13 @@ export const ko: Strings = {
       "이 컴퓨터에 직접 연결할 수 있을 때, 서로 연결하지 못하는 연락처가 먼저 여기서 만나요. 몇 킬로바이트만 지나가고, 그들의 데이터는 지나가지 않아요.",
     networkFootnote:
       "Oikome는 라우터에 Oikome용 포트 하나만 열어 달라고 요청해요. Oikome의 페이지와 AI 어시스턴트는 이 컴퓨터에 머물러요.",
+    desktopTitle: "데스크톱 앱",
+    desktopBody: "이 Mac에 적용되는 설정이에요.",
+    desktopBackground: "창을 닫은 후에도 백그라운드에서 실행",
+    desktopLaunchAtLogin: "로그인할 때 Oikome 시작",
+    desktopInstallCli: "명령줄 도구 설치",
+    desktopCliBody: "터미널에서 `oikome` 명령을 사용해요.",
+    desktopCliInstalled: "명령줄 도구가 설치되어 있어요.",
     networkSaved: "저장했어요.",
   },
 

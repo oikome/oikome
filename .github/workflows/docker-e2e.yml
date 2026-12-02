@@ -55,6 +55,11 @@ jobs:
           E2E_BUILD: "0"
           E2E_LOG_DIR: e2e-logs
 
+      # Router containers use the host's legacy iptables NAT table. Recent
+      # ubuntu-latest kernels do not have it loaded by default.
+      - name: Enable NAT for the router containers
+        run: sudo modprobe iptable_nat
+
       - name: Build the router and NAT node images
         run: docker compose -f docker/nat/compose.yml build
 

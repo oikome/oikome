@@ -10,8 +10,10 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
-import { Button, Dialog, Icon, IconButton, Tag, Tile } from "@oikome/ui";
+import { Button, Dialog, ErrorText, Icon, IconButton, Tag, TextField, Tile, useToast } from "@oikome/ui";
 import type { IconName } from "@oikome/ui";
+import type { AnalysisViewRef, HomeCard, SpaceSummary } from "@oikome/client";
+import { useAction, useClient, useLoad } from "./data";
 import { EASE, reducedMotion } from "./motion";
 import { Link } from "./router";
 import { strings } from "./strings";
@@ -39,9 +41,9 @@ export interface Placed {
  * Widths for Home's cards. A card kept with a width has it; one kept
  * without (Home's first arrangement, or one kept before cards had widths)
  * takes its own and, last in its row, stretches to the row's end, so rows
- * fill as the prototype's do.
+ * fill as the prototype's do. A card with `fill: false` keeps its own width.
  */
-export function settle(cards: { id: string; width: number | null; own: number }[]): Placed[] {
+export function settle(cards: { id: string; width: number | null; own: number; fill?: boolean }[]): Placed[] {
   const out: (Placed & { free: boolean })[] = [];
   let used = 0;
   const fill = () => {
@@ -54,7 +56,7 @@ export function settle(cards: { id: string; width: number | null; own: number }[
       fill();
       used = 0;
     }
-    out.push({ id: card.id, width, free: card.width === null });
+    out.push({ id: card.id, width, free: card.width === null && card.fill !== false });
     used += width;
   }
   fill();
@@ -515,11 +517,17 @@ export function CardGrid({
 export function AddCardDialog({
   choices,
   shown,
+  chartSpaces,
+  homeCards,
+  onPublish,
   onAdd,
   onClose,
 }: {
   choices: CardChoice[];
   shown: string[];
+  chartSpaces: SpaceSummary[];
+  homeCards: HomeCard[];
+  onPublish: (chart: AnalysisViewRef) => Promise<boolean>;
   onAdd: (choice: CardChoice) => void;
   onClose: () => void;
 }) {
@@ -563,6 +571,90 @@ export function AddCardDialog({
           </ul>
         </section>
       ))}
+      <ChartChoices spaces={chartSpaces} homeCards={homeCards} onPublish={onPublish} />
     </Dialog>
+  );
+}
+
+interface ChartChoice {
+  ref: AnalysisViewRef;
+  name: string;
+  group: string;
+  added: boolean;
+}
+
+function ChartChoices({ spaces, homeCards, onPublish }: { spaces: SpaceSummary[]; homeCards: HomeCard[]; onPublish: (chart: AnalysisViewRef) => Promise<boolean> }) {
+  const client = useClient();
+  const toast = useToast();
+  const publishing = useAction();
+  const [search, setSearch] = useState("");
+  const spaceKey = spaces.map((space) => space.name).join("\u0000");
+  const analyses = useLoad(
+    () => Promise.all(spaces.map(async (space) => {
+      try {
+        return { space: space.name, analysis: await client.fileAnalysis({ space: space.name }) };
+      } catch {
+        // Collections without file analysis have no saved charts to offer.
+        return { space: space.name, analysis: undefined };
+      }
+    })),
+    [spaceKey],
+  );
+  const choices: ChartChoice[] = (analyses.data ?? []).flatMap(({ space, analysis }) =>
+    (analysis?.tables ?? []).flatMap((table) =>
+      table.views.map((view) => ({
+        ref: { space, table: table.name, id: view.id },
+        name: view.name || strings.explorer.defaultChart,
+        group: `${space}.${table.name}`,
+        added: homeCards.some((card) => card.chart?.space === space && card.chart.table === table.name && card.chart.view === view.id),
+      })),
+    ),
+  );
+  const needle = search.trim().toLocaleLowerCase();
+  const filtered = choices.filter((choice) => !needle || `${choice.group} ${choice.name}`.toLocaleLowerCase().includes(needle));
+  const groups = new Map<string, ChartChoice[]>();
+  for (const choice of filtered) groups.set(choice.group, [...(groups.get(choice.group) ?? []), choice]);
+  const add = async (choice: ChartChoice) => {
+    const added = await publishing.run(() => onPublish(choice.ref));
+    if (added) toast(s.addedCard(choice.name));
+  };
+  return (
+    <section className="screen-add-card__group">
+      <h3 className="oik-label screen-add-card__label">{s.charts}</h3>
+      {analyses.error ? (
+        <ErrorText>{analyses.error}</ErrorText>
+      ) : !analyses.data ? (
+        <div className="screen-panel__skeleton oik-skel" aria-hidden="true" />
+      ) : (
+        <>
+          {choices.length > 8 && <TextField name="home-chart-search" label={s.searchCharts} value={search} onChange={setSearch} />}
+          {choices.length === 0 ? (
+            <p className="screen-add-card__none">{s.noCharts}</p>
+          ) : filtered.length === 0 ? (
+            <p className="screen-add-card__none">{strings.explorer.noValues}</p>
+          ) : (
+            [...groups].map(([group, cards]) => (
+              <div key={group} className="screen-add-card__charts">
+                <h4 className="screen-add-card__source" translate="no">{group}</h4>
+                <ul className="screen-add-card">
+                  {cards.map((choice) => (
+                    <li key={`${choice.ref.space}:${choice.ref.table}:${choice.ref.id}`} className="screen-add-card__row">
+                      <Tile icon="activity" tone="stone" />
+                      <span className="screen-add-card__name">{choice.name}</span>
+                      {choice.added ? (
+                        <Tag>{s.onHome}</Tag>
+                      ) : (
+                        <Button disabled={publishing.busy} onClick={() => void add(choice)}>{s.add}</Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </>
+      )}
+      {publishing.error && <ErrorText>{publishing.error}</ErrorText>}
+    </section>
   );
 }

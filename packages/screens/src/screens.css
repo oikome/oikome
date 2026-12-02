@@ -2078,6 +2078,135 @@
   height: 160px;
   margin: var(--space-4);
 }
+.screen-home-chart {
+  height: 460px;
+}
+.screen-home-chart__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 14px var(--space-4) 12px;
+  border-bottom: var(--bw) solid var(--line2);
+}
+.screen-home-chart__head-text {
+  min-width: 0;
+}
+.screen-home-chart__heading {
+  margin: 0;
+  font: var(--text-title);
+  overflow-wrap: anywhere;
+}
+.screen-home-chart__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink);
+  text-decoration: none;
+}
+.screen-home-chart__title .oik-icon {
+  width: 13px;
+  height: 13px;
+  opacity: 0;
+  transition: opacity 150ms var(--ease);
+}
+.screen-home-chart__title:hover,
+.screen-home-chart__title:focus-visible {
+  text-decoration: underline;
+}
+.screen-home-chart__title:hover .oik-icon,
+.screen-home-chart__title:focus-visible .oik-icon {
+  opacity: 1;
+}
+.screen-home-chart__menu {
+  flex: none;
+  opacity: 0;
+  transition: opacity 150ms var(--ease);
+}
+.screen-home-chart:hover .screen-home-chart__menu,
+.screen-home-chart:focus-within .screen-home-chart__menu {
+  opacity: 1;
+}
+/* Without hover (a touch screen), the menu is always there to be found. */
+@media (hover: none) {
+  .screen-home-chart__menu {
+    opacity: 1;
+  }
+}
+/* Found from the analysis page's View Home: said where it is, briefly. */
+.screen-home-chart.is-highlighted {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+/* The drill path, its first step's text in line with the chart's edge. */
+.screen-home-chart__body > .screen-explorer__path {
+  flex: none;
+  margin: -4px 0 0 -6px;
+}
+.screen-home-chart__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-1) 0 0;
+  color: var(--ink3);
+  font: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+.screen-home-chart__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-4);
+}
+.screen-home-chart__body .screen-explorer__chart {
+  flex: 1;
+  min-height: 0;
+}
+.screen-home-chart__body .screen-explorer__table {
+  flex: 1;
+  max-height: none;
+  margin: 0;
+}
+.screen-home-chart__body > .screen-panel__empty {
+  padding: 0;
+}
+.screen-home-chart__loading {
+  flex: 1;
+  min-height: 0;
+}
+.screen-home-chart__problem {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: start;
+  gap: var(--space-3);
+}
+.screen-home-chart__problem p {
+  margin: 0;
+}
+.screen-home-chart__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  max-height: 74px;
+  padding: 10px var(--space-4);
+  border-top: var(--bw) solid var(--line2);
+  overflow: auto;
+  color: var(--ink2);
+  font: var(--text-meta);
+}
+.screen-home-chart__note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.screen-home-chart__note .oik-icon {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+}
 
 .screen-list {
   margin: 0;
@@ -3497,6 +3626,16 @@ a.screen-list__row:hover .screen-list__thumb {
 .screen-add-card__label {
   margin: 0 0 var(--space-2);
 }
+.screen-add-card__charts {
+  margin-top: var(--space-3);
+}
+.screen-add-card__source {
+  margin: 0 0 var(--space-1);
+  color: var(--ink3);
+  font: var(--text-meta);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
 .screen-add-card {
   margin: 0;
   padding: 0;
@@ -4337,6 +4476,10 @@ tr.screen-source {
   .screen-slot__size {
     display: none;
   }
+  .screen-home-chart__menu,
+  .screen-home-chart__title .oik-icon {
+    opacity: 1;
+  }
   .screen-dash--split {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -5107,6 +5250,7 @@ tr.screen-source {
 .screen-analysis {
   display: grid;
   gap: var(--space-4);
+  min-width: 0;
 }
 .screen-analysis__head {
   display: flex;
@@ -5114,6 +5258,14 @@ tr.screen-source {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-width: 0;
+}
+.screen-analysis__head > * {
+  min-width: 0;
+}
+.screen-analysis__head .oik-seg {
+  max-width: 100%;
+  overflow-x: auto;
 }
 .screen-analysis__more {
   display: flex;
@@ -5123,10 +5275,12 @@ tr.screen-source {
 .screen-analysis__table {
   display: grid;
   gap: var(--space-4);
+  min-width: 0;
 }
 /* A table's explorer: its views in a row, then the view shown, drawn in a
    panel beside it. */
 .screen-explorer {
+  min-width: 0;
   padding: 0;
   overflow: hidden;
 }
@@ -5233,6 +5387,69 @@ tr.screen-source {
 .screen-explorer__failed {
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--line2);
+}
+.screen-explorer__old-home {
+  align-self: center;
+  color: var(--ink3);
+  font: var(--text-meta);
+}
+/* Published ⌄: what it is, then a chevron down for the menu behind it. */
+.screen-explorer__published .oik-button {
+  flex-direction: row-reverse;
+  gap: 5px;
+}
+.screen-explorer__published .oik-button .oik-icon {
+  width: 12px;
+  height: 12px;
+  color: var(--ink3);
+  stroke-width: 2.25;
+  transform: rotate(90deg);
+}
+/* Back to Home, above a chart opened from its card. */
+.screen-home-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 var(--space-3) -2px;
+  color: var(--ink2);
+  font: var(--text-meta);
+  text-decoration: none;
+}
+.screen-home-back .oik-icon {
+  width: 14px;
+  height: 14px;
+}
+.screen-home-back:hover,
+.screen-home-back:focus-visible {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.screen-explorer__view--untitled {
+  padding: 0;
+}
+.screen-explorer__view--untitled .oik-menu,
+.screen-explorer__view--untitled .oik-menu__chip {
+  height: 100%;
+}
+.screen-explorer__view--untitled .oik-menu__chip {
+  border: 0;
+  background: transparent;
+}
+.screen-explorer__remove-home {
+  display: block;
+  margin-top: var(--space-3);
+}
+.screen-explorer__toast-action {
+  margin-left: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  pointer-events: auto;
+  cursor: pointer;
 }
 /* The chart, and beside it the panel that describes it. */
 .screen-explorer__body {

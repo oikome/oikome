@@ -559,6 +559,7 @@ Records important architecture or process decisions:
 | 2026-12-01 | The big screen (#41) is separate from charts on Home and follows the app's light or dark setting; Perspective, replaced in PR 33, leaves the open decisions | The owner kept one palette across the app; the Analysis view draws with ECharts |
 | 2026-12-01 | Plugins may reach the network (#42, P1): declared HTTPS domains, owner approval, requests made by the node with local and loopback addresses refused, secrets kept by the node, access logged, and a prominent warning when a source also reaches the network | Plugins need selected external services without receiving credentials or unrestricted access to the owner's computer and local network |
 | 2026-12-01 | Publishing becomes the fifth plugin capability (#43, P2), with writing articles in Oikome | Publishing is distinct from cards, sources, previews and MCP adapters; it needs its own capability and permission model |
+| 2026-12-02 | Home chart cards store a published snapshot and update only when the owner publishes; deleting a chart asks whether to remove its card, off by default | Analysis edits, even when saved, never silently change Home, assistants cannot publish, and a removed chart does not leave a broken card: the snapshot keeps working and can open as a new unsaved chart. This follows Power BI tiles and Quick BI/Tableau publishing rather than live-linked dashboards |
 
 ---
 

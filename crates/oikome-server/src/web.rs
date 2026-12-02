@@ -69,7 +69,9 @@ use oikome_api::{
     SetAnalysisType, SetLending, SetSourceEvery, ShareRef, ShareSpace, SourceRef, SpaceRef,
     SqlResult, StorageRef, UpdateNotionSource, UseBorrowed, PLUGIN_SDK,
 };
-use oikome_api::{AnalysisChart, AnalysisValues, AnalysisViewRef, SaveAnalysisView};
+use oikome_api::{
+    AnalysisChart, AnalysisValues, AnalysisViewRef, RemoveAnalysisView, SaveAnalysisView,
+};
 use oikome_api::{
     ExtensionRef, FileRef, FinishDropbox, GoogleCallback, ListFiles, RevokeSaveConfirmation,
     SaveTextFile, SaveTo, SetNetwork, ShowFolder, StartDropbox, StartGoogleDrive, ViewInPlace,
@@ -477,7 +479,8 @@ impl WebState {
             "set_analysis_type" => json_op!(boxed set_analysis_type, SetAnalysisType),
             "analysis_summary" => json_op!(boxed analysis_summary, AnalysisTableRef),
             "save_analysis_view" => json_op!(boxed save_analysis_view, SaveAnalysisView),
-            "remove_analysis_view" => json_op!(boxed remove_analysis_view, AnalysisViewRef),
+            "publish_home_chart" => json_op!(publish_home_chart, AnalysisViewRef),
+            "remove_analysis_view" => json_op!(boxed remove_analysis_view, RemoveAnalysisView),
             "analysis_chart" => json_op!(boxed analysis_chart, AnalysisChart),
             "analysis_values" => json_op!(boxed analysis_values, AnalysisValues),
             "install_extension" => json_op!(boxed install_extension, ExtensionRef),

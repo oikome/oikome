@@ -65,13 +65,16 @@ import type {
   DateGrain,
   FileAnalysis,
   MetricShow,
+  NodeInfo,
   RangeUnit,
   TextMatch,
   TimeRange,
 } from "@oikome/client";
-import { useAction, useClient } from "../data";
+import { useAction, useClient, useLoad } from "../data";
+import { dateTime } from "../format";
 import { strings } from "../strings";
 import { locale } from "../i18n/languages";
+import { navigate } from "../router";
 import type { Drawing } from "../chartDraw";
 
 const x = strings.explorer;
@@ -82,7 +85,7 @@ const GRAINS: DateGrain[] = ["year", "quarter", "month", "week", "day"];
 const TIMES_OF_DAY: DateGrain[] = ["hour", "minute", "second"];
 /** The grain a period drills down to: a week opens into its days, a timestamp's day into its hours. */
 const FINER: Partial<Record<DateGrain, DateGrain>> = { year: "quarter", quarter: "month", month: "day", week: "day", day: "hour", hour: "minute", minute: "second" };
-const finerOf = (grain: DateGrain, timestamp: boolean) => (grain === "day" && !timestamp ? undefined : FINER[grain]);
+export const finerOf = (grain: DateGrain, timestamp: boolean) => (grain === "day" && !timestamp ? undefined : FINER[grain]);
 /**
  * The ranges of a column of time, as Power BI's and Metabase's date
  * filters group them: counted back from today (or from the latest day in
@@ -137,17 +140,17 @@ function iconOf(field: Field): NonNullable<MenuItem["icon"]> {
   if (kind === "date" || kind === "timestamp") return "calendar";
   return kind === "boolean" ? "toggle" : "text";
 }
-const isNumber = (field: Field | undefined) => field !== undefined && kindOf(field) === "number";
+export const isNumber = (field: Field | undefined) => field !== undefined && kindOf(field) === "number";
 const isText = (field: Field | undefined) => field !== undefined && kindOf(field) === "text";
 const isBoolean = (field: Field | undefined) => field !== undefined && kindOf(field) === "boolean";
 /** A column of time: a date or a timestamp. */
 const isTime = (field: Field | undefined) => field !== undefined && (kindOf(field) === "date" || kindOf(field) === "timestamp");
 /** A column of time with times of day too. */
-const isTimestamp = (field: Field | undefined) => field !== undefined && kindOf(field) === "timestamp";
-const shownFields = (table: AnalysisTable) => table.fields.filter((f) => f.name !== "_source_file");
+export const isTimestamp = (field: Field | undefined) => field !== undefined && kindOf(field) === "timestamp";
+export const shownFields = (table: AnalysisTable) => table.fields.filter((f) => f.name !== "_source_file");
 const fieldOf = (table: AnalysisTable, name: string | null) => table.fields.find((f) => f.name === name);
 
-const number = (value: number) => new Intl.NumberFormat(locale(), { maximumFractionDigits: 2 }).format(value);
+export const number = (value: number) => new Intl.NumberFormat(locale(), { maximumFractionDigits: 2 }).format(value);
 /**
  * A number as it was entered, every digit kept, in the reader's way:
  * 12,123,123. Given as text, as a filter keeps it, so a long one loses no
@@ -168,7 +171,7 @@ const FUNCTIONS: Record<ChartAggregate, string> = {
   count: "COUNT",
   distinct: "COUNT(DISTINCT",
 };
-const COUNT_ROWS: ChartMetric = { column: null, aggregate: "count" };
+export const COUNT_ROWS: ChartMetric = { column: null, aggregate: "count" };
 /** A metric's total as SQL writes it, however it is shown. */
 const metricName = (m: ChartMetric) =>
   !m.column ? "COUNT(*)" : m.aggregate === "distinct" ? `COUNT(DISTINCT ${m.column})` : `${FUNCTIONS[m.aggregate]}(${m.column})`;
@@ -251,11 +254,11 @@ function showsFor(spec: ChartSpec): MetricShow[] {
   return [...plain, ...comparisonsFor(spec).flatMap((against) => COMPARED_AS.map((as) => COMPARED[against][as]))];
 }
 /** Where a metric is shown: the chart, and the grain of its time, which names a comparison (月环比). */
-interface Shown {
+export interface Shown {
   chart: ChartKind;
   grain?: DateGrain;
 }
-const shownOf = (spec: ChartSpec): Shown => ({ chart: spec.chart, grain: spec.time?.grain });
+export const shownOf = (spec: ChartSpec): Shown => ({ chart: spec.chart, grain: spec.time?.grain });
 /** A comparison's name at the time's grain: 月环比, 年同比 (Month over Month, Same Month Last Year). */
 const againstName = (against: Against, where: Shown) => x.against[against]?.[where.grain ?? "day"] ?? against;
 /** What a comparison is with, at the time's grain: 上个月 (the month before). */
@@ -270,7 +273,7 @@ function showName(show: MetricShow, where: Shown): string {
  * not as it is; a comparison as Quick BI names it (GMV_日环比（具体数值）):
  * SUM(amount) 月环比（差值百分比）.
  */
-function shownName(m: ChartMetric, where: Shown): string {
+export function shownName(m: ChartMetric, where: Shown): string {
   const compared = comparisonOf(m.show);
   if (compared) return x.comparedAs(metricName(m), againstName(compared.against, where), x.compared[compared.as] ?? compared.as);
   return m.show ? x.shownAs(metricName(m), showName(m.show, where)) : metricName(m);
@@ -285,7 +288,7 @@ const functionName = (a: ChartAggregate) => `${a === "distinct" ? "COUNT DISTINC
  * way (2026, 2026Q3, 2026-10, 2026-W40, 2026-10-05, 2026-10-05 22, …), or
  * the value itself.
  */
-function keyName(_level: ChartLevel | undefined, key: string | null): string {
+export function keyName(_level: ChartLevel | undefined, key: string | null): string {
   return key ?? x.blank;
 }
 /** A column a chart's groups are keyed by, as a heading: the time with its grain. */
@@ -316,7 +319,7 @@ function spanParts(s: Partial<ChartDates> | undefined): Omit<ChartDates, "range"
 }
 
 /** A chart's description with every part present, or nothing if it is not one. */
-function chartOf(raw: unknown): ChartSpec | undefined {
+export function chartOf(raw: unknown): ChartSpec | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   // Charts saved before pivots were named so call them `compare`.
   const given = raw as Partial<ChartSpec> & { compare?: ChartDimension[] };
@@ -666,11 +669,11 @@ const dayWords = () => ({
 });
 
 /** A drill into a group, as an edit of the description. */
-type Step =
+export type Step =
   | { zoom: { column: string; grain: DateGrain; key: string; to: DateGrain } }
   | { by: string; keep: [string, string][]; period?: { column: string; grain: DateGrain; key: string } };
 
-function drilled(spec: ChartSpec, step: Step): ChartSpec {
+export function drilled(spec: ChartSpec, step: Step): ChartSpec {
   // A filter replaces another on the same column.
   let filters = spec.filters;
   const only = (filter: ChartFilter) => {
@@ -688,10 +691,58 @@ function drilled(spec: ChartSpec, step: Step): ChartSpec {
 }
 
 /**
+ * What a group of a chart can be drilled into, as a menu: its period
+ * zoomed into, when the time can go finer, or broken down by a column not
+ * in use. The analysis explorer and a Home card offer the same.
+ */
+export function drillItems(
+  columns: ChartLevel[],
+  keys: (string | null)[],
+  { timestamp, by, drill }: { timestamp: boolean; by: Field[]; drill: (label: string, step: Step) => void },
+): MenuItem[] {
+  const items: MenuItem[] = [];
+  const t = columns.findIndex((c) => c.grain);
+  const period = t >= 0 && keys[t] !== null ? { column: columns[t]!.column, grain: columns[t]!.grain!, key: keys[t]! } : undefined;
+  const to = period ? finerOf(period.grain, timestamp) : undefined;
+  if (period && to) {
+    const name = keyName(columns[t], period.key);
+    items.push({ label: x.zoomInto(name), onSelect: () => drill(name, { zoom: { ...period, to } }) });
+  }
+  const keep = columns.flatMap((c, j): [string, string][] => (c.grain || keys[j] === null ? [] : [[c.column, keys[j]!]]));
+  const label = columns.map((c, j) => keyName(c, keys[j] ?? null)).join(" / ");
+  for (const f of by) {
+    items.push({ label: x.breakDownBy(f.name), onSelect: () => drill(x.drillStep(label, f.name), { by: f.name, keep, period }) });
+  }
+  return items;
+}
+
+/** The drills that led to a chart, each a way back to the chart as it was there. */
+export function DrillPath({ steps, onBack }: { steps: { label: string }[]; onBack: (to: number) => void }) {
+  return (
+    <nav className="screen-explorer__path" aria-label={x.drillPath}>
+      {[x.drillAll, ...steps.map((s) => s.label)].map((name, j) =>
+        j < steps.length ? (
+          <span key={j} className="screen-explorer__step">
+            <button type="button" onClick={() => onBack(j)}>
+              {name}
+            </button>
+            <Icon name="chevron" />
+          </span>
+        ) : (
+          <span key={j} className="screen-explorer__step screen-explorer__step--here" aria-current="location" translate="no">
+            {name}
+          </span>
+        ),
+      )}
+    </nav>
+  );
+}
+
+/**
  * A description made whole: an order and a number for what is along; rows
  * counted when grouped; a pie's or a treemap's pivots among its slices.
  */
-function settle(made: ChartSpec): ChartSpec {
+export function settle(made: ChartSpec): ChartSpec {
   const next = { ...made };
   if (sliced(next.chart) && next.pivots.length > 0) {
     next.dimensions = [...next.dimensions, ...next.pivots];
@@ -735,7 +786,7 @@ function settle(made: ChartSpec): ChartSpec {
  * number as text). What no longer fits is left out, the time, a total, a
  * filter, a column gone, so the chart can still be drawn, as edited.
  */
-function fitted(spec: ChartSpec, table: AnalysisTable): ChartSpec {
+export function fitted(spec: ChartSpec, table: AnalysisTable): ChartSpec {
   const field = (name: string | null) => fieldOf(table, name);
   const there = (name: string) => field(name) !== undefined && name !== "_source_file";
   const counts = (m: ChartMetric) => m.aggregate === "count" || m.aggregate === "distinct";
@@ -1350,12 +1401,14 @@ function QueryDialog({ query, onClose }: { query: ChartQuery; onClose: () => voi
  * then the metrics, under each pivoted value when there are any (a pivot
  * table's columns). A group opens what can be done with it.
  */
-function ResultTable({
+export function ResultTable({
   result,
   metrics,
   grain,
   onPick,
   canPick,
+  maxRows,
+  label,
 }: {
   result: ChartResult;
   metrics: ChartMetric[];
@@ -1364,10 +1417,13 @@ function ResultTable({
   onPick?: (group: number, at: { x: number; y: number }) => void;
   /** Whether a group has anything to do (a row whose period is blank and nothing to go by has not). */
   canPick?: (group: number) => boolean;
+  /** A read-only card shows only the rows that fit; the rest are counted below it. */
+  maxRows?: number;
+  label?: string;
 }) {
   if (result.rows) {
     return (
-      <div className="screen-explorer__table">
+      <div className="screen-explorer__table" role={maxRows === undefined ? undefined : "region"} aria-label={label} tabIndex={maxRows === undefined ? undefined : 0}>
         <table>
           <thead>
             <tr>
@@ -1379,7 +1435,7 @@ function ResultTable({
             </tr>
           </thead>
           <tbody>
-            {result.rows.rows.map((row, i) => (
+            {result.rows.rows.slice(0, maxRows ?? result.rows.rows.length).map((row, i) => (
               <tr key={i}>
                 {row.map((cell, j) => (
                   <td key={j} translate="no">
@@ -1401,7 +1457,7 @@ function ResultTable({
   const values = [...new Map(result.series.map((s) => [JSON.stringify(s.pivot), s.pivot])).values()];
   const pads = Math.max(columns.length, 1);
   return (
-    <div className="screen-explorer__table">
+    <div className="screen-explorer__table" role={maxRows === undefined ? undefined : "region"} aria-label={label} tabIndex={maxRows === undefined ? undefined : 0}>
       <table>
         <thead>
           {pivoted && (
@@ -1437,7 +1493,7 @@ function ResultTable({
           </tr>
         </thead>
         <tbody>
-          {result.groups.map((group, i) => {
+          {result.groups.slice(0, maxRows ?? result.groups.length).map((group, i) => {
             const pick = onPick && columns.length > 0 && (canPick?.(i) ?? true) ? (at: { x: number; y: number }) => onPick(i, at) : undefined;
             return (
               <tr
@@ -1513,7 +1569,7 @@ function CountField({ value, onApply }: { value: number; onApply: (count: number
 }
 
 /** The chart itself, drawn by ECharts once it has loaded. */
-function Drawn({ drawing, label }: { drawing: Drawing; label: string }) {
+export function Drawn({ drawing, label }: { drawing: Drawing; label: string }) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<{ draw(d: Drawing): void; dispose(): void }>(undefined);
   const latest = useRef(drawing);
@@ -1536,7 +1592,7 @@ function Drawn({ drawing, label }: { drawing: Drawing; label: string }) {
 }
 
 /** What a chart lays along its axis: each item, the columns it stands for and its values of them. */
-interface Axis {
+export interface Axis {
   labels: string[];
   columns: ChartLevel[];
   keys: (string | null)[][];
@@ -1551,7 +1607,7 @@ const LEGEND_NAME = 28;
  * and the dimensions together (2025-01 / Groceries); a series, a colour, for
  * each pivoted value and metric.
  */
-function axisOf(result: ChartResult, metrics: ChartMetric[], where: Shown): Axis {
+export function axisOf(result: ChartResult, metrics: ChartMetric[], where: Shown): Axis {
   const many = metrics.length > 1;
   const named = (parts: string[], metric: ChartMetric) =>
     parts.length === 0 ? shownName(metric, where) : many ? `${shownName(metric, where)}, ${parts.join(" / ")}` : parts.join(" / ");
@@ -1602,7 +1658,7 @@ function axisOf(result: ChartResult, metrics: ChartMetric[], where: Shown): Axis
  * 不画年同比。); or, when nothing on it can be drawn for that reason, that
  * alone, in the middle of the chart.
  */
-function missingOf(result: ChartResult, metrics: ChartMetric[], where: Shown): { notes: string[]; empty?: string } {
+export function missingOf(result: ChartResult, metrics: ChartMetric[], where: Shown): { notes: string[]; empty?: string } {
   const most = new Map<Against, number>();
   for (const s of result.series) {
     const compared = comparisonOf(metrics[s.metric]?.show);
@@ -1623,23 +1679,40 @@ function missingOf(result: ChartResult, metrics: ChartMetric[], where: Shown): {
 export function Explorer({
   space,
   table,
+  chart,
+  homeCard,
   onChange,
 }: {
   space: string;
   table: AnalysisTable;
+  chart: string | null;
+  homeCard: string | null;
   onChange: (next: FileAnalysis) => void;
 }) {
   const client = useClient();
   const toast = useToast();
   const saving = useAction();
   const removing = useAction();
-  const [picked, setPicked] = useState<string>();
+  const publishing = useAction();
+  // Home's cards: as loaded, then as the node answers each change made
+  // here, so the Home button never shows a state in between.
+  const loadedHome = useLoad(() => client.nodeInfo(), []);
+  const [changedHome, setChangedHome] = useState<NodeInfo>();
+  const home = changedHome ?? loadedHome.data;
+  const refreshHome = async () => {
+    const next = await client.nodeInfo().catch(() => undefined);
+    if (next) setChangedHome(next);
+  };
+  const [picked, setPicked] = useState<string | undefined>(chart ?? undefined);
   // What the owner made of the chart shown, not saved yet; and the drills that led there.
   const [draft, setDraft] = useState<{ of: string; spec: ChartSpec }>();
   const [trail, setTrail] = useState<{ of: string; steps: { label: string; before: ChartSpec }[] }>();
   const [result, setResult] = useState<ChartResult>();
   const [failed, setFailed] = useState<string>();
   const [dialog, setDialog] = useState<"saveNew" | "saveAs" | "rename" | "remove" | "sql" | "metric">();
+  const [publishOnSave, setPublishOnSave] = useState(false);
+  const [fromHome, setFromHome] = useState(false);
+  const [actionToast, setActionToast] = useState<string>();
   // The filter being set, in a popover by its pill: the time's range, a
   // column's, a total's; one just added goes if it is not set.
   const [editing, setEditing] = useState<{ time: true } | { column: string; fresh: boolean } | { metric: number; fresh: boolean }>();
@@ -1650,6 +1723,31 @@ export function Explorer({
   const [pointed, setPointed] = useState<{ at: { x: number; y: number }; items: MenuItem[]; label: string }>();
   // A chart being made with + New Chart, until it is saved under a name or discarded.
   const [making, setMaking] = useState(false);
+  const openedHomeCard = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!homeCard || openedHomeCard.current === homeCard) return;
+    const card = home?.homeCards?.find((candidate) => candidate.id === homeCard)?.chart;
+    if (!card) return;
+    openedHomeCard.current = homeCard;
+    if (card.view) {
+      setPicked(card.view);
+      return;
+    }
+    try {
+      const snapshot = chartOf(JSON.parse(card.config));
+      if (!snapshot) return;
+      setDraft({ of: UNTITLED, spec: snapshot });
+      setMaking(true);
+      setPicked(UNTITLED);
+    } catch {
+      // A snapshot this app cannot read stays on Home; it is not overwritten.
+    }
+  }, [home, homeCard]);
+  useEffect(() => {
+    if (!actionToast) return;
+    const timer = window.setTimeout(() => setActionToast(undefined), 5000);
+    return () => window.clearTimeout(timer);
+  }, [actionToast]);
   // A number of groups of one's own is being typed.
   const [customCount, setCustomCount] = useState(false);
   // The chart and its panel on the whole screen, as a video player does: the
@@ -1738,31 +1836,61 @@ export function Explorer({
     };
   }, [client, space, table.name, table.builtAtMs, asked]);
 
+  const homeCardOf = (id: string) =>
+    home?.homeCards?.find((card) => card.chart?.space === space && card.chart.table === table.name && card.chart.view === id);
+  const cardOnHome = homeCardOf(view.id);
+  // On Home, and the chart has changed since: saved changes, or ones not saved yet.
+  const changedOnHome = Boolean(cardOnHome && (edited || (view.savedAtMs !== undefined && cardOnHome.chart!.savedAtMs !== view.savedAtMs)));
+  const notifyPublished = (existing: boolean) => {
+    setActionToast(existing ? x.republishedToHome : x.publishedToHome);
+  };
   // Once a chart is saved, its draft is done with: that chart's only. By
   // then the owner may be changing another, whose draft stays.
   const forget = (id: string) => {
     setDraft((was) => (was?.of === id ? undefined : was));
   };
+  /** Save, and read Home again when it was published too: both shown at once. */
+  const saveChart = (request: Parameters<typeof client.saveAnalysisView>[0]) =>
+    saving.run(async () => {
+      const next = await client.saveAnalysisView(request);
+      const info = request.publish || request.homeCard ? await client.nodeInfo().catch(() => undefined) : undefined;
+      return { next, info };
+    });
   /** Save a kept chart where it is: nothing to name, nothing to choose. */
-  const saveHere = async () => {
+  const saveHere = async (publish = false) => {
     const of = view.id;
-    const next = await saving.run(() => client.saveAnalysisView({ space, table: table.name, id: view.id, name: view.kept, config: JSON.stringify(spec) }));
-    if (!next) return;
-    onChange(next);
+    const existing = Boolean(cardOnHome);
+    const saved = await saveChart({ space, table: table.name, id: view.id, name: view.kept, config: JSON.stringify(spec), publish });
+    if (!saved) return;
+    if (saved.info) setChangedHome(saved.info);
+    onChange(saved.next);
     forget(of);
-    toast(x.savedNow);
+    if (publish) notifyPublished(existing);
+    else toast(x.savedNow);
   };
   /** Keep what is shown as a chart of its own, under a name: a new chart's first save, or another. */
   const saveAs = async (name: string) => {
     const of = view.id;
-    const next = await saving.run(() => client.saveAnalysisView({ space, table: table.name, name, config: JSON.stringify(spec) }));
-    if (!next) return;
+    const restore = homeCard && home?.homeCards?.find((card) => card.id === homeCard)?.chart?.view === null ? homeCard : undefined;
+    const saved = await saveChart({
+      space,
+      table: table.name,
+      name,
+      config: JSON.stringify(spec),
+      publish: publishOnSave,
+      ...(restore ? { homeCard: restore } : {}),
+    });
+    if (!saved) return;
+    const { next } = saved;
     setDialog(undefined);
+    if (saved.info) setChangedHome(saved.info);
     onChange(next);
     forget(of);
     if (of === UNTITLED) setMaking(false);
     setPicked(next.tables.find((t) => t.name === table.name)?.views.find((v) => v.name === name)?.id);
-    toast(x.saved(name));
+    if (publishOnSave) notifyPublished(Boolean(restore));
+    else toast(x.saved(name));
+    setPublishOnSave(false);
   };
   /** Start a chart of one's own: a tab of its own, named when it is saved. */
   const startNew = () => {
@@ -1781,10 +1909,40 @@ export function Explorer({
     }
   };
   const rename = async (name: string) => {
-    const next = await saving.run(() => client.saveAnalysisView({ space, table: table.name, id: view.id, name, config: JSON.stringify(view.spec) }));
+    const next = await saving.run(() => client.saveAnalysisView({ space, table: table.name, id: view.id, name, config: JSON.stringify(view.spec), publish: false }));
     if (!next) return;
     setDialog(undefined);
     onChange(next);
+  };
+  /**
+   * The Home button: a new chart is named and saved first; changes not
+   * saved are saved, then published; a saved chart is published as saved.
+   */
+  const publishNow = async () => {
+    if (fresh) {
+      saving.clear();
+      setPublishOnSave(true);
+      setDialog("saveNew");
+      return;
+    }
+    if (edited) {
+      await saveHere(true);
+      return;
+    }
+    const existing = Boolean(cardOnHome);
+    const next = await publishing.run(() => client.publishHomeChart({ space, table: table.name, id: view.id }));
+    if (!next) return;
+    setChangedHome(next);
+    notifyPublished(existing);
+  };
+  /** Off Home at once, as Remove is in a menu: the chart stays, and can be published again. */
+  const removeFromHome = async () => {
+    const cards = home?.homeCards;
+    if (!cards || !cardOnHome) return;
+    const next = await publishing.run(() => client.setHomeCards({ cards: cards.filter((card) => card.id !== cardOnHome.id) }));
+    if (!next) return;
+    setChangedHome(next);
+    toast(x.removedFromHome(view.name));
   };
   const when = (ms: number) => new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(new Date(ms));
 
@@ -2096,22 +2254,7 @@ export function Explorer({
   const timestamp = isTimestamp(fieldOf(table, spec.time?.column ?? null));
   // Drilling down goes by a column of kinds (text, dates, true or false), as BI tools do: a measure has no groups worth one.
   const drillBy = fields.filter((f) => !used.includes(f.name) && !isNumber(f));
-  const actionsAt = (columns: ChartLevel[], keys: (string | null)[]): MenuItem[] => {
-    const items: MenuItem[] = [];
-    const t = columns.findIndex((c) => c.grain);
-    const period = t >= 0 && keys[t] !== null ? { column: columns[t]!.column, grain: columns[t]!.grain!, key: keys[t]! } : undefined;
-    const to = period ? finerOf(period.grain, timestamp) : undefined;
-    if (period && to) {
-      const name = keyName(columns[t], period.key);
-      items.push({ label: x.zoomInto(name), onSelect: () => drill(name, { zoom: { ...period, to } }) });
-    }
-    const keep = columns.flatMap((c, j): [string, string][] => (c.grain || keys[j] === null ? [] : [[c.column, keys[j]!]]));
-    const label = columns.map((c, j) => keyName(c, keys[j] ?? null)).join(" / ");
-    for (const f of drillBy) {
-      items.push({ label: x.breakDownBy(f.name), onSelect: () => drill(x.drillStep(label, f.name), { by: f.name, keep, period }) });
-    }
-    return items;
-  };
+  const actionsAt = (columns: ChartLevel[], keys: (string | null)[]): MenuItem[] => drillItems(columns, keys, { timestamp, by: drillBy, drill });
   const pointAt = (columns: ChartLevel[], keys: (string | null)[], at: { x: number; y: number }) => {
     const items = actionsAt(columns, keys);
     if (items.length > 0) setPointed({ at, items, label: columns.map((c, j) => keyName(c, keys[j] ?? null)).join(" / ") });
@@ -2169,32 +2312,36 @@ export function Explorer({
       <Card className="screen-explorer">
         <div className="screen-explorer__head">
           <div className="screen-explorer__views" role="group" aria-label={x.views}>
-            {tabs.map((v) =>
-              v.id === view.id && v.id !== UNTITLED ? (
+            {tabs.map((v) => {
+              if (v.id === view.id) {
                 // The chart shown: its tab holds what can be done with it.
-                <span key={v.id} className="screen-explorer__view screen-explorer__view--here" translate={v.kept ? "no" : undefined}>
-                  <Menu
-                    label={x.chartActions(v.name)}
-                    trigger={{ chip: true, text: v.name }}
-                    items={[
-                      { label: x.rename, onSelect: () => setDialog("rename") },
-                      {
-                        label: x.saveAs,
-                        onSelect: () => {
-                          saving.clear();
-                          setDialog("saveAs");
-                        },
-                      },
-                      { label: x.remove, onSelect: () => setDialog("remove") },
-                    ]}
-                  />
-                </span>
-              ) : v.id === view.id ? (
-                // The chart being made: chosen, named when it is saved.
-                <span key={v.id} className="screen-explorer__view screen-explorer__view--untitled" aria-current="true">
-                  {v.name}
-                </span>
-              ) : (
+                return (
+                  <span key={v.id} className={`screen-explorer__view ${v.id === UNTITLED ? "screen-explorer__view--untitled" : "screen-explorer__view--here"}`} translate={v.kept ? "no" : undefined}>
+                    <Menu
+                      label={x.chartActions(v.name)}
+                      trigger={{ chip: true, text: v.name }}
+                      items={[
+                        ...(v.id === UNTITLED ? [] : [
+                          { label: x.rename, onSelect: () => setDialog("rename") },
+                          {
+                            label: x.saveAs,
+                            onSelect: () => {
+                              saving.clear();
+                              setPublishOnSave(false);
+                              setDialog("saveAs");
+                            },
+                          },
+                        ]),
+                        ...(v.id === UNTITLED ? [] : [{ label: x.remove, onSelect: () => {
+                          setFromHome(false);
+                          setDialog("remove");
+                        } }]),
+                      ]}
+                    />
+                  </span>
+                );
+              }
+              return (
                 <button
                   key={v.id}
                   type="button"
@@ -2205,35 +2352,73 @@ export function Explorer({
                   {v.by && <Icon name="ai" />}
                   <span translate={v.kept ? "no" : undefined}>{v.name}</span>
                 </button>
-              ),
-            )}
+              );
+            })}
             {/* Always at the end: another chart of one's own. */}
             <button type="button" className="screen-explorer__view screen-explorer__view--add" onClick={startNew}>
               <Icon name="plus" />
               <span>{x.newChart}</span>
             </button>
           </div>
-          {(edited || fresh) && (
-            <div className="screen-explorer__actions">
-              <Tag>{fresh ? x.unsaved : x.edited}</Tag>
-              <Button onClick={discard}>{x.discard}</Button>
-              {fresh ? (
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    saving.clear();
-                    setDialog("saveNew");
-                  }}
-                >
-                  {x.saveDots}
-                </Button>
+          <div className="screen-explorer__actions">
+            {(edited || fresh) && <Tag>{fresh ? x.unsaved : x.edited}</Tag>}
+            {(edited || fresh) && <Button onClick={discard}>{x.discard}</Button>}
+            {fresh ? (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  saving.clear();
+                  setPublishOnSave(false);
+                  setDialog("saveNew");
+                }}
+              >
+                {x.saveDots}
+              </Button>
+            ) : edited ? (
+              <Button variant="primary" disabled={saving.busy} onClick={() => void saveHere()}>
+                {saving.busy ? x.saving : strings.common.save}
+              </Button>
+            ) : null}
+            {/* Always shown, always last: the chart and Home, as Quick BI's
+                Publish and Republish are. Saving stays the primary action
+                while there are changes not saved. */}
+            {!none &&
+              (cardOnHome && !changedOnHome ? (
+                <span className="screen-explorer__published">
+                  <Menu
+                    label={x.publishedAt(dateTime(cardOnHome.chart!.publishedAtMs))}
+                    trigger={{ icon: "chevron", text: x.published }}
+                    items={[
+                      {
+                        label: x.viewHome,
+                        section: x.publishedAt(dateTime(cardOnHome.chart!.publishedAtMs)),
+                        onSelect: () => navigate(`/?chart=${encodeURIComponent(cardOnHome.id)}`),
+                      },
+                      {
+                        label: x.removeFromHome,
+                        section: x.publishedAt(dateTime(cardOnHome.chart!.publishedAtMs)),
+                        onSelect: () => void removeFromHome(),
+                      },
+                    ]}
+                  />
+                </span>
               ) : (
-                <Button variant="primary" disabled={saving.busy} onClick={() => void saveHere()}>
-                  {saving.busy ? x.saving : strings.common.save}
-                </Button>
-              )}
-            </div>
-          )}
+                <>
+                  {changedOnHome && <span className="screen-explorer__old-home">{x.homeShowsOld}</span>}
+                  <Button variant={edited || fresh ? "secondary" : "primary"} disabled={saving.busy || publishing.busy} onClick={() => void publishNow()}>
+                    {publishing.busy
+                      ? x.publishing
+                      : saving.busy
+                        ? x.saving
+                        : changedOnHome
+                          ? x.republish
+                          : edited || fresh
+                            ? x.saveAndPublish
+                            : x.publishToHome}
+                  </Button>
+                </>
+              ))}
+          </div>
         </div>
         {none && (
           <div className="screen-explorer__nothing">
@@ -2249,9 +2434,9 @@ export function Explorer({
             <span>{x.madeBy(view.by, when(view.savedAtMs))}</span>
           </p>
         )}
-        {saving.error && dialog === undefined && (
+        {(saving.error || publishing.error) && dialog === undefined && (
           <div className="screen-explorer__failed">
-            <ErrorText>{saving.error}</ErrorText>
+            <ErrorText>{saving.error ?? publishing.error}</ErrorText>
           </div>
         )}
         {!none && <div ref={body} className="screen-explorer__body">
@@ -2319,24 +2504,7 @@ export function Explorer({
           <div className="screen-explorer__stage" aria-busy={result === undefined && failed === undefined}>
             <div className="screen-explorer__where">
               <div className="screen-explorer__whereabouts">
-                {steps.length > 0 && (
-                  <nav className="screen-explorer__path" aria-label={x.drillPath}>
-                    {[x.drillAll, ...steps.map((s) => s.label)].map((name, j) =>
-                      j < steps.length ? (
-                        <span key={j} className="screen-explorer__step">
-                          <button type="button" onClick={() => back(j)}>
-                            {name}
-                          </button>
-                          <Icon name="chevron" />
-                        </span>
-                      ) : (
-                        <span key={j} className="screen-explorer__step screen-explorer__step--here" aria-current="location" translate="no">
-                          {name}
-                        </span>
-                      ),
-                    )}
-                  </nav>
-                )}
+                {steps.length > 0 && <DrillPath steps={steps} onBack={back} />}
                 {facts.length > 0 && (
                   <span className="screen-explorer__facts">
                     {facts.map((fact) => (
@@ -2640,22 +2808,43 @@ export function Explorer({
       {dialog === "remove" && (
         <ConfirmDialog
           title={x.removeTitle(view.name)}
-          body={x.removeBody}
+          body={
+            <>
+              {x.removeBody}
+              {cardOnHome && (
+                <span className="screen-explorer__remove-home">
+                  <Checkbox label={x.removeFromHomeToo} checked={fromHome} onChange={setFromHome} />
+                </span>
+              )}
+            </>
+          }
           confirmLabel={removing.busy ? x.removing : x.removeYes}
           cancelLabel={strings.common.cancel}
           busy={removing.busy}
           error={removing.error}
           onCancel={() => setDialog(undefined)}
           onConfirm={async () => {
-            const next = await removing.run(() => client.removeAnalysisView({ space, table: table.name, id: view.id }));
+            const next = await removing.run(() => client.removeAnalysisView({ space, table: table.name, id: view.id, fromHome }));
             if (!next) return;
             setDialog(undefined);
             setPicked(undefined);
             forget(view.id);
             onChange(next);
+            void refreshHome();
             toast(x.removed(view.name));
           }}
         />
+      )}
+      {actionToast && (
+        <div className="oik-toasts screen-explorer__toasts" role="status" aria-live="polite">
+          <p className="oik-toast">
+            <Icon name="check" />
+            <span>{actionToast}</span>
+            <button type="button" className="screen-explorer__toast-action" onClick={() => navigate("/")}>
+              {x.view}
+            </button>
+          </p>
+        </div>
       )}
     </>
   );

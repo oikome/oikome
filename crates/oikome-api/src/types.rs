@@ -68,14 +68,42 @@ pub struct NodeInfo {
     pub flight_url: Option<String>,
 }
 
+/// A chart on Home, as published: what it reads and how it is drawn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeChart {
+    pub space: String,
+    pub table: String,
+    /// The saved chart it was published from; `None` once that chart was
+    /// removed and the card kept.
+    pub view: Option<String>,
+    /// Its name and its description (a `ChartSpec` as JSON) when published.
+    pub name: String,
+    pub config: String,
+    /// The assistant that made it; the owner made it when absent.
+    pub by: Option<String>,
+    /// The chart's `saved_at_ms` when published. A saved chart whose own
+    /// differs has changes not on Home yet.
+    #[ts(type = "number")]
+    pub saved_at_ms: u64,
+    #[ts(type = "number")]
+    pub published_at_ms: u64,
+}
+
 /// A card on Home: the apps' own id for it (such as `recent` or
-/// `totals:spending`) and how many of Home's twelve columns it spans;
-/// without a width, the app gives the card its own.
+/// `totals:spending`, or `chart:<id>` for a chart) and how many of Home's
+/// twelve columns it spans; without a width, the app gives the card its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeCard {
     pub id: String,
     pub width: Option<u8>,
+    /// A chart's card: the chart as last published to Home. Only publishing
+    /// makes or changes it; `set_home_cards` orders, sizes and removes it,
+    /// and what a caller sends here is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub chart: Option<HomeChart>,
 }
 
 /// `set_home_cards`: the cards on Home, in order.
@@ -611,6 +639,16 @@ pub struct SaveAnalysisView {
     pub id: Option<String>,
     pub name: String,
     pub config: String,
+    /// Also publish it to Home once saved: a new card, or its card brought
+    /// up to date ("Save and Add to Home", "Save and Publish").
+    #[serde(default)]
+    #[ts(optional)]
+    pub publish: Option<bool>,
+    /// A Home card whose chart was removed: the chart saved here becomes
+    /// its chart. The card itself changes only when published.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub home_card: Option<String>,
 }
 
 /// One saved view of an analysis table.
@@ -620,6 +658,20 @@ pub struct AnalysisViewRef {
     pub space: String,
     pub table: String,
     pub id: String,
+}
+
+/// `remove_analysis_view`: remove a saved chart, optionally with its card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveAnalysisView {
+    pub space: String,
+    pub table: String,
+    pub id: String,
+    /// Also take its card off Home. Otherwise the card stays, as published,
+    /// no longer linked to a chart (`view` becomes `None`).
+    #[serde(default)]
+    #[ts(optional)]
+    pub from_home: Option<bool>,
 }
 
 /// How a chart is drawn.

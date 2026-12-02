@@ -105,10 +105,39 @@ name: string, };
 
 /**
  * A card on Home: the apps' own id for it (such as `recent` or
- * `totals:spending`) and how many of Home's twelve columns it spans;
- * without a width, the app gives the card its own.
+ * `totals:spending`, or `chart:<id>` for a chart) and how many of Home's
+ * twelve columns it spans; without a width, the app gives the card its own.
  */
-export type HomeCard = { id: string, width: number | null, };
+export type HomeCard = { id: string, width: number | null,
+/**
+ * A chart's card: the chart as last published to Home. Only publishing
+ * makes or changes it; `set_home_cards` orders, sizes and removes it,
+ * and what a caller sends here is ignored.
+ */
+chart?: HomeChart, };
+
+/**
+ * A chart on Home, as published: what it reads and how it is drawn.
+ */
+export type HomeChart = { space: string, table: string,
+/**
+ * The saved chart it was published from; `None` once that chart was
+ * removed and the card kept.
+ */
+view: string | null,
+/**
+ * Its name and its description (a `ChartSpec` as JSON) when published.
+ */
+name: string, config: string,
+/**
+ * The assistant that made it; the owner made it when absent.
+ */
+by: string | null,
+/**
+ * The chart's `saved_at_ms` when published. A saved chart whose own
+ * differs has changes not on Home yet.
+ */
+savedAtMs: number, publishedAtMs: number, };
 
 /**
  * `set_home_cards`: the cards on Home, in order.
@@ -1828,12 +1857,32 @@ by: string | null, savedAtMs: number, };
  * table starts with one chart (`default`, its name blank until renamed),
  * an ordinary chart: changed, renamed or removed like any other.
  */
-export type SaveAnalysisView = { space: string, table: string, id?: string, name: string, config: string, };
+export type SaveAnalysisView = { space: string, table: string, id?: string, name: string, config: string,
+/**
+ * Also publish it to Home once saved: a new card, or its card brought
+ * up to date ("Save and Add to Home", "Save and Publish").
+ */
+publish?: boolean,
+/**
+ * A Home card whose chart was removed: the chart saved here becomes
+ * its chart. The card itself changes only when published.
+ */
+homeCard?: string, };
 
 /**
  * One saved view of an analysis table.
  */
 export type AnalysisViewRef = { space: string, table: string, id: string, };
+
+/**
+ * `remove_analysis_view`: remove a saved chart, optionally with its card.
+ */
+export type RemoveAnalysisView = { space: string, table: string, id: string,
+/**
+ * Also take its card off Home. Otherwise the card stays, as published,
+ * no longer linked to a chart (`view` becomes `None`).
+ */
+fromHome?: boolean, };
 
 /**
  * How a chart is drawn.

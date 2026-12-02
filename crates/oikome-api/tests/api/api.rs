@@ -676,6 +676,7 @@ async fn naming_the_node_and_backing_up_its_recovery_key() {
     let card = |id: &str, width| HomeCard {
         id: id.into(),
         width: Some(width),
+        chart: None,
     };
     let cards = vec![card("recent", 8), card("totals:spending", 4)];
     let info = n
@@ -723,6 +724,7 @@ async fn naming_the_node_and_backing_up_its_recovery_key() {
     let unsized_card = |id: &str| HomeCard {
         id: id.into(),
         width: None,
+        chart: None,
     };
     assert_eq!(
         info.home_cards,
@@ -8285,6 +8287,8 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
         id: id.map(str::to_string),
         name: name.into(),
         config: config.into(),
+        publish: Some(false),
+        home_card: None,
     };
     let household = || SpaceRef {
         space: "household".into(),
@@ -8407,10 +8411,11 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
         .api
         .remove_analysis_view(
             &OWNER,
-            AnalysisViewRef {
+            RemoveAnalysisView {
                 space: "household".into(),
                 table: "spending".into(),
                 id: "default".into(),
+                from_home: Some(false),
             },
         )
         .await
@@ -8433,10 +8438,11 @@ async fn a_chart_of_an_analysis_table_is_computed_from_its_description() {
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound, "{err:?}");
     }
-    let view = |id: &str| AnalysisViewRef {
+    let view = |id: &str| RemoveAnalysisView {
         space: "household".into(),
         table: "spending".into(),
         id: id.into(),
+        from_home: Some(false),
     };
 
     // The table is made again when its files change; its views stay, and
@@ -8663,6 +8669,8 @@ async fn an_assistant_charts_its_collections_and_keeps_charts_marked_as_its_own(
                 id: None,
                 name: "Mine".into(),
                 config: r#"{"chart":"bar"}"#.into(),
+                publish: Some(false),
+                home_card: None,
             },
         )
         .await
@@ -8707,6 +8715,8 @@ async fn an_assistant_charts_its_collections_and_keeps_charts_marked_as_its_own(
                 id: Some(saved.id.clone()),
                 name: "Spending by month".into(),
                 config: r#"{"chart":"area"}"#.into(),
+                publish: Some(false),
+                home_card: None,
             },
         )
         .await
@@ -9426,4 +9436,444 @@ async fn real_notion_token_update_keeps_the_old_token_and_files() {
         )
         .await
         .unwrap();
+}
+
+async fn home_chart_node() -> (Node, tempfile::TempDir) {
+    let n = node();
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path().join("household");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("spending.csv"),
+        "date,category,amount\n2026-09-02,Groceries,30.50\n2026-09-14,Books,12.00\n2026-10-03,Groceries,20.00\n",
+    )
+    .unwrap();
+    n.api
+        .view_in_place(
+            &OWNER,
+            ViewInPlace {
+                place: None,
+                path: root.to_string_lossy().into_owned(),
+                name: Some("household".into()),
+            },
+        )
+        .await
+        .unwrap();
+    n.api
+        .build_analysis(
+            &OWNER,
+            BuildAnalysis {
+                space: "household".into(),
+                tables: vec!["spending".into()],
+            },
+        )
+        .await
+        .unwrap();
+    (n, source)
+}
+
+fn save_home_chart(id: Option<&str>, name: &str, config: &str) -> SaveAnalysisView {
+    SaveAnalysisView {
+        space: "household".into(),
+        table: "spending".into(),
+        id: id.map(str::to_string),
+        name: name.into(),
+        config: config.into(),
+        publish: Some(false),
+        home_card: None,
+    }
+}
+
+fn home_config(text: &str) -> serde_json::Value {
+    let spec: ChartSpec = serde_json::from_str(text).unwrap();
+    serde_json::to_value(spec).unwrap()
+}
+
+fn home_view(id: &str) -> AnalysisViewRef {
+    AnalysisViewRef {
+        space: "household".into(),
+        table: "spending".into(),
+        id: id.into(),
+    }
+}
+
+fn home_cards(info: &NodeInfo) -> Vec<HomeCard> {
+    info.home_cards.clone().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn home_charts_publish_saved_snapshots_and_only_arrange_them() {
+    let (n, _source) = home_chart_node().await;
+    let info = n
+        .api
+        .publish_home_chart(&OWNER, home_view("default"))
+        .await
+        .unwrap();
+    let cards = home_cards(&info);
+    assert_eq!(cards.len(), 1);
+    let id = cards[0].id.clone();
+    assert!(id.starts_with("chart:"));
+    assert_eq!(id.len(), "chart:".len() + 12);
+    assert_eq!(cards[0].width, None);
+    let first = cards[0].chart.clone().unwrap();
+    assert_eq!(first.view.as_deref(), Some("default"));
+
+    n.api
+        .save_analysis_view(
+            &OWNER,
+            save_home_chart(Some("default"), "Changed", r#"{"chart":"bar"}"#),
+        )
+        .await
+        .unwrap();
+    let after_save = n.api.node_info(&OWNER, Empty {}).await.unwrap();
+    assert_eq!(home_cards(&after_save)[0].chart, Some(first.clone()));
+    let info = n
+        .api
+        .publish_home_chart(&OWNER, home_view("default"))
+        .await
+        .unwrap();
+    let cards = home_cards(&info);
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].id, id);
+    assert_eq!(cards[0].chart.as_ref().unwrap().name, "Changed");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&cards[0].chart.as_ref().unwrap().config)
+            .unwrap(),
+        home_config(r#"{"chart":"bar"}"#)
+    );
+    assert!(cards[0].chart.as_ref().unwrap().published_at_ms >= first.published_at_ms);
+
+    let mut save = save_home_chart(None, "Second", r#"{"chart":"line"}"#);
+    save.publish = Some(true);
+    n.api.save_analysis_view(&OWNER, save).await.unwrap();
+    let second_id = n
+        .api
+        .file_analysis(
+            &OWNER,
+            SpaceRef {
+                space: "household".into(),
+            },
+        )
+        .await
+        .unwrap()
+        .tables[0]
+        .views
+        .iter()
+        .find(|view| view.name == "Second")
+        .unwrap()
+        .id
+        .clone();
+    let info = n.api.node_info(&OWNER, Empty {}).await.unwrap();
+    assert_eq!(home_cards(&info).len(), 2);
+    let info = n
+        .api
+        .publish_home_chart(&OWNER, home_view(&second_id))
+        .await
+        .unwrap();
+    let cards = home_cards(&info);
+    assert_eq!(cards.len(), 2);
+    let second = cards
+        .iter()
+        .find(|card| {
+            card.chart
+                .as_ref()
+                .is_some_and(|chart| chart.view.as_deref() == Some(second_id.as_str()))
+        })
+        .unwrap()
+        .clone();
+
+    let reordered = n
+        .api
+        .set_home_cards(
+            &OWNER,
+            HomeCards {
+                cards: vec![
+                    HomeCard {
+                        id: second.id.clone(),
+                        width: Some(4),
+                        chart: Some(first.clone()),
+                    },
+                    HomeCard {
+                        id: id.clone(),
+                        width: Some(8),
+                        chart: None,
+                    },
+                ],
+            },
+        )
+        .await
+        .unwrap();
+    let cards = home_cards(&reordered);
+    assert_eq!(cards[0].id, second.id);
+    assert_eq!(cards[0].width, Some(4));
+    assert_eq!(cards[0].chart, second.chart);
+    assert_eq!(cards[1].id, id);
+    assert_eq!(cards[1].width, Some(8));
+    assert_eq!(cards[1].chart.as_ref().unwrap().name, "Changed");
+
+    let error = n
+        .api
+        .set_home_cards(
+            &OWNER,
+            HomeCards {
+                cards: vec![HomeCard {
+                    id: "chart:madeup".into(),
+                    width: None,
+                    chart: None,
+                }],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Invalid);
+    let remaining = n
+        .api
+        .set_home_cards(
+            &OWNER,
+            HomeCards {
+                cards: vec![HomeCard {
+                    id: second.id.clone(),
+                    width: Some(6),
+                    chart: None,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(home_cards(&remaining).len(), 1);
+    assert_eq!(home_cards(&remaining)[0].chart, second.chart);
+
+    let full: Vec<_> = (0..32)
+        .map(|index| HomeCard {
+            id: format!("card-{index}"),
+            width: Some(4),
+            chart: None,
+        })
+        .collect();
+    n.api
+        .set_home_cards(&OWNER, HomeCards { cards: full })
+        .await
+        .unwrap();
+    let error = n
+        .api
+        .publish_home_chart(&OWNER, home_view("default"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Invalid);
+    assert!(error.message.contains("32"));
+
+    // Saving a new chart to publish it, with Home full, fails before
+    // anything is written: the chart is not kept and Home is unchanged.
+    let views_before = n
+        .api
+        .file_analysis(
+            &OWNER,
+            SpaceRef {
+                space: "household".into(),
+            },
+        )
+        .await
+        .unwrap()
+        .tables
+        .into_iter()
+        .find(|table| table.name == "spending")
+        .unwrap()
+        .views;
+    let mut save = save_home_chart(None, "No room", r#"{"chart":"bar"}"#);
+    save.publish = Some(true);
+    let error = n.api.save_analysis_view(&OWNER, save).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Invalid);
+    assert!(error.message.contains("32"));
+    let after = n
+        .api
+        .file_analysis(
+            &OWNER,
+            SpaceRef {
+                space: "household".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let views_after = after
+        .tables
+        .into_iter()
+        .find(|table| table.name == "spending")
+        .unwrap()
+        .views;
+    assert_eq!(views_after, views_before);
+    assert!(views_after.iter().all(|view| view.name != "No room"));
+    let info = n.api.node_info(&OWNER, Empty {}).await.unwrap();
+    assert_eq!(home_cards(&info).len(), 32);
+    assert!(home_cards(&info).iter().all(|card| card.chart.is_none()));
+}
+
+#[tokio::test]
+async fn home_charts_attach_new_views_and_remove_or_detach_cards() {
+    let (n, _source) = home_chart_node().await;
+    let info = n
+        .api
+        .publish_home_chart(&OWNER, home_view("default"))
+        .await
+        .unwrap();
+    let card = home_cards(&info)[0].id.clone();
+    let published = home_cards(&info)[0].chart.clone().unwrap();
+
+    for bad_card in ["chart:missing", &card] {
+        let mut save = save_home_chart(None, "Not attached", r#"{"chart":"bar"}"#);
+        save.home_card = Some(bad_card.to_string());
+        let error = n.api.save_analysis_view(&OWNER, save).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Invalid);
+    }
+    assert_eq!(
+        n.api
+            .file_analysis(
+                &OWNER,
+                SpaceRef {
+                    space: "household".into()
+                }
+            )
+            .await
+            .unwrap()
+            .tables[0]
+            .views
+            .len(),
+        1
+    );
+
+    n.api
+        .remove_analysis_view(
+            &OWNER,
+            RemoveAnalysisView {
+                space: "household".into(),
+                table: "spending".into(),
+                id: "default".into(),
+                from_home: Some(false),
+            },
+        )
+        .await
+        .unwrap();
+    let info = n.api.node_info(&OWNER, Empty {}).await.unwrap();
+    assert_eq!(home_cards(&info).len(), 1);
+    assert_eq!(home_cards(&info)[0].chart.as_ref().unwrap().view, None);
+    assert_eq!(
+        home_cards(&info)[0].chart.as_ref().unwrap().name,
+        published.name
+    );
+    assert_eq!(
+        home_cards(&info)[0].chart.as_ref().unwrap().config,
+        published.config
+    );
+
+    let mut save = save_home_chart(None, "Replacement", r#"{"chart":"area"}"#);
+    save.home_card = Some(card.clone());
+    n.api.save_analysis_view(&OWNER, save).await.unwrap();
+    let replacement = n
+        .api
+        .file_analysis(
+            &OWNER,
+            SpaceRef {
+                space: "household".into(),
+            },
+        )
+        .await
+        .unwrap()
+        .tables[0]
+        .views
+        .iter()
+        .find(|view| view.name == "Replacement")
+        .unwrap()
+        .id
+        .clone();
+    let info = n.api.node_info(&OWNER, Empty {}).await.unwrap();
+    assert_eq!(
+        home_cards(&info)[0].chart.as_ref().unwrap().view.as_deref(),
+        Some(replacement.as_str())
+    );
+    assert_eq!(
+        home_cards(&info)[0].chart.as_ref().unwrap().name,
+        published.name
+    );
+    assert_eq!(
+        home_cards(&info)[0].chart.as_ref().unwrap().config,
+        published.config
+    );
+    let info = n
+        .api
+        .publish_home_chart(&OWNER, home_view(&replacement))
+        .await
+        .unwrap();
+    assert_eq!(
+        home_cards(&info)[0].chart.as_ref().unwrap().name,
+        "Replacement"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(
+            &home_cards(&info)[0].chart.as_ref().unwrap().config
+        )
+        .unwrap(),
+        home_config(r#"{"chart":"area"}"#)
+    );
+
+    n.api
+        .remove_analysis_view(
+            &OWNER,
+            RemoveAnalysisView {
+                space: "household".into(),
+                table: "spending".into(),
+                id: replacement,
+                from_home: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(home_cards(&n.api.node_info(&OWNER, Empty {}).await.unwrap()).is_empty());
+}
+
+#[tokio::test]
+async fn home_charts_assistants_do_not_publish_and_only_the_owner_can_publish() {
+    let (n, _source) = home_chart_node().await;
+    let connected = n
+        .api
+        .connect_assistant(
+            &OWNER,
+            ConnectAssistant {
+                name: "Claude Code".into(),
+                app: AssistantApp::ClaudeCode,
+                plugin: None,
+                client: None,
+                collections: vec!["household".into()],
+            },
+        )
+        .await
+        .unwrap();
+    let me = n.api.assistant_by_token(&connected.token).unwrap();
+    let saved = n
+        .api
+        .assistant_save_chart(
+            &me,
+            AssistantSaveChart {
+                collection: "household".into(),
+                table: "spending".into(),
+                name: "Assistant".into(),
+                spec: serde_json::from_value(serde_json::json!({"chart": "bar"})).unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(home_cards(&n.api.node_info(&OWNER, Empty {}).await.unwrap()).is_empty());
+    let info = n
+        .api
+        .publish_home_chart(&OWNER, home_view(&saved.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        home_cards(&info)[0].chart.as_ref().unwrap().by.as_deref(),
+        Some("Claude Code")
+    );
+    let error = n
+        .api
+        .publish_home_chart(&Caller::Principal { did: did(9) }, home_view(&saved.id))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::PermissionDenied);
 }

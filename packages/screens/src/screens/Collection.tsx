@@ -99,6 +99,10 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
     const to = new URLSearchParams(query);
     if (next === "files") to.delete("view");
     else to.set("view", next);
+    if (next !== "analysis") {
+      to.delete("home_card");
+      to.delete("chart");
+    }
     const search = to.toString();
     navigate(search ? `${path}?${search}` : path, { replace: true, keepScroll: true });
   };
@@ -175,6 +179,14 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
 
   return (
     <>
+      {/* Come from a chart on Home: the way back to it, as Metabase's Back
+          to dashboard is, until another table or page is opened here. */}
+      {view === "analysis" && query.get("home_card") && (
+        <Link to="/" className="screen-home-back">
+          <Icon name="back" />
+          <span>{strings.explorer.backHome}</span>
+        </Link>
+      )}
       <ScreenHeader
         mono={!folder}
         labelAsIs={!!folder || !local}
@@ -447,7 +459,15 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
         };
         if (local && folder && view === "knowledge")
           return <KnowledgeView space={space.name} />;
-        if (local && folder && view === "analysis") return <AnalysisView space={space.name} />;
+        if (local && folder && view === "analysis")
+          return (
+            <AnalysisView
+              space={space.name}
+              table={query.get("table")}
+              chart={query.get("chart")}
+              homeCard={query.get("home_card")}
+            />
+          );
         return folder || saved ? (
           <FolderContents
             key={`${space.name}:${contentsKey}`}

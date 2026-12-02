@@ -181,7 +181,11 @@ fn kept_cards<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<HomeC
             .into_iter()
             .map(|card| match card {
                 KeptCard::Card(card) => card,
-                KeptCard::Id(id) => HomeCard { id, width: None },
+                KeptCard::Id(id) => HomeCard {
+                    id,
+                    width: None,
+                    chart: None,
+                },
             })
             .collect()
     }))
@@ -545,6 +549,157 @@ impl Api {
         self.node_info(caller, Empty {}).await
     }
 
+    pub(crate) fn publish_home_snapshot(
+        &self,
+        space: &str,
+        table: &str,
+        view: &AnalysisView,
+    ) -> Result<(), ApiError> {
+        let outcome = self.update_settings(|settings| {
+            let cards = settings.home_cards.get_or_insert_with(Vec::new);
+            let existing = cards.iter().position(|card| {
+                card.chart.as_ref().is_some_and(|chart| {
+                    chart.space == space
+                        && chart.table == table
+                        && chart.view.as_deref() == Some(view.id.as_str())
+                })
+            });
+            if existing.is_none() && cards.len() >= MAX_HOME_CARDS {
+                return Err(ApiError::invalid("Home is full: it holds 32 cards"));
+            }
+            let snapshot = HomeChart {
+                space: space.to_string(),
+                table: table.to_string(),
+                view: Some(view.id.clone()),
+                name: view.name.clone(),
+                config: view.config.clone(),
+                by: view.by.clone(),
+                saved_at_ms: view.saved_at_ms,
+                published_at_ms: now_ms(),
+            };
+            if let Some(index) = existing {
+                cards[index].chart = Some(snapshot);
+            } else {
+                let mut bytes = [0u8; 6];
+                getrandom::fill(&mut bytes).map_err(ApiError::internal)?;
+                let mut id = format!("chart:{}", hex::encode(bytes));
+                while cards.iter().any(|card| card.id == id) {
+                    getrandom::fill(&mut bytes).map_err(ApiError::internal)?;
+                    id = format!("chart:{}", hex::encode(bytes));
+                }
+                cards.push(HomeCard {
+                    id,
+                    width: None,
+                    chart: Some(snapshot),
+                });
+            }
+            Ok(())
+        })?;
+        outcome
+    }
+
+    /// Before anything is written: publishing the chart `view` (none yet
+    /// for a chart saved the first time) would add a card, and Home has no
+    /// room for one.
+    pub(crate) fn check_home_room(
+        &self,
+        space: &str,
+        table: &str,
+        view: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let settings = self.settings()?;
+        let cards = settings.home_cards.as_deref().unwrap_or_default();
+        let has_card = view.is_some_and(|view| {
+            cards.iter().any(|card| {
+                card.chart.as_ref().is_some_and(|chart| {
+                    chart.space == space
+                        && chart.table == table
+                        && chart.view.as_deref() == Some(view)
+                })
+            })
+        });
+        if !has_card && cards.len() >= MAX_HOME_CARDS {
+            return Err(ApiError::invalid("Home is full: it holds 32 cards"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_home_card_for_save(&self, id: &str) -> Result<(), ApiError> {
+        let settings = self.settings()?;
+        let card = settings
+            .home_cards
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|card| card.id == id)
+            .ok_or_else(|| ApiError::invalid("the Home card does not exist"))?;
+        if card
+            .chart
+            .as_ref()
+            .is_some_and(|chart| chart.view.is_some())
+        {
+            return Err(ApiError::invalid("the Home card still has a chart"));
+        }
+        if card.chart.is_none() {
+            return Err(ApiError::invalid("the Home card is not a chart card"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn attach_home_card(&self, id: &str, view: &AnalysisView) -> Result<(), ApiError> {
+        let outcome = self.update_settings(|settings| {
+            let card = settings
+                .home_cards
+                .as_deref_mut()
+                .unwrap_or_default()
+                .iter_mut()
+                .find(|card| card.id == id)
+                .ok_or_else(|| ApiError::invalid("the Home card does not exist"))?;
+            let chart = card
+                .chart
+                .as_mut()
+                .ok_or_else(|| ApiError::invalid("the Home card is not a chart card"))?;
+            if chart.view.is_some() {
+                return Err(ApiError::invalid("the Home card still has a chart"));
+            }
+            chart.view = Some(view.id.clone());
+            Ok(())
+        })?;
+        outcome
+    }
+
+    pub(crate) fn remove_home_chart(
+        &self,
+        space: &str,
+        table: &str,
+        view: &str,
+        from_home: bool,
+    ) -> Result<(), ApiError> {
+        self.update_settings(|settings| {
+            let Some(cards) = &mut settings.home_cards else {
+                return;
+            };
+            if from_home {
+                cards.retain(|card| {
+                    !card.chart.as_ref().is_some_and(|chart| {
+                        chart.space == space
+                            && chart.table == table
+                            && chart.view.as_deref() == Some(view)
+                    })
+                });
+            } else {
+                for chart in cards.iter_mut().filter_map(|card| card.chart.as_mut()) {
+                    if chart.space == space
+                        && chart.table == table
+                        && chart.view.as_deref() == Some(view)
+                    {
+                        chart.view = None;
+                    }
+                }
+            }
+        })
+    }
+
     /// Keep the cards the owner arranged on Home. The ids are the apps'
     /// own; the node only checks their size and characters.
     pub async fn set_home_cards(
@@ -571,7 +726,52 @@ impl Api {
                 CARD_WIDTHS.end()
             )));
         }
-        self.update_settings(|settings| settings.home_cards = Some(req.cards))?;
+        let outcome: Result<(), ApiError> = self.update_settings(|settings| {
+            let previous = settings.home_cards.clone().unwrap_or_default();
+            let mut chart_ids = BTreeSet::new();
+            let cards = req
+                .cards
+                .into_iter()
+                .map(|card| {
+                    if !card.id.starts_with("chart:") {
+                        return Ok(HomeCard {
+                            chart: None,
+                            ..card
+                        });
+                    }
+                    if !chart_ids.insert(card.id.clone()) {
+                        return Err(ApiError::invalid("a chart appears twice on Home"));
+                    }
+                    let snapshot = previous
+                        .iter()
+                        .find(|old| old.id == card.id)
+                        .and_then(|old| old.chart.clone())
+                        .ok_or_else(|| {
+                            ApiError::invalid("a new chart card must be published first")
+                        })?;
+                    Ok(HomeCard {
+                        id: card.id,
+                        width: card.width,
+                        chart: Some(snapshot),
+                    })
+                })
+                .collect::<Result<Vec<_>, ApiError>>()?;
+            settings.home_cards = Some(cards);
+            Ok(())
+        })?;
+        outcome?;
+        self.node_info(caller, Empty {}).await
+    }
+
+    /// Publish a saved chart to Home as the snapshot last saved on the node.
+    pub async fn publish_home_chart(
+        &self,
+        caller: &Caller,
+        req: AnalysisViewRef,
+    ) -> Result<NodeInfo, ApiError> {
+        caller.require_owner()?;
+        let view = self.analysis_view_for_home(&req.space, &req.table, &req.id)?;
+        self.publish_home_snapshot(&req.space, &req.table, &view)?;
         self.node_info(caller, Empty {}).await
     }
 

@@ -20,6 +20,7 @@ import type {
   AnalysisSummary,
   AnalysisTableRef,
   AnalysisViewRef,
+  RemoveAnalysisView,
   SaveAnalysisView,
   BuildAnalysis,
   ExtensionRef,
@@ -198,8 +199,10 @@ export interface NodeClient {
   analysisValues(request: AnalysisValues): Promise<string[]>;
   /** Keep a view with its analysis table: a new one, or by its id one saved before. */
   saveAnalysisView(request: SaveAnalysisView): Promise<FileAnalysis>;
+  /** Publish a saved chart to Home as its latest snapshot. */
+  publishHomeChart(request: AnalysisViewRef): Promise<NodeInfo>;
   /** Remove a saved view; its table stays. */
-  removeAnalysisView(request: AnalysisViewRef): Promise<FileAnalysis>;
+  removeAnalysisView(request: RemoveAnalysisView): Promise<FileAnalysis>;
   analysisProfile(request: SpaceRef): Promise<AnalysisProfile>;
   /** What an AI can read of a collection: prepared or not, each original. */
   knowledgeStatus(request: SpaceRef): Promise<KnowledgeStatus>;
@@ -525,7 +528,11 @@ export class HttpClient implements NodeClient {
     return this.#json("save_analysis_view", request);
   }
 
-  removeAnalysisView(request: AnalysisViewRef): Promise<FileAnalysis> {
+  publishHomeChart(request: AnalysisViewRef): Promise<NodeInfo> {
+    return this.#json("publish_home_chart", request);
+  }
+
+  removeAnalysisView(request: RemoveAnalysisView): Promise<FileAnalysis> {
     return this.#json("remove_analysis_view", request);
   }
 

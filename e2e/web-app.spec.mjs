@@ -132,6 +132,30 @@ const api = (op, body = {}) =>
     [op, body],
   );
 
+/** A real file collection with one analysis table and fourteen rows. */
+async function chartWorkspace(name) {
+  const root = mkdtempSync(join(tmpdir(), `oikome-${name}-`));
+  const csv = join(root, "spending.csv");
+  const rows = ["date,category,amount,title"];
+  for (let day = 1; day <= 14; day++) {
+    rows.push(`2026-01-${String(day).padStart(2, "0")},${day % 2 ? "Eating out" : "Groceries"},${day * 2}.50,Lunch ${day}`);
+  }
+  writeFileSync(csv, rows.join("\n") + "\n");
+  await api("view_in_place", { path: root, name });
+  await api("build_analysis", { space: name, tables: ["spending"] });
+  return { name, root, csv };
+}
+
+async function removeChartWorkspace(workspace) {
+  const info = await api("node_info");
+  const cards = (info.homeCards ?? []).filter((card) => card.chart?.space !== workspace.name);
+  if (cards.length !== (info.homeCards ?? []).length) await api("set_home_cards", { cards });
+  await api("drop_space", { space: workspace.name });
+  rmSync(workspace.root, { recursive: true, force: true });
+}
+
+const chartCard = (info, name, view) => info.homeCards?.find((card) => card.chart?.space === name && (!view || card.chart.view === view));
+
 /** A real local HTTP release of an official package, with no mocks in the app. */
 async function serveRegistry() {
   registryRoot = mkdtempSync(join(tmpdir(), "oikome-registry-"));
@@ -1422,6 +1446,336 @@ test("Home is arranged in place: a card is dragged, widened, taken off and put b
         .evaluateAll((slots) => slots.map((slot) => getComputedStyle(slot).getPropertyValue("--span").trim())),
     )
     .toEqual(["12", "4", "7", "5", "7", "5"]);
+});
+
+test("saved charts are added to Home and published as snapshots", async () => {
+  const workspace = await chartWorkspace("chart-home-one");
+  /** The one Home button of the analysis page, in each of its four states. */
+  const homeButton = (name) => page.locator(".screen-explorer__actions").getByRole("button", { name, exact: true });
+  const oldOnHome = page.getByText("Home shows an older version", { exact: true });
+  try {
+    // 1. A saved chart not on Home: Publish to Home, then follow the toast to Home.
+    await page.goto(`${base}/collections/${workspace.name}?view=analysis&table=spending`);
+    await homeButton("Publish to Home").click();
+    await expect(page.locator(".screen-explorer__toasts")).toContainText("Published to Home");
+    // On Home and as published: Published ⌄, a quieter button with a menu.
+    await expect(homeButton("Published")).toBeVisible();
+    await expect(homeButton("Published")).toHaveClass(/oik-button--secondary/);
+    await expect(homeButton("Publish to Home")).toHaveCount(0);
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await expect(page).toHaveURL(`${base}/`);
+    await expect(page.getByRole("region", { name: "Default Chart", exact: true })).toBeVisible();
+    let analysis = await api("file_analysis", { space: workspace.name });
+    const defaultView = analysis.tables[0].views[0].id;
+    expect(chartCard(await api("node_info"), workspace.name, defaultView)).toBeTruthy();
+
+    // 2. Save another chart and add it through Arrange, grouped by its table.
+    await page.goto(`${base}/collections/${workspace.name}?view=analysis&table=spending`);
+    await page.getByRole("button", { name: "New Chart", exact: true }).click();
+    await page.getByRole("button", { name: "Save…", exact: true }).click();
+    await page.getByRole("dialog", { name: "Save Chart" }).getByLabel("Chart name").fill("Eating out by month");
+    await page.getByRole("dialog", { name: "Save Chart" }).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Actions for Eating out by month" })).toBeVisible();
+    await expect(homeButton("Publish to Home")).toHaveClass(/oik-button--primary/);
+    // Not on Home, with a change not saved: Save and Publish, beside the primary Save.
+    await page.getByLabel("Chart Type").selectOption("bar");
+    await expect(homeButton("Save and Publish")).toHaveClass(/oik-button--secondary/);
+    await expect(homeButton("Save")).toHaveClass(/oik-button--primary/);
+    await page.getByRole("button", { name: "Discard Changes", exact: true }).click();
+    await expect(homeButton("Publish to Home")).toBeVisible();
+    analysis = await api("file_analysis", { space: workspace.name });
+    const view = analysis.tables[0].views.find((candidate) => candidate.name === "Eating out by month").id;
+    await page.goto(`${base}/`);
+    await page.getByRole("button", { name: "Arrange", exact: true }).click();
+    await page.getByRole("button", { name: "Add a Card", exact: true }).click();
+    const choices = page.getByRole("dialog", { name: "Add a Card" });
+    await expect(choices.getByText(`${workspace.name}.spending`, { exact: true })).toBeVisible();
+    await choices.getByRole("listitem").filter({ hasText: "Eating out by month" }).getByRole("button", { name: "Add", exact: true }).click();
+    await expect(choices.getByRole("listitem").filter({ hasText: "Eating out by month" }).getByText("On Home", { exact: true })).toBeVisible();
+    await choices.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    const card = page.getByRole("region", { name: "Eating out by month", exact: true });
+    await expect(card).toBeVisible();
+    const publishedBefore = chartCard(await api("node_info"), workspace.name, view);
+    expect(JSON.parse(publishedBefore.chart.config).chart).toBe("column");
+    expect(publishedBefore.chart.savedAtMs).toBeGreaterThan(0);
+
+    // 3. Saving a line chart does not change the snapshot; Republish does.
+    await card.getByRole("link", { name: "Eating out by month", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/collections/${workspace.name}\\?.*chart=${view}`));
+    await expect(homeButton("Published")).toBeVisible();
+    await page.getByLabel("Chart Type").selectOption("line");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(homeButton("Republish")).toHaveClass(/oik-button--primary/);
+    await expect(oldOnHome).toBeVisible();
+    expect(JSON.parse((await api("file_analysis", { space: workspace.name })).tables[0].views.find((candidate) => candidate.id === view).config).chart).toBe("line");
+    expect(JSON.parse(chartCard(await api("node_info"), workspace.name, view).chart.config).chart).toBe("column");
+    await homeButton("Republish").click();
+    await expect(page.locator(".screen-explorer__toasts")).toContainText("Republished to Home");
+    await expect(homeButton("Published")).toBeVisible();
+    await expect(oldOnHome).toHaveCount(0);
+    await expect.poll(async () => JSON.parse(chartCard(await api("node_info"), workspace.name, view).chart.config).chart).toBe("line");
+
+    // 4. On Home with a change not saved: Republish saves it, then publishes it.
+    await page.getByLabel("Chart Type").selectOption("area");
+    await expect(homeButton("Republish")).toHaveClass(/oik-button--secondary/);
+    await expect(oldOnHome).toBeVisible();
+    await homeButton("Republish").click();
+    await expect(page.locator(".screen-explorer__toasts")).toContainText("Republished to Home");
+    await expect(homeButton("Published")).toBeVisible();
+    await expect(page.getByText("Edited", { exact: true })).toHaveCount(0);
+    await expect.poll(async () => JSON.parse((await api("file_analysis", { space: workspace.name })).tables[0].views.find((candidate) => candidate.id === view).config).chart).toBe("area");
+    await expect.poll(async () => JSON.parse(chartCard(await api("node_info"), workspace.name, view).chart.config).chart).toBe("area");
+
+    // Published ⌄ says when, offers View Home and Remove from Home, and never Republish.
+    await homeButton("Published").click();
+    const publishedMenu = page.getByRole("menu");
+    await expect(publishedMenu.getByText(/^Published /)).toBeVisible();
+    await expect(publishedMenu.getByRole("menuitem")).toHaveText(["View Home", "Remove from Home"]);
+    await publishedMenu.getByRole("menuitem", { name: "View Home", exact: true }).click();
+    const publishedId = chartCard(await api("node_info"), workspace.name, view).id;
+    await expect(page).toHaveURL(`${base}/?chart=${encodeURIComponent(publishedId)}`);
+    await expect(page.getByRole("region", { name: "Eating out by month", exact: true })).toHaveClass(/is-highlighted/);
+
+    // 5. The title opens that saved chart again, with the way back to Home;
+    //    another page of the collection leaves the way back behind.
+    await page.goto(`${base}/`);
+    await page.getByRole("region", { name: "Eating out by month", exact: true }).getByRole("link", { name: "Eating out by month", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Actions for Eating out by month" })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/collections/${workspace.name}\\?.*chart=${view}`));
+    const backHome = page.getByRole("link", { name: "Back to Home", exact: true });
+    await expect(backHome).toBeVisible();
+    await page.getByRole("radio", { name: "Files", exact: true }).click();
+    await expect(backHome).toHaveCount(0);
+    await page.getByRole("radio", { name: "Analysis", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Actions for Default Chart" })).toBeVisible();
+    await expect(backHome).toHaveCount(0);
+    await page.goto(`${base}/`);
+    await page.getByRole("region", { name: "Eating out by month", exact: true }).getByRole("link", { name: "Eating out by month", exact: true }).click();
+    await expect(backHome).toBeVisible();
+    // Phones keep one column.
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect((await sideways()).over).toBeLessThanOrEqual(0);
+    await backHome.click();
+    await expect(page).toHaveURL(`${base}/`);
+    const phoneCard = page.getByRole("region", { name: "Eating out by month", exact: true });
+    await expect(phoneCard).toBeVisible();
+    await expect(phoneCard.getByRole("button", { name: "Actions for Eating out by month", exact: true })).toBeVisible();
+    expect((await sideways()).over).toBeLessThanOrEqual(0);
+    const bounds = await phoneCard.boundingBox();
+    expect(bounds.width).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Remove from Home, from Published ⌄: at once, no question; the button is Publish to Home again.
+    await page.goto(`${base}/collections/${workspace.name}?view=analysis&table=spending&chart=${view}`);
+    await homeButton("Published").click();
+    await page.getByRole("menuitem", { name: "Remove from Home", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(homeButton("Publish to Home")).toBeVisible();
+    await expect.poll(async () => chartCard(await api("node_info"), workspace.name, view)).toBeUndefined();
+  } finally {
+    await removeChartWorkspace(workspace);
+  }
+});
+
+test("Home chart cards outlive deleted charts and report a missing table", async () => {
+  const workspace = await chartWorkspace("chart-home-two");
+  try {
+    let analysis = await api("file_analysis", { space: workspace.name });
+    const first = analysis.tables[0].views[0];
+    const second = (await api("save_analysis_view", {
+      space: workspace.name,
+      table: "spending",
+      name: "Second chart",
+      config: first.config,
+      publish: false,
+    })).tables[0].views.find((view) => view.name === "Second chart");
+    await api("publish_home_chart", { space: workspace.name, table: "spending", id: first.id });
+    await api("publish_home_chart", { space: workspace.name, table: "spending", id: second.id });
+
+    // 6a. Removing only the chart leaves its published snapshot on Home.
+    await page.goto(`${base}/collections/${workspace.name}?view=analysis&table=spending&chart=${first.id}`);
+    await page.getByRole("button", { name: "Actions for Default Chart" }).click();
+    await page.getByRole("menuitem", { name: "Remove Chart…" }).click();
+    const keepCard = page.getByRole("dialog", { name: "Remove the chart Default Chart?" });
+    await expect(keepCard.getByLabel("Also remove from Home")).not.toBeChecked();
+    await keepCard.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect.poll(async () => chartCard(await api("node_info"), workspace.name).chart.view).toBeNull();
+    await page.goto(`${base}/`);
+    const orphan = page.getByRole("region", { name: "Default Chart", exact: true });
+    await expect(orphan).toBeVisible();
+    await expect(orphan.locator("canvas")).toBeVisible();
+    // Its chart deleted, the card's menu only opens it in Analysis or takes it off Home.
+    await orphan.getByRole("button", { name: "Actions for Default Chart", exact: true }).click();
+    await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Open in Analysis", "Remove from Home"]);
+    await page.keyboard.press("Escape");
+
+    // The orphaned snapshot opens as an unsaved chart and saving re-links it.
+    await orphan.getByRole("link", { name: "Default Chart", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/collections/${workspace.name}\\?.*home_card=chart`));
+    await expect(page.getByText("Not Saved", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Save…", exact: true }).click();
+    await page.getByRole("dialog", { name: "Save Chart" }).getByLabel("Chart name").fill("Restored chart");
+    await page.getByRole("dialog", { name: "Save Chart" }).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Actions for Restored chart" })).toBeVisible();
+    analysis = await api("file_analysis", { space: workspace.name });
+    const restored = analysis.tables[0].views.find((view) => view.name === "Restored chart");
+    await expect.poll(async () => chartCard(await api("node_info"), workspace.name).chart.view).toBe(restored.id);
+
+    // 6b. The card menu edits, removes, or deletes; deletion takes the card too.
+    await page.goto(`${base}/`);
+    const secondCard = page.getByRole("region", { name: "Second chart", exact: true });
+    const secondActions = secondCard.getByRole("button", { name: "Actions for Second chart", exact: true });
+    await secondActions.click();
+    await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Edit Chart", "Remove from Home", "Delete Chart…"]);
+    await page.getByRole("menuitem", { name: "Edit Chart", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/collections/${workspace.name}\\?.*chart=${second.id}`));
+    await expect(page.getByRole("button", { name: "Actions for Second chart" })).toBeVisible();
+    await page.getByRole("link", { name: "Back to Home", exact: true }).click();
+    await expect(page).toHaveURL(`${base}/`);
+    await secondActions.click();
+    await page.getByRole("menuitem", { name: "Delete Chart…", exact: true }).click();
+    const removeBoth = page.getByRole("dialog", { name: "Delete the chart Second chart?" });
+    await expect(removeBoth).toContainText("Its card will be removed from Home too. This can't be undone.");
+    await removeBoth.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(secondCard).toHaveCount(0);
+    await expect.poll(async () => chartCard(await api("node_info"), workspace.name, second.id)).toBeUndefined();
+
+    // 7. Removing the source file keeps the card's place and offers removal.
+    rmSync(workspace.csv);
+    await api("refresh_space", { space: workspace.name });
+    await page.goto(`${base}/`);
+    const missing = page.getByRole("region", { name: "Default Chart", exact: true });
+    await expect(missing).toContainText("This chart's table no longer exists.");
+    await missing.getByRole("button", { name: "Remove from Home", exact: true }).click();
+    await expect(missing).toHaveCount(0);
+  } finally {
+    await removeChartWorkspace(workspace);
+  }
+});
+
+test("a new chart saves and adds in one step; Home tables fit their rows", async () => {
+  const workspace = await chartWorkspace("chart-home-three");
+  try {
+    await page.goto(`${base}/collections/${workspace.name}?view=analysis&table=spending`);
+    await page.getByRole("button", { name: "New Chart", exact: true }).click();
+    await page.getByRole("button", { name: "Save and Publish", exact: true }).click();
+    const save = page.getByRole("dialog", { name: "Save Chart" });
+    await save.getByLabel("Chart name").fill("All spending");
+    await save.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator(".screen-explorer__toasts")).toContainText("Published to Home");
+    const analysis = await api("file_analysis", { space: workspace.name });
+    const view = analysis.tables[0].views.find((candidate) => candidate.name === "All spending");
+    expect(view).toBeTruthy();
+    expect(chartCard(await api("node_info"), workspace.name, view.id)).toBeTruthy();
+
+    // A raw table shows six rows that fit and says how many remain.
+    await api("save_analysis_view", {
+      space: workspace.name,
+      table: "spending",
+      id: view.id,
+      name: view.name,
+      config: JSON.stringify({ chart: "table", time: null, dimensions: [], pivots: [], metrics: [], filters: [], metricFilters: [], sort: [], limit: null }),
+      publish: true,
+    });
+    await page.goto(`${base}/`);
+    const card = page.locator("section.screen-home-chart[aria-label='All spending']");
+    await expect(card.locator("tbody tr")).toHaveCount(6);
+    await expect(card).toContainText("8 more rows");
+    expect(await card.evaluate((element) => element.closest(".screen-slot").style.getPropertyValue("--span").trim())).toBe("6");
+    await expect(card.getByRole("slider")).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Full Screen" })).toHaveCount(0);
+
+    // More than eight saved charts makes the choices searchable.
+    for (let n = 1; n <= 9; n++) {
+      await api("save_analysis_view", {
+        space: workspace.name,
+        table: "spending",
+        name: `Chart ${n}`,
+        config: view.config,
+        publish: false,
+      });
+    }
+    await page.getByRole("button", { name: "Arrange", exact: true }).click();
+    await page.getByRole("button", { name: "Add a Card", exact: true }).click();
+    const choices = page.getByRole("dialog", { name: "Add a Card" });
+    await choices.getByLabel("Search charts").fill("Chart 8");
+    await expect(choices.getByRole("listitem").filter({ hasText: "Chart 8" })).toHaveCount(1);
+    await expect(choices.getByRole("listitem").filter({ hasText: "Chart 7" })).toHaveCount(0);
+  } finally {
+    await removeChartWorkspace(workspace);
+  }
+});
+
+test("Home drills without saving, steps back, and resets on reload", async () => {
+  const workspace = await chartWorkspace("chart-home-drill");
+  /** The grain of the next chart the page asks the node for, for this workspace. */
+  const nextGrain = () =>
+    page
+      .waitForRequest((request) => request.url().endsWith("/api/analysis_chart") && request.postDataJSON()?.space === workspace.name)
+      .then((request) => request.postDataJSON().spec.time?.grain);
+  try {
+    const analysis = await api("file_analysis", { space: workspace.name });
+    const view = analysis.tables[0].views[0];
+    expect(JSON.parse(view.config).time.grain).toBe("month");
+    await api("publish_home_chart", { space: workspace.name, table: "spending", id: view.id });
+    let asked = nextGrain();
+    await page.goto(`${base}/`);
+    expect(await asked).toBe("month");
+    const card = page.getByRole("region", { name: "Default Chart", exact: true });
+    const canvas = card.locator("canvas");
+    await expect(canvas).toBeVisible();
+
+    // The published month; a click on it opens the same drill menu as Analysis.
+    // The menu closes when the page scrolls, as Home's other cards may make
+    // it do while they load: the click is made again until the menu stays.
+    const zoomIn = page.getByRole("menuitem", { name: "Drill Down to 2026-01", exact: true });
+    const openDrill = async () => {
+      await card.scrollIntoViewIfNeeded();
+      await expect(async () => {
+        const box = await canvas.boundingBox();
+        await canvas.click({ position: { x: Math.round(box.width / 2), y: Math.round(box.height * 0.65) } });
+        await expect(zoomIn).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 20_000 });
+    };
+    await page.waitForLoadState("networkidle");
+    await openDrill();
+    asked = nextGrain();
+    await zoomIn.click();
+    expect(await asked).toBe("day");
+    const path = card.getByRole("navigation", { name: "Drill path" });
+    await expect(path).toContainText("2026-01");
+    await expect(path.getByRole("button", { name: "All", exact: true })).toBeVisible();
+    // The drill is the card's own: Home and the chart are as published.
+    expect(JSON.parse(chartCard(await api("node_info"), workspace.name, view.id).chart.config).time.grain).toBe("month");
+    expect(JSON.parse((await api("file_analysis", { space: workspace.name })).tables[0].views[0].config).time.grain).toBe("month");
+
+    // The path steps back to the published month.
+    asked = nextGrain();
+    await path.getByRole("button", { name: "All", exact: true }).click();
+    expect(await asked).toBe("month");
+    await expect(path).toHaveCount(0);
+
+    // Drilled again, a reload shows the card as published.
+    await expect(canvas).toBeVisible();
+    await openDrill();
+    await zoomIn.click();
+    await expect(path).toContainText("2026-01");
+    asked = nextGrain();
+    await page.reload();
+    expect(await asked).toBe("month");
+    await expect(card.locator("canvas")).toBeVisible();
+    await expect(card.getByRole("navigation", { name: "Drill path" })).toHaveCount(0);
+
+    // Remove from Home, from the card's menu: at once, and the chart stays.
+    await card.getByRole("button", { name: "Actions for Default Chart", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Remove from Home", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    expect(chartCard(await api("node_info"), workspace.name, view.id)).toBeUndefined();
+    expect((await api("file_analysis", { space: workspace.name })).tables[0].views[0].id).toBe(view.id);
+  } finally {
+    await removeChartWorkspace(workspace);
+  }
 });
 
 test("a place picked on this computer keeps new collections", async () => {

@@ -4,7 +4,7 @@
 
 ## Background and Problem
 
-Conclusion: the apps face users only. They are "my data center", and Home is a dashboard that plugins can add cards to. There are no operations or developer pages; those stay in the command line. For now the focus is a personal private data center; member roles come later.
+Conclusion: the apps face users only. They are "my data center", and Home is a dashboard that plugins can add cards to. There are no operations or developer pages; those stay in the command line. For now the focus is a personal private data center; family members are contacts who receive shares, and teams come later, with payments.
 
 - **The state when the work began (2026-11-01):** `web/` was the browser node of phase 3.2, wrapping `oikome-wasm` with duckdb-wasm, IndexedDB and WebRTC. The page showed only a DID, and SQL had to be typed into the browser's developer console. A Full Node could be managed only with the `oikome sql` command line; there was no web entry point. The web app has since reached M2 (see Milestones).
 - **Problem:** Oikome is meant as a private data center for individuals, families and small teams, but at the time only developers who write SQL and understand Spaces and UCANs could use it. Owners could not easily browse their own data or look at it on their phones, and friends could not safely receive a share.
@@ -13,13 +13,13 @@ Conclusion: the apps face users only. They are "my data center", and Home is a d
 
 ## Target Users and Core Scenarios
 
-For now the focus is a personal private data center. The apps serve only the data's owner, on their own computer and phone. Friends use them only when receiving a share. Family members (member roles) come later. Documentation and debugging tools for plugin developers are not in the apps.
+For now the focus is a personal private data center. The apps serve only the data's owner, on their own computer and phone. Friends use them only when receiving a share. Family members are contacts who receive shares; teams come later, with payments. Documentation and debugging tools for plugin developers are not in the apps.
 
 | User | Who | What they do most | How they get in |
 | --- | --- | --- | --- |
 | Data owner (primary) | Whoever installed Oikome, with an always-on computer or NAS; may not know databases | Connect apps, browse and search their data, install dashboard plugins, control what AI can see, share with friends | A browser on the computer opens the local web page; a phone with the Oikome app can also look once paired by QR code |
 | Friend | Has an Oikome data center of their own | Accepts shares and sees the shared collections in their own data center | Adds the invite code on their own Sharing page and accepts it |
-| Family member (later) | Not technical; only wants to look and find | Sees the dashboards and collections the owner granted them | Member roles are designed later |
+| Family member | Not technical; only wants to look and find | A contact: sees the collections shared with them, in their own Oikome | No member roles; teams come later |
 
 Core scenarios:
 
@@ -113,10 +113,11 @@ A plugin package can offer independent Dashboard cards, source configuration, pr
 | Source | Offers setup through a connector already present in the node | The existing connector in the Full Node | Declarative configuration only; third-party connector code is not loaded |
 | Content / Preview | Makes a picture of a file Oikome does not show itself (a RAW file's stored JPEG) | A WebAssembly sandbox in the node: each file in an instance of its own, given that one file to read and nothing else (PR 32) | Available: RAW Preview (official), and any installed package with a preview entry |
 | MCP client | Provides a manual command or declarative JSON/TOML setup | Oikome's generic configuration writer on the owner's computer | Available for CLI adapters |
+| Publish (planned, #43) | Publishes content and articles written in Oikome | The host and the plugin sandbox, by format | Planned |
 
 **Manifest and data contract:** `oikome-plugin.json` names the package, publisher and version, with independent `cards`, `sources`, `preview` and `mcpClients` lists and translations. A package also chooses one `category` and may declare free-form `tags`. Categories describe what a plugin is about, independently of the fixed capabilities Oikome knows how to run. The independent plugin repository owns the category list and its names in every app language, and the release catalog carries them to Plugins, which offers a category filter beside the capability groups. Adding a category needs no application change. A card declares its entry, dimensions, data shape and required column kinds rather than hard-coded collection names. When the owner adds a card, Oikome offers matching collections and grants only the chosen ones. Current grants are whole collections shared by cards in the package; automatic contract matching and per-view grants remain future work.
 
-**Runtime boundaries:** Dashboard code runs in an isolated iframe without network, storage or app API access. The host reads as the plugin through the Rust authorization layer and records reads in Activity. Source declarations execute no package code and use existing connector rules. A preview's code (a WebAssembly component named by the preview's `entry`) runs in the node's sandbox, once per file: it can read the one file it is given and nothing else (no other file, no network, no environment, no clock), within 256 MB of memory, 5 seconds and 64 MB of result; one that needs more is stopped and the file is shown without a preview. Code that asks for anything else is refused when the package is installed. Official and third-party packages run the same way. A preview without an entry is a declaration only. MCP adapters can write only the declared client configuration after an explicit owner action; they never inherit Dashboard grants or choose a model/profile.
+**Runtime boundaries:** Dashboard code runs in an isolated iframe without network, storage or app API access. The host reads as the plugin through the Rust authorization layer and records reads in Activity. Source declarations execute no package code and use existing connector rules. A preview's code (a WebAssembly component named by the preview's `entry`) runs in the node's sandbox, once per file: it can read the one file it is given and nothing else (no other file, no network, no environment, no clock), within 256 MB of memory, 5 seconds and 64 MB of result; one that needs more is stopped and the file is shown without a preview. Code that asks for anything else is refused when the package is installed. Official and third-party packages run the same way. A preview without an entry is a declaration only. MCP adapters can write only the declared client configuration after an explicit owner action; they never inherit Dashboard grants or choose a model/profile. A later stage (#42) lets plugins reach declared HTTPS domains with the owner's approval: the node makes the request, local and loopback addresses are refused, secrets stay with the node, access is logged, and a source that also reaches the network says so prominently.
 
 **Current official packages:** Spending by Category and Photo Memories cards; flomo HTML import plus an optional Recent Notes card; Notion page and database synchronization; Kimi Code, Codex and Claude Code CLI adapters. The independent [oikome-plugins](https://github.com/oikome/oikome-plugins) repository publishes these official packages. Plugins browses its release index, and the node verifies the selected ZIP's size, SHA-256 and manifest before ordinary installation. RAW Preview and other complex format renderers remain external official packages, not bundled by default: RAW Preview's package and the source of its code are in that repository, and the main repository holds the sandbox, the contract a preview is built against and a small preview plugin for its own tests.
 
@@ -234,14 +235,14 @@ A milestone starts only once its gate phases are done; no skipping (architecture
 | M2 Connect | Sources page and sync status, Home dashboard and built-in cards, dashboard plugins v1 and plugin grants, accepting invites, lending compute | 3.5, M1c | ✅ |
 | M3 Find | Full-text search, photo and note views, MCP Access page, MCP over HTTP | 3.3, M2 | ✅ |
 | M4 Extend | Borrowed compute: big summaries on Home worked out on a computer a contact lends you, only for collections shared with them (third-party plugins and the plugin directory come later, one plugin at a time) | 3.4b, 3.6, M3 | ✅ |
-| M5 Pay | Pricing, payment plugins, buyers, orders in Activity | 3.8, M4 | Not started; last, with third-party plugins |
-| M6 Desktop app | Install Oikome and run it without a command line, on macOS, Windows and Linux | M4 | Not started |
+| M5 Pay | Pricing, payment plugins, buyers, orders in Activity | 3.8, M4 | Not started; P2 |
+| M6 Desktop app | Install Oikome and run it without a command line, on macOS, Windows and Linux | M4 | Not started; P0 |
 | M7 Phone app and devices | Pair a phone by QR code and read Home and collections on it, away from home too (with 3.12) | M6, 3.12 | Not started |
 | M8 Languages | Use the apps in Chinese and other languages | M1c | Done |
-| M9 Family | Give family members their own identity and what each may see | M4 | Not started |
-| M10 Plugins from others | Install source, card and Content/Preview plugins other people make, one at a time, signed, from an independent plugin library | M4 | Not started; last, with M5 |
+| M9 Family | Give family members their own identity and what each may see | M4 | Not planned (family members are contacts) |
+| M10 Plugins from others | Install source, card and Content/Preview plugins other people make, one at a time, signed, from an independent plugin library | M4 | Not started; P2 |
 
-**Order (2026-11-27).** Phase numbers are not the order. Done through PR 36; PR 37 adds a Notion data source and plugin categories. Then family (M9, PR 38), M5 payments and M10 third-party plugins (PR 39). The desktop (M6) and phone (M7) apps come last, once the features are complete; security mode (3.7), WebDAV (3.13) and media recognition (K4) are not planned. See [the roadmap](roadmap.md) and [the analysis plan](data-analysis.md).
+**Order (2026-12-01).** Phase numbers are not the order, and stages are no longer numbered ahead. Done through PR 36 and the Notion data source (#44). P0: DuckDB 2.0 readiness, charts on Home and the desktop app (M6); P1: plugins reaching the network and Notion and flomo as true plugins, the phone app (M7), table semantics, invites delivered directly; P2: contact groups, the big screen, M5 payments, M10 plugins from others and teams. Family (M9), security mode (3.7), WebDAV (3.13) and media recognition (K4) are not planned. See [the roadmap](roadmap.md) and [the analysis plan](data-analysis.md).
 
 Device pairing comes with the phone app (M7). The smart home reference plugin also depends on which phase the Home Assistant source lands in (see Open Questions).
 
@@ -297,7 +298,7 @@ The apps are the apps track of architecture §14.1: they run beside the core pha
 ## Open Questions
 
 - [ ] What are the apps called?
-- [x] For now a personal private data center; member roles come later.
+- [x] For now a personal private data center; family members are contacts, and teams come later.
 - [ ] Data contract: in M2 the manifest declares the shape and the owner picks collections at install. Should matching by schema come later? Who maintains common contracts, such as sensor readings?
 - [ ] How real-time does smart home need to be: are scheduled pulls every few minutes enough, or should sources support push?
 - [ ] Which phase gets the Home Assistant source? The first batch in 3.5 is only files and flomo.

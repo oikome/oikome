@@ -47,3 +47,37 @@ test("an owner reviews fields and creates a derived analysis without changing th
     rmSync(parent, { recursive: true, force: true });
   }
 });
+
+
+test("an edited chart saves and publishes to Home, then comes off Home", async ({ page }) => {
+  test.setTimeout(120_000);
+  const parent = mkdtempSync(join(tmpdir(), "oikome-analysis-home-"));
+  const running = await launchAcceptance({ root: join(parent, "workspace"), analysed: true });
+  try {
+    await page.goto(running.loginLink);
+    const call = (operation, body = {}) => page.evaluate(async ([operation, body]) => {
+      const response = await fetch(`/api/${operation}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response.json();
+    }, [operation, body]);
+    await page.goto(`${running.base}/collections/household?view=analysis&table=spending`);
+    await page.getByLabel("Chart Type").selectOption("line");
+    await page.getByRole("button", { name: "Save and Publish", exact: true }).click();
+    await expect(page.locator(".screen-explorer__toasts")).toContainText("Published to Home");
+    const info = await call("node_info");
+    const card = info.homeCards.find((card) => card.chart?.space === "household" && card.chart.table === "spending");
+    expect(card).toBeTruthy();
+    expect(JSON.parse(card.chart.config).chart).toBe("line");
+    await page.getByRole("button", { name: "Published", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Remove from Home", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Publish to Home", exact: true })).toBeVisible();
+    await expect.poll(async () => (await call("node_info")).homeCards.some((candidate) => candidate.id === card.id)).toBe(false);
+  } finally {
+    await running.stop();
+    rmSync(parent, { recursive: true, force: true });
+  }
+});

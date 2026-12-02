@@ -28,6 +28,7 @@ import {
 import type { AnalysisSource, AnalysisTable, ColumnType, DatasetFacts, FileAnalysis } from "@oikome/client";
 import { useAction, useClient, useLoad } from "../data";
 import { homeRelative } from "../format";
+import { navigate, useLocation } from "../router";
 import { TransferProgress } from "../progress";
 import { since } from "./Sources";
 import { strings } from "../strings";
@@ -357,11 +358,15 @@ function RemoveTable({
 function TableView({
   space,
   table,
+  chart,
+  homeCard,
   onChange,
   onReload,
 }: {
   space: string;
   table: AnalysisTable;
+  chart: string | null;
+  homeCard: string | null;
   onChange: (next: FileAnalysis) => void;
   onReload: () => void;
 }) {
@@ -411,7 +416,7 @@ function TableView({
       )}
 
       {/* Exploring needs the rows: nothing to explore while the table can't be read. */}
-      {readable && <Explorer space={space} table={table} onChange={onChange} />}
+      {readable && <Explorer space={space} table={table} chart={chart} homeCard={homeCard} onChange={onChange} />}
 
       {table.fields.length > 0 && (
         <Group title={a.fields} footnote={a.fieldsNote}>
@@ -561,10 +566,21 @@ function DecimalDigits({
   );
 }
 
-export function AnalysisView({ space }: { space: string }) {
+export function AnalysisView({ space, table, chart, homeCard }: { space: string; table: string | null; chart: string | null; homeCard: string | null }) {
   const client = useClient();
+  const { path, query } = useLocation();
   const analysis = useLoad(() => client.fileAnalysis({ space }), [space]);
-  const [picked, setPicked] = useState<string>();
+  const [picked, setPicked] = useState<string | undefined>(table ?? undefined);
+  // Another table: the address follows it, and a chart or Home card it was
+  // opened for (and its way back to Home) is left behind.
+  const chooseTable = (name: string) => {
+    setPicked(name);
+    const to = new URLSearchParams(query);
+    to.set("table", name);
+    to.delete("home_card");
+    to.delete("chart");
+    navigate(`${path}?${to}`, { replace: true, keepScroll: true });
+  };
   const [picking, setPicking] = useState(false);
   const [fresh, setFresh] = useState<FileAnalysis>();
   const data = fresh ?? analysis.data;
@@ -615,7 +631,7 @@ export function AnalysisView({ space }: { space: string }) {
           <Segmented
             label={a.tables}
             value={current.name}
-            onChange={setPicked}
+            onChange={chooseTable}
             options={data.tables.map((t) => ({ value: t.name, label: t.name }))}
           />
         )}
@@ -631,6 +647,8 @@ export function AnalysisView({ space }: { space: string }) {
         key={current.name}
         space={space}
         table={current}
+        chart={chart}
+        homeCard={homeCard}
         onChange={setFresh}
         onReload={() => {
           setFresh(undefined);

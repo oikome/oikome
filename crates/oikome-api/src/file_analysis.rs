@@ -49,8 +49,9 @@ use crate::analysis::schema_profile;
 use crate::datasets::{capability_of, kind_of};
 use crate::{
     AnalysisPoint, AnalysisSource, AnalysisSummary, AnalysisTable, AnalysisTableRef, AnalysisView,
-    AnalysisViewRef, Api, ApiError, BuildAnalysis, Caller, ChartSpec, ColumnType, ErrorCode,
-    FieldRole, FileAnalysis, SaveAnalysisView, SetAnalysisField, SetAnalysisType, SpaceRef,
+    Api, ApiError, BuildAnalysis, Caller, ChartSpec, ColumnType, ErrorCode, FieldRole,
+    FileAnalysis, RemoveAnalysisView, SaveAnalysisView, SetAnalysisField, SetAnalysisType,
+    SpaceRef,
 };
 
 /// The most views kept with a table, and the size of each.
@@ -1310,6 +1311,20 @@ impl Api {
         Ok((schema, roles))
     }
 
+    pub(crate) fn analysis_view_for_home(
+        &self,
+        space: &str,
+        table: &str,
+        id: &str,
+    ) -> Result<AnalysisView, ApiError> {
+        self.kept(space)?
+            .tables
+            .get(table)
+            .and_then(|table| table.views.iter().find(|view| view.id == id))
+            .map(shown_view)
+            .ok_or_else(|| ApiError::not_found(format!("{table} has no view {id}")))
+    }
+
     /// Keep a view with its analysis table: a new one, or one saved before
     /// (by its id) under a new name or with a new description.
     pub async fn save_analysis_view(
@@ -1320,7 +1335,15 @@ impl Api {
         caller.require_owner()?;
         self.refresh()?;
         self.in_place_of(&req.space)?;
-        self.keep_view(
+        if let Some(card) = &req.home_card {
+            self.check_home_card_for_save(card)?;
+        } else if req.publish.unwrap_or(false) {
+            // A card attached above is published in place; otherwise
+            // publishing may add one, so Home's room is checked before the
+            // chart is kept, not after.
+            self.check_home_room(&req.space, &req.table, req.id.as_deref())?;
+        }
+        let saved = self.keep_view(
             &req.space,
             &req.table,
             req.id.as_deref(),
@@ -1328,6 +1351,12 @@ impl Api {
             &req.config,
             None,
         )?;
+        if let Some(card) = &req.home_card {
+            self.attach_home_card(card, &saved)?;
+        }
+        if req.publish.unwrap_or(false) {
+            self.publish_home_snapshot(&req.space, &req.table, &saved)?;
+        }
         self.follow_files(&req.space, &[]).await
     }
 
@@ -1432,7 +1461,7 @@ impl Api {
     pub async fn remove_analysis_view(
         &self,
         caller: &Caller,
-        req: AnalysisViewRef,
+        req: RemoveAnalysisView,
     ) -> Result<FileAnalysis, ApiError> {
         caller.require_owner()?;
         self.refresh()?;
@@ -1450,6 +1479,12 @@ impl Api {
             )));
         }
         self.keep(&req.space, &kept)?;
+        self.remove_home_chart(
+            &req.space,
+            &req.table,
+            &req.id,
+            req.from_home.unwrap_or(false),
+        )?;
         self.follow_files(&req.space, &[]).await
     }
 

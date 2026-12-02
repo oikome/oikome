@@ -43,6 +43,8 @@ export interface Drawing {
   newest?: boolean;
   /** Whether the chart fills the screen: then the wheel zooms, and both axes have a slider. */
   full?: boolean;
+  /** Tooltips stay available, but drilling, panning, zooming and sliders do not. */
+  readOnly?: boolean;
   /** What the values are, for the value axis, when there is no legend. */
   valueName?: string;
   /** Said in the middle of the chart when nothing in it can be drawn: no earlier period to compare with. */
@@ -223,7 +225,7 @@ function option(drawing: Drawing, host: HTMLElement): echarts.EChartsCoreOption 
   // under the axis (beside it for bars) shows the part seen when there are
   // many groups, and always on the whole screen, with one for the values too.
   const full = Boolean(drawing.full);
-  const zoomed = drawing.groups.length > ZOOMED || full;
+  const zoomed = !drawing.readOnly && (drawing.groups.length > ZOOMED || full);
   // Columns and bars too many to tell apart open on a part of them: the
   // newest in time's order, else the first; lines show all.
   const count = drawing.groups.length;
@@ -240,8 +242,11 @@ function option(drawing: Drawing, host: HTMLElement): echarts.EChartsCoreOption 
     showDetail: false,
     brushSelect: false,
   };
-  const dataZoom =
-    drawing.groups.length > 1
+  const dataZoom = drawing.readOnly
+    ? Object.keys(part).length > 0
+      ? [{ type: "inside", ...axis, zoomOnMouseWheel: false, moveOnMouseWheel: false, moveOnMouseMove: false }]
+      : undefined
+    : drawing.groups.length > 1
       ? [
           { type: "inside", ...axis, zoomOnMouseWheel: full ? true : "ctrl", moveOnMouseWheel: false, moveOnMouseMove: true },
           ...(zoomed ? [{ ...slider, ...axis, ...(across ? { orient: "vertical", right: 4, width: 16 } : { bottom: 4, height: 16 }) }] : []),

@@ -12,6 +12,7 @@ import type { IconName, TileTone } from "@oikome/ui";
 import type {
   AccessItem,
   HomeCard,
+  HomeChart,
   NodeInfo,
   Plugin,
   PluginCardCapability,
@@ -25,11 +26,13 @@ import { AddCardDialog, CardGrid, settle } from "../arrange";
 import type { CardChoice } from "../arrange";
 import { LatestCard, TotalsCard, hasLatest, hasTotals } from "../cards";
 import { asSentence, useAction, useClient, useLoad } from "../data";
-import { useCountUp } from "../motion";
+import { reducedMotion, useCountUp } from "../motion";
 import { inLanguage, PluginCard, pluginCardKey, previewColumnTypes } from "../plugins";
 import { ago, bytes, shortId } from "../format";
 import { ScreenHeader } from "../parts";
-import { Link, navigate } from "../router";
+import { HomeChartCard, homeChartWidth } from "./HomeChartCard";
+import type { HomeChartAnalysis } from "./HomeChartCard";
+import { Link, navigate, useLocation } from "../router";
 import { strings } from "../strings";
 import { sentence, who } from "./Activity";
 import { locale } from "../i18n/languages";
@@ -61,6 +64,7 @@ const PLACE_ICONS: Record<StorageSummary["type"], IconName> = {
 
 export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo) => void }) {
   const client = useClient();
+  const { query } = useLocation();
   const spaces = useLoad(() => client.listSpaces(), []);
   const shares = useLoad(() => client.listShares(), []);
   const storages = useLoad(() => client.listStorages(), []);
@@ -77,6 +81,18 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
   const saves = useRef<{ sending: boolean; next?: HomeCard[] }>({ sending: false });
   const arrange = useAction();
   const toast = useToast();
+
+  useEffect(() => {
+    let current = true;
+    client.nodeInfo().then((latest) => {
+      if (current) onInfo(latest);
+    }).catch(() => {
+      // The info already passed to Home remains usable if this refresh fails.
+    });
+    return () => {
+      current = false;
+    };
+  }, [client, onInfo]);
 
   const list = spaces.data ?? [];
   const mine = list.filter((space) => space.kind !== "remote");
@@ -164,7 +180,12 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     { id: "places", label: s.cardPlaces, icon: "nas", width: 5 },
     ...pluginCards.map(({ choice }) => choice),
   ];
-  const choiceOf = (id: string) => available.find((card) => card.id === id);
+  const choiceOf = (id: string) => {
+    const direct = available.find((card) => card.id === id);
+    if (direct) return direct;
+    const chart = order.find((card) => card.id === id)?.chart;
+    return chart ? { id, label: chart.name || strings.explorer.defaultChart, icon: "activity" as const, width: homeChartWidth(chart) } : undefined;
+  };
   const first = [
     "recent",
     "photo",
@@ -175,8 +196,55 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     ...pluginCards.filter(({ plugin }) => plugin.homeByDefault).map(({ choice }) => choice.id),
   ].map((id): HomeCard => ({ id, width: null }));
   const order: HomeCard[] = placed ?? info.homeCards ?? first;
+  const chartCards = order.filter((card): card is HomeCard & { chart: HomeChart } => Boolean(card.chart));
+  const chartSpaces = [...new Set(chartCards.map((card) => card.chart.space))].sort();
+  const chartSpaceKey = chartSpaces.join("\u0000");
+  const [chartVersions, setChartVersions] = useState<Record<string, number>>({});
+  const chartVersionKey = chartSpaces.map((space) => `${space}:${chartVersions[space] ?? 0}`).join("\u0000");
+  const chartAnalyses = useLoad(async () => {
+    const loaded = await Promise.all(chartSpaces.map(async (space): Promise<[string, HomeChartAnalysis]> => {
+      try {
+        return [space, { data: await client.fileAnalysis({ space }) }];
+      } catch (error) {
+        return [space, { error }];
+      }
+    }));
+    return new Map(loaded);
+  }, [chartSpaceKey, chartVersionKey]);
+  const retrySpace = (space: string) => setChartVersions((versions) => ({ ...versions, [space]: (versions[space] ?? 0) + 1 }));
+  const lastPulled = useRef<Map<string, number | null> | undefined>(undefined);
+  useEffect(() => {
+    if (!sources.data) return;
+    const next = new Map(sources.data.map((source) => [source.space, source.pulledAtMs]));
+    const previous = lastPulled.current;
+    lastPulled.current = next;
+    if (!previous) return;
+    for (const [space, pulled] of next) {
+      if (previous.get(space) !== pulled && chartSpaces.includes(space)) retrySpace(space);
+    }
+  }, [sources.data, chartSpaceKey]);
+  useEffect(() => {
+    if (chartSpaces.length === 0) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") sources.reload();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [chartSpaceKey, sources.reload]);
+  const requestedChart = query.get("chart");
+  useEffect(() => {
+    if (!requestedChart || !chartCards.some((card) => card.id === requestedChart)) return;
+    const element = document.getElementById(`home-card-${requestedChart}`);
+    if (!element) return;
+    element.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+    element.classList.add("is-highlighted");
+    const timer = window.setTimeout(() => element.classList.remove("is-highlighted"), 1800);
+    return () => {
+      window.clearTimeout(timer);
+      element.classList.remove("is-highlighted");
+    };
+  }, [requestedChart, chartSpaceKey]);
   const shown = settle(
-    order.map((card) => ({ id: card.id, width: card.width, own: choiceOf(card.id)?.width ?? 6 })),
+    order.map((card) => ({ id: card.id, width: card.width, own: choiceOf(card.id)?.width ?? 6, fill: !card.chart })),
   );
   const spaceOf = (id: string) => mine.find((space) => space.name === id.slice(id.indexOf(":") + 1));
 
@@ -204,6 +272,17 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     saves.current.sending = false;
     if (kept) onInfo(kept);
     setPlaced(undefined);
+    return kept !== undefined;
+  };
+  const removeChartCard = async (card: HomeCard & { chart: HomeChart }) => {
+    const removed = await save(order.filter((candidate) => candidate.id !== card.id));
+    if (removed) toast(strings.explorer.removedFromHome(card.chart.name || strings.explorer.defaultChart));
+  };
+  const chartDeleted = (chart: HomeChart) => {
+    void client.nodeInfo().then((next) => {
+      onInfo(next);
+      toast(strings.explorer.removed(chart.name || strings.explorer.defaultChart));
+    });
   };
   // A change the node turned down goes back, and says why.
   const failed = arrange.error;
@@ -289,6 +368,21 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
                 </ul>
               </Panel>
       );
+    }
+    if (id.startsWith("chart:")) {
+      const card = chartCards.find((candidate) => candidate.id === id);
+      if (card) {
+        return (
+          <HomeChartCard
+            card={card}
+            analysis={chartAnalyses.data?.get(card.chart.space)}
+            revision={chartVersions[card.chart.space] ?? 0}
+            onRetry={() => retrySpace(card.chart.space)}
+            onRemove={() => void removeChartCard(card)}
+            onDeleted={() => chartDeleted(card.chart)}
+          />
+        );
+      }
     }
     if (id.startsWith("plugin:")) {
       const found = pluginCards.find(({ choice }) => choice.id === id);
@@ -434,6 +528,13 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
         <AddCardDialog
           choices={available}
           shown={shown.map((card) => card.id)}
+          chartSpaces={mine}
+          homeCards={order}
+          onPublish={async (chart) => {
+            const next = await client.publishHomeChart(chart);
+            onInfo(next);
+            return true;
+          }}
           onClose={() => setAdding(false)}
           onAdd={(choice) => {
             const pluginCard = pluginCards.find(({ choice: candidate }) => candidate.id === choice.id);

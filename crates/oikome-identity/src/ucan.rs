@@ -48,6 +48,8 @@ pub const ABILITY_READ: &str = "space/read";
 pub const ABILITY_ALL: &str = "space/*";
 /// Every compute method a node offers.
 pub const ABILITY_COMPUTE_ALL: &str = "compute/*";
+/// Read the owner's data through the device-only API allowlist.
+pub const ABILITY_DEVICE_READ: &str = "device/read";
 
 /// The ability to run compute `method` (`compute/sql`).
 pub fn compute_ability(method: &str) -> String {
@@ -151,6 +153,15 @@ impl Capability {
             with: format!("node://{node}"),
             can: compute_ability(method),
             nb: limits,
+        }
+    }
+
+    /// The read-only owner-device API on `node`.
+    pub fn device(node: &Did) -> Self {
+        Self {
+            with: format!("node://{node}/device"),
+            can: ABILITY_DEVICE_READ.to_string(),
+            nb: None,
         }
     }
 

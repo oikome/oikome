@@ -57,6 +57,10 @@ pub(crate) fn public_key(id: &str) -> String {
     format!("public:{id}")
 }
 
+pub(crate) fn device_key(did: &str) -> String {
+    format!("device:{did}")
+}
+
 /// Whether the share or lending `key` may be reached from outside.
 pub(crate) fn allowed(settings: &NodeSettings, key: &str) -> bool {
     match settings.reach_policy {
@@ -140,6 +144,18 @@ impl Api {
                         .unwrap_or_else(|| share.space.clone()),
                     id: share.id,
                     space: Some(share.space),
+                });
+            }
+        }
+        for device in self.active_devices()? {
+            let key = device_key(&device.did);
+            live.insert(key.clone());
+            if allowed(settings, &key) {
+                open.push(OpenFor {
+                    kind: OpenForKind::Device,
+                    name: device.name,
+                    id: device.did,
+                    space: None,
                 });
             }
         }
@@ -250,7 +266,7 @@ impl Api {
     /// How this computer is reached from outside, what for, and what the
     /// owner chose.
     pub async fn network(&self, caller: &Caller, _: Empty) -> Result<Network, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let settings = self.settings()?;
         let (open_for, _) = self.reach_in_use(&settings)?;

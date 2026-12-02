@@ -9878,3 +9878,107 @@ async fn home_charts_assistants_do_not_publish_and_only_the_owner_can_publish() 
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::PermissionDenied);
 }
+
+/// A paired phone reads through the methods on its list and nothing else,
+/// even called directly rather than through the device action; it reads
+/// Home's cards, never where the data lives or the owner's setup.
+#[tokio::test]
+async fn an_owner_device_reads_but_every_owner_method_refuses_it() {
+    let n = node();
+    sql(&n, "CREATE SPACE notes").await;
+    sql(
+        &n,
+        "CREATE TABLE notes.memos (id BIGINT NOT NULL, body VARCHAR)",
+    )
+    .await;
+    sql(&n, "INSERT INTO notes.memos VALUES (1, 'hello')").await;
+    let phone = Caller::OwnerDevice {
+        did: did(31),
+        token_id: "token".into(),
+    };
+    let spaces = n.api.list_spaces(&phone, Empty {}).await.unwrap();
+    assert!(spaces.iter().any(|s| s.name == "notes"));
+    let rows = n
+        .api
+        .read_rows(
+            &phone,
+            ReadRows {
+                space: "notes".into(),
+                table: "memos".into(),
+                limit: Some(10),
+                offset: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(row_count(&rows), 1);
+    let info = n.api.node_info(&phone, Empty {}).await.unwrap();
+    assert!(info.data_dir.is_empty());
+    assert!(info.flight_url.is_none());
+    assert_eq!(info.mobile_protocol, 1);
+
+    let denied = |result: Result<(), ApiError>| {
+        assert_eq!(result.unwrap_err().code, ErrorCode::PermissionDenied);
+    };
+    denied(
+        n.api
+            .run_sql(
+                &phone,
+                RunSql {
+                    sql: "SELECT 1".into(),
+                    space: None,
+                },
+            )
+            .await
+            .map(drop),
+    );
+    denied(
+        n.api
+            .set_home_cards(&phone, HomeCards { cards: Vec::new() })
+            .await
+            .map(drop),
+    );
+    denied(
+        n.api
+            .rename_node(
+                &phone,
+                NodeName {
+                    name: "Phone's".into(),
+                },
+            )
+            .await
+            .map(drop),
+    );
+    denied(n.api.recovery_key(&phone, Empty {}).await.map(drop));
+    denied(
+        n.api
+            .create_device_pairing(&phone, NewDevicePairing::default())
+            .await
+            .map(drop),
+    );
+    denied(n.api.list_devices(&phone, Empty {}).await.map(drop));
+    denied(
+        n.api
+            .remove_device(&phone, DidRef { did: did(32) })
+            .await
+            .map(drop),
+    );
+    denied(
+        n.api
+            .create_space(
+                &phone,
+                NewSpace {
+                    name: "more".into(),
+                    kind: None,
+                    storage: None,
+                },
+            )
+            .await
+            .map(drop),
+    );
+    // Asking which device it is, the owner is told it is none.
+    denied(n.api.this_device(&OWNER, Empty {}).await.map(drop));
+    // Nothing changed.
+    let spaces = n.api.list_spaces(&OWNER, Empty {}).await.unwrap();
+    assert!(!spaces.iter().any(|s| s.name == "more"));
+}

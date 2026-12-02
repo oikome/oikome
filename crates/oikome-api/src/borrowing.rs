@@ -229,7 +229,7 @@ impl Api {
         caller: &Caller,
         req: DailyTotalsOf,
     ) -> Result<DailyTotals, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let session = self.session(None);
         let relations = session.readable_relations(&req.space).await?;

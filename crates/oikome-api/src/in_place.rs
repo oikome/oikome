@@ -1328,7 +1328,7 @@ impl Api {
         caller: &Caller,
         req: ReadFileRows,
     ) -> Result<Rows, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let location = self.in_place_of(&req.space)?;
         let limit = req
@@ -1493,7 +1493,7 @@ impl Api {
         caller: &Caller,
         req: ListFiles,
     ) -> Result<FileListing, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         let previews = self.preview_formats()?;
         self.refresh()?;
         if let Some(entries) = self.saved_entries(&req.space).await? {
@@ -1564,7 +1564,7 @@ impl Api {
 
     /// One file of a collection viewed in place, with all of a note's text.
     pub async fn read_file(&self, caller: &Caller, req: FileRef) -> Result<FileItem, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let previews = self.preview_formats()?;
         if let Some((entry, _)) = self.saved_original(&req.space, &req.path).await? {
@@ -1580,12 +1580,20 @@ impl Api {
                 ApiError::not_found(format!("{} has no file {}", req.space, req.path))
             })?;
         crate::editing::freshen_file(self, &location, &req.space, &mut item);
+        if matches!(caller, Caller::OwnerDevice { .. }) {
+            item.content.capabilities = ContentCapabilities {
+                open_default: false,
+                reveal: false,
+                edit: false,
+                save_copy: false,
+            };
+        }
         Ok(item)
     }
 
     /// A photo's thumbnail (JPEG), from the index.
     pub async fn file_thumbnail(&self, caller: &Caller, req: FileRef) -> Result<Vec<u8>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         if let Some((_, bytes)) = self.saved_original(&req.space, &req.path).await? {
             return inplace::thumbnail(&bytes)
                 .map(|(jpeg, _, _)| jpeg)
@@ -1609,7 +1617,7 @@ impl Api {
         req: FileRef,
         range: Option<(u64, Option<u64>)>,
     ) -> Result<Original, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         if let Some((entry, bytes)) = self.saved_original(&req.space, &req.path).await? {
             let content_type = original_type(&entry.name)
                 .ok_or_else(|| ApiError::not_found("not an original Oikome shows"))?;

@@ -881,36 +881,41 @@ impl Api {
 
     /// Installed plugins, then official packages the owner removed.
     pub async fn list_plugins(&self, caller: &Caller, _: Empty) -> Result<Vec<Plugin>, ApiError> {
-        caller.require_owner()?;
-        self.ensure_built_ins()?;
-        let installed = self.installed()?;
-        // Only a collection removed while its grant existed is restorable.
-        // The editable list of collections alone is never proof of a grant.
-        let session = self.session(None);
-        let mut restored = BTreeMap::new();
-        for plugin in &installed {
-            for collection in &plugin.restore_collections {
-                if self.catalog.get_space(collection).is_ok()
-                    && !self.catalog.has_space_grant(&plugin.did, collection)
-                {
-                    session.grant_space(collection, std::slice::from_ref(&plugin.did))?;
-                    restored
-                        .entry(plugin.id.clone())
-                        .or_insert_with(Vec::new)
-                        .push(collection.clone());
-                }
-            }
+        caller.require_read()?;
+        let owner = matches!(caller, Caller::Owner);
+        if owner {
+            self.ensure_built_ins()?;
         }
-        if !restored.is_empty() {
-            self.change_private(&self.plugins_path(), |all: &mut Vec<Installed>| {
-                for plugin in all {
-                    if let Some(names) = restored.get(&plugin.id) {
-                        plugin
-                            .restore_collections
-                            .retain(|name| !names.contains(name));
+        let installed = self.installed()?;
+        if owner {
+            // Only a collection removed while its grant existed is restorable.
+            // The editable list of collections alone is never proof of a grant.
+            let session = self.session(None);
+            let mut restored = BTreeMap::new();
+            for plugin in &installed {
+                for collection in &plugin.restore_collections {
+                    if self.catalog.get_space(collection).is_ok()
+                        && !self.catalog.has_space_grant(&plugin.did, collection)
+                    {
+                        session.grant_space(collection, std::slice::from_ref(&plugin.did))?;
+                        restored
+                            .entry(plugin.id.clone())
+                            .or_insert_with(Vec::new)
+                            .push(collection.clone());
                     }
                 }
-            })?;
+            }
+            if !restored.is_empty() {
+                self.change_private(&self.plugins_path(), |all: &mut Vec<Installed>| {
+                    for plugin in all {
+                        if let Some(names) = restored.get(&plugin.id) {
+                            plugin
+                                .restore_collections
+                                .retain(|name| !names.contains(name));
+                        }
+                    }
+                })?;
+            }
         }
         let mut out: Vec<Plugin> = installed.iter().map(Installed::plugin).collect();
         out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1189,10 +1194,14 @@ impl Api {
     /// The rows of a collection, read as the plugin: refused (and logged)
     /// unless the plugin may read it.
     pub async fn plugin_read(&self, caller: &Caller, req: PluginRead) -> Result<Rows, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
+        let device = matches!(caller, Caller::OwnerDevice { .. });
         self.refresh()?;
         let plugin = self.installed_plugin(&req.plugin)?;
         let log = |outcome: Outcome, reason: Option<String>| {
+            if device {
+                return;
+            }
             if let Some(log) = &self.access_log {
                 log.record(AccessEntry {
                     at_ms: now_ms(),

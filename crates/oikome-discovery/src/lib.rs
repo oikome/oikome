@@ -53,7 +53,10 @@
 //! the router keeps one mapping for it, which hole punching relies on.
 
 pub mod addr;
+pub mod directory;
 pub mod gate;
+pub mod introduce;
+#[cfg(feature = "portmap")]
 pub mod portmap;
 pub mod record;
 
@@ -77,10 +80,10 @@ use libp2p::swarm::{ConnectionId, NetworkBehaviour, SwarmEvent};
 use libp2p::{
     dcutr, identify, mdns, noise, relay, tcp, yamux, PeerId, StreamProtocol, Swarm, SwarmBuilder,
 };
-use oikome_catalog::OikomeCatalog;
-use oikome_identity::{Did, NodeIdentity};
+use oikome_identity::{AuthRequest, Did, NodeIdentity};
 use oikome_network::route::DIAL_TIMEOUT;
 use oikome_network::{NetworkStatus, NodeNetwork, PeerDialer, PeerIo, Reach, ReachWanted};
+use oikome_protocol::{digest, IntroductionRequest, IntroductionResponse};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -88,10 +91,54 @@ use tokio_util::compat::FuturesAsyncReadCompatExt;
 use zeroize::Zeroizing;
 
 use crate::addr::Classifier;
-use crate::gate::{ContactsOnly, Gate, Shared};
-use crate::portmap::{Mapped, PortMapper};
+use crate::gate::{ContactsAndIntroduced, ContactsOnly, Gate, Shared};
+#[cfg(feature = "portmap")]
+use crate::portmap::PortMapper;
 
+pub use directory::{PeerDirectory, PeerInfo};
 pub use libp2p::Multiaddr;
+
+/// How long [`Discovery::introduce`] waits for the contact to answer.
+const INTRODUCE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Tries at listening for QUIC on the TCP listener's port, 100 ms apart.
+const QUIC_LISTEN_TRIES: usize = 10;
+
+/// What asking the router came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mapped {
+    /// The router forwards `external` to this node's port.
+    Open { external: std::net::SocketAddrV4 },
+    /// No router answered, or it refused.
+    Refused(String),
+}
+
+/// One connection to a peer, as [`Discovery::connections`] reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerConnection {
+    /// The peer's address on this connection.
+    pub address: String,
+    /// `quic`, `tcp`, or `relay` for a connection through a contact.
+    pub transport: &'static str,
+    /// Whether this node dialed it.
+    pub dialed: bool,
+}
+
+impl PeerConnection {
+    fn of(address: &Multiaddr, dialed: bool) -> Self {
+        let transport = if addr::is_relayed(address) {
+            "relay"
+        } else if addr::is_quic(address) {
+            "quic"
+        } else {
+            "tcp"
+        };
+        Self {
+            address: address.to_string(),
+            transport,
+            dialed,
+        }
+    }
+}
 
 /// identify protocol version announced by Oikome nodes.
 pub const IDENTIFY_PROTOCOL: &str = "/oikome/id/1";
@@ -191,18 +238,34 @@ struct Behaviour {
     mdns: Toggle<mdns::tokio::Behaviour>,
     identify: identify::Behaviour,
     endpoint: json::Behaviour<EndpointRequest, EndpointResponse>,
+    introduction: json::Behaviour<IntroductionRequest, IntroductionResponse>,
     relay: relay::Behaviour,
     relay_client: relay::client::Behaviour,
     dcutr: dcutr::Behaviour,
     stream: libp2p_stream::Behaviour,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MappingProtocol {
+    Tcp,
+    Udp,
+}
+
 enum Command {
     Dial(Multiaddr, oneshot::Sender<Result<(), DiscoveryError>>),
     /// Get a direct connection to a peer.
     Connect(PeerId, oneshot::Sender<Result<(), String>>),
+    /// Prove a home-vouched introduction to a contact.
+    Introduce(
+        PeerId,
+        IntroductionRequest,
+        oneshot::Sender<Result<(), String>>,
+    ),
+    /// The connections to a peer now.
+    Connections(PeerId, oneshot::Sender<Vec<PeerConnection>>),
     /// What the router said.
-    Mapped(Mapped),
+    #[cfg_attr(not(feature = "portmap"), allow(dead_code))]
+    Mapped(Mapped, MappingProtocol),
 }
 
 /// What the owner's API reads and the task keeps current.
@@ -224,10 +287,10 @@ pub struct Discovery {
     control: libp2p_stream::Control,
     flight_streams: std::sync::Mutex<Option<libp2p_stream::IncomingStreams>>,
     net: Arc<NetState>,
-    catalog: Arc<OikomeCatalog>,
+    catalog: Arc<dyn PeerDirectory>,
     shared: Arc<Shared>,
     task: JoinHandle<()>,
-    mapper: Option<(watch::Sender<bool>, JoinHandle<()>)>,
+    mapper: Vec<(watch::Sender<bool>, JoinHandle<()>)>,
 }
 
 impl std::fmt::Debug for Discovery {
@@ -242,7 +305,7 @@ impl std::fmt::Debug for Discovery {
 impl Drop for Discovery {
     fn drop(&mut self) {
         self.task.abort();
-        if let Some((_, mapper)) = &self.mapper {
+        for (_, mapper) in &self.mapper {
             mapper.abort();
         }
     }
@@ -265,7 +328,8 @@ fn did_of(key: libp2p::identity::PublicKey) -> Option<Did> {
 
 /// `scheme://ip:port`, or `None` for an unknown scheme.
 fn endpoint_url(scheme: &str, ip: IpAddr, port: u16) -> Option<String> {
-    if !matches!(scheme, "https" | "http") {
+    // Port 0: a peer that serves no Flight (a phone).
+    if !matches!(scheme, "https" | "http") || port == 0 {
         return None;
     }
     Some(match ip {
@@ -303,16 +367,16 @@ struct KeptPort {
     port: u16,
 }
 
-fn kept_port(catalog: &OikomeCatalog) -> Option<u16> {
-    let bytes = std::fs::read(catalog.oikome_dir().join(PORT_FILE)).ok()?;
+fn kept_port(catalog: &Arc<dyn PeerDirectory>) -> Option<u16> {
+    let bytes = std::fs::read(catalog.state_dir().join(PORT_FILE)).ok()?;
     serde_json::from_slice::<KeptPort>(&bytes)
         .ok()
         .map(|k| k.port)
         .filter(|p| *p != 0)
 }
 
-fn keep_port(catalog: &OikomeCatalog, port: u16) {
-    let path = catalog.oikome_dir().join(PORT_FILE);
+fn keep_port(catalog: &Arc<dyn PeerDirectory>, port: u16) {
+    let path = catalog.state_dir().join(PORT_FILE);
     if let Ok(bytes) = serde_json::to_vec(&KeptPort { port }) {
         if let Err(e) = std::fs::write(&path, bytes) {
             tracing::debug!(error = %e, "could not keep the peer-to-peer port");
@@ -325,7 +389,7 @@ impl Discovery {
     /// peers in `catalog`. Returns once the libp2p listener is up.
     pub async fn start(
         identity: &NodeIdentity,
-        catalog: Arc<OikomeCatalog>,
+        catalog: Arc<dyn PeerDirectory>,
         config: DiscoveryConfig,
     ) -> Result<Self, DiscoveryError> {
         let keypair = libp2p_keypair(identity)?;
@@ -343,6 +407,7 @@ impl Discovery {
                 yamux::Config::default,
             )
             .map_err(libp2p_err)?
+            .with_quic()
             .with_relay_client(noise::Config::new, yamux::Config::default)
             .map_err(libp2p_err)?
             .with_behaviour(|key, relay_client| {
@@ -372,6 +437,13 @@ impl Discovery {
                         )],
                         request_response::Config::default(),
                     ),
+                    introduction: json::Behaviour::new(
+                        [(
+                            StreamProtocol::new(introduce::INTRODUCTION_PROTOCOL),
+                            ProtocolSupport::Full,
+                        )],
+                        request_response::Config::default(),
+                    ),
                     relay: relay::Behaviour::new(
                         peer_id,
                         relay::Config {
@@ -382,7 +454,9 @@ impl Discovery {
                             max_circuits_per_peer: 4,
                             max_circuit_duration: CIRCUIT_DURATION,
                             max_circuit_bytes: CIRCUIT_BYTES,
-                            circuit_src_rate_limiters: vec![Box::new(ContactsOnly(shared.clone()))],
+                            circuit_src_rate_limiters: vec![Box::new(ContactsAndIntroduced(
+                                shared.clone(),
+                            ))],
                             ..Default::default()
                         },
                     ),
@@ -422,6 +496,30 @@ impl Discovery {
         .map_err(|_| DiscoveryError::Libp2p("listener did not start".to_string()))??;
         let port = addr::tcp_port_of(&first).unwrap_or(0);
         keep_port(&catalog, port);
+        let quic: Multiaddr = first
+            .iter()
+            .map(|part| match part {
+                Protocol::Tcp(port) => Protocol::Udp(port),
+                other => other,
+            })
+            .chain(std::iter::once(Protocol::QuicV1))
+            .collect();
+        // QUIC on the same port number over UDP. A node started again in
+        // the same process may find the old socket not yet closed: it waits
+        // a moment for it, and goes on over TCP alone if it stays taken.
+        let mut listen_addrs = vec![first.clone()];
+        for attempt in 0..QUIC_LISTEN_TRIES {
+            match swarm.listen_on(quic.clone()) {
+                Ok(_) => {
+                    listen_addrs.push(quic.clone());
+                    break;
+                }
+                Err(e) if attempt + 1 == QUIC_LISTEN_TRIES => {
+                    tracing::warn!(error = ?e, %quic, "no QUIC listener: peers reach this node over TCP only");
+                }
+                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
         // IPv6 on the same port, where the computer has it.
         let any_v4 = config
             .listen
@@ -431,6 +529,12 @@ impl Discovery {
             let v6: Multiaddr = format!("/ip6/::/tcp/{port}").parse().map_err(libp2p_err)?;
             if let Err(e) = swarm.listen_on(v6) {
                 tracing::debug!(error = %e, "no IPv6 listener");
+            }
+            let v6_quic: Multiaddr = format!("/ip6/::/udp/{port}/quic-v1")
+                .parse()
+                .map_err(libp2p_err)?;
+            if let Err(e) = swarm.listen_on(v6_quic) {
+                tracing::debug!(error = %e, "no IPv6 QUIC listener");
             }
         }
 
@@ -442,11 +546,23 @@ impl Discovery {
         let peer_id = *swarm.local_peer_id();
         let (commands, receiver) = mpsc::channel(64);
         let (reach, reach_rx) = watch::channel(ReachWanted::default());
-        let mapper = config.port_mapping.then(|| {
-            let (want, wanted) = watch::channel(false);
-            let task = tokio::spawn(run_mapper(port, wanted, commands.clone()));
-            (want, task)
-        });
+        // A build without port mapping (a phone's) never asks the router.
+        let asks_router = config.port_mapping && cfg!(feature = "portmap");
+        #[cfg(feature = "portmap")]
+        let mapper: Vec<(watch::Sender<bool>, JoinHandle<()>)> = if asks_router {
+            [MappingProtocol::Tcp, MappingProtocol::Udp]
+                .into_iter()
+                .map(|protocol| {
+                    let (want, wanted) = watch::channel(false);
+                    let task = tokio::spawn(run_mapper(port, wanted, commands.clone(), protocol));
+                    (want, task)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        #[cfg(not(feature = "portmap"))]
+        let mapper: Vec<(watch::Sender<bool>, JoinHandle<()>)> = Vec::new();
         let net = Arc::new(NetState::default());
         let state = State {
             catalog: catalog.clone(),
@@ -455,17 +571,23 @@ impl Discovery {
             net: net.clone(),
             keypair,
             reached_directly: config.reached_directly,
-            mapping: mapper.as_ref().map(|(want, _)| want.clone()),
+            mapping: mapper.iter().map(|(want, _)| want.clone()).collect(),
             wanted: ReachWanted::default(),
-            mapped: (!config.port_mapping)
+            mapped_tcp: (!asks_router)
                 .then(|| Mapped::Refused("this node doesn't ask its router".to_string())),
-            mapped_addr: None,
+            mapped_udp: (!asks_router)
+                .then(|| Mapped::Refused("this node doesn't ask its router".to_string())),
+            mapped_addrs: HashSet::new(),
             public: HashSet::new(),
             dids: HashMap::new(),
             ips: HashMap::new(),
             direct: HashMap::new(),
             relayed: HashMap::new(),
             waiting: HashMap::new(),
+            introducing: HashMap::new(),
+            to_introduce: HashMap::new(),
+            endpoints: HashMap::new(),
+            place_tries: HashMap::new(),
             places: HashMap::new(),
             placed: HashSet::new(),
             retry_place: HashMap::new(),
@@ -476,7 +598,7 @@ impl Discovery {
         tracing::info!(%peer_id, addr = %first, mdns = use_mdns, "discovery started");
         Ok(Self {
             peer_id,
-            listen_addrs: vec![first],
+            listen_addrs,
             commands,
             reach,
             control,
@@ -516,6 +638,56 @@ impl Discovery {
         answer.await.map_err(|_| DiscoveryError::Stopped)?
     }
 
+    /// Prove a home-vouched introduction to a contact before asking it to relay.
+    pub async fn introduce(
+        &self,
+        contact: &Did,
+        credential: &str,
+        identity: &NodeIdentity,
+    ) -> Result<(), String> {
+        let peer =
+            record::peer_id_of(contact).ok_or_else(|| "the contact has no node key".to_string())?;
+        let auth = AuthRequest::sign(
+            identity,
+            contact,
+            oikome_identity::unix_now_ms(),
+            &digest("oikome.introduce", credential.as_bytes(), ""),
+        )
+        .and_then(|auth| auth.to_header())
+        .map_err(|e| e.to_string())?;
+        let request = IntroductionRequest {
+            credential: credential.to_string(),
+            auth,
+        };
+        let (reply, answer) = oneshot::channel();
+        self.commands
+            .send(Command::Introduce(peer, request, reply))
+            .await
+            .map_err(|_| "the peer-to-peer layer has stopped".to_string())?;
+        tokio::time::timeout(INTRODUCE_TIMEOUT, answer)
+            .await
+            .map_err(|_| "the contact did not answer in time".to_string())?
+            .map_err(|_| "the peer-to-peer layer has stopped".to_string())?
+    }
+
+    /// The connections to `peer` now: none, one through a contact, or
+    /// direct ones over QUIC or TCP.
+    pub async fn connections(&self, peer: &Did) -> Vec<PeerConnection> {
+        let Some(peer) = record::peer_id_of(peer) else {
+            return Vec::new();
+        };
+        let (reply, answer) = oneshot::channel();
+        if self
+            .commands
+            .send(Command::Connections(peer, reply))
+            .await
+            .is_err()
+        {
+            return Vec::new();
+        }
+        answer.await.unwrap_or_default()
+    }
+
     /// Opens Flight streams to peers by DID over direct peer-to-peer
     /// connections (made, if need be, through a contact).
     pub fn dialer(&self) -> Arc<dyn PeerDialer> {
@@ -544,11 +716,22 @@ impl Discovery {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .take()?;
+        let shared = self.shared.clone();
         Some(
             streams
-                .map(|(peer, stream)| {
-                    tracing::debug!(%peer, "a Flight stream from a peer");
-                    Box::new(stream.compat()) as PeerIo
+                .filter_map(move |(peer, stream)| {
+                    // A stranger let in only to prove an introduction
+                    // opens no Flight stream here.
+                    let allowed = shared.may_open_flight(&peer);
+                    async move {
+                        if allowed {
+                            tracing::debug!(%peer, "a Flight stream from a peer");
+                            Some(Box::new(stream.compat()) as PeerIo)
+                        } else {
+                            tracing::info!(%peer, "refused a Flight stream from a stranger");
+                            None
+                        }
+                    }
                 })
                 .boxed(),
         )
@@ -556,7 +739,7 @@ impl Discovery {
 
     /// Close the router port, then stop.
     pub async fn shutdown(mut self) {
-        if let Some((want, mapper)) = self.mapper.take() {
+        for (want, mapper) in std::mem::take(&mut self.mapper) {
             let _ = want.send(false);
             drop(want);
             let _ = tokio::time::timeout(Duration::from_secs(3), mapper).await;
@@ -565,8 +748,17 @@ impl Discovery {
 }
 
 /// Asks the router while `wanted`, and closes the port when not.
-async fn run_mapper(port: u16, mut wanted: watch::Receiver<bool>, commands: mpsc::Sender<Command>) {
-    let mut mapper = PortMapper::new(port);
+#[cfg(feature = "portmap")]
+async fn run_mapper(
+    port: u16,
+    mut wanted: watch::Receiver<bool>,
+    commands: mpsc::Sender<Command>,
+    protocol: MappingProtocol,
+) {
+    let mut mapper = match protocol {
+        MappingProtocol::Tcp => PortMapper::new(port),
+        MappingProtocol::Udp => PortMapper::new_udp(port),
+    };
     let mut every = tokio::time::interval(REACH_EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -581,7 +773,11 @@ async fn run_mapper(port: u16, mut wanted: watch::Receiver<bool>, commands: mpsc
         let want = *wanted.borrow_and_update();
         if want {
             let result = mapper.ensure().await;
-            if commands.send(Command::Mapped(result)).await.is_err() {
+            if commands
+                .send(Command::Mapped(result, protocol))
+                .await
+                .is_err()
+            {
                 break;
             }
         } else {
@@ -633,7 +829,7 @@ impl PeerDialer for StreamDialer {
 struct Network {
     net: Arc<NetState>,
     reach: watch::Sender<ReachWanted>,
-    catalog: Arc<OikomeCatalog>,
+    catalog: Arc<dyn PeerDirectory>,
     shared: Arc<Shared>,
     listen_addrs: Vec<Multiaddr>,
 }
@@ -677,22 +873,25 @@ impl NodeNetwork for Network {
     }
 }
 
+/// Where the answer to a caller waiting on the task goes.
+type Answer = oneshot::Sender<Result<(), String>>;
+
 /// What the task knows.
 struct State {
-    catalog: Arc<OikomeCatalog>,
+    catalog: Arc<dyn PeerDirectory>,
     flight: EndpointResponse,
     shared: Arc<Shared>,
     net: Arc<NetState>,
     keypair: Keypair,
     reached_directly: Option<bool>,
-    /// Tells the mapper whether to keep the port open; `None` when it
-    /// never asks.
-    mapping: Option<watch::Sender<bool>>,
+    /// Tells the mappers whether to keep their ports open.
+    mapping: Vec<watch::Sender<bool>>,
     wanted: ReachWanted,
-    /// What the router last said.
-    mapped: Option<Mapped>,
-    /// The address the router opened, as given to the swarm.
-    mapped_addr: Option<Multiaddr>,
+    /// What the router last said, separately for TCP and UDP.
+    mapped_tcp: Option<Mapped>,
+    mapped_udp: Option<Mapped>,
+    /// Addresses the router opened, as given to the swarm.
+    mapped_addrs: HashSet<Multiaddr>,
     /// This node's own addresses on the internet, as given to the swarm.
     public: HashSet<Multiaddr>,
     /// DID of each peer, from its verified identify key.
@@ -703,6 +902,14 @@ struct State {
     relayed: HashMap<PeerId, HashSet<ConnectionId>>,
     /// Callers waiting for a direct connection.
     waiting: HashMap<PeerId, Vec<oneshot::Sender<Result<(), String>>>>,
+    /// Introduction requests sent to contacts.
+    introducing: HashMap<request_response::OutboundRequestId, Answer>,
+    /// Introductions waiting for a connection to their contact.
+    to_introduce: HashMap<PeerId, Vec<(IntroductionRequest, Answer)>>,
+    /// Each open connection's peer address and whether this node dialed it.
+    endpoints: HashMap<ConnectionId, (Multiaddr, bool)>,
+    /// Which of a contact's addresses to ask for a place next.
+    place_tries: HashMap<PeerId, usize>,
     /// Places held (or asked for) at contacts, by contact.
     places: HashMap<PeerId, ListenerId>,
     /// Places the contact agreed to.
@@ -740,6 +947,8 @@ impl State {
                     ConnectedPoint::Dialer { address, .. } => address,
                     ConnectedPoint::Listener { send_back_addr, .. } => send_back_addr,
                 };
+                self.endpoints
+                    .insert(connection_id, (addr.clone(), endpoint.is_dialer()));
                 if endpoint.is_relayed() {
                     self.relayed
                         .entry(peer_id)
@@ -763,6 +972,13 @@ impl State {
                     for relayed in self.relayed.get(&peer_id).into_iter().flatten() {
                         swarm.close_connection(*relayed);
                     }
+                    for (request, reply) in self.to_introduce.remove(&peer_id).unwrap_or_default() {
+                        let id = swarm
+                            .behaviour_mut()
+                            .introduction
+                            .send_request(&peer_id, request);
+                        self.introducing.insert(id, reply);
+                    }
                 }
                 self.answer(peer_id);
             }
@@ -771,6 +987,7 @@ impl State {
                 connection_id,
                 ..
             } => {
+                self.endpoints.remove(&connection_id);
                 for map in [&mut self.direct, &mut self.relayed] {
                     if let Some(ids) = map.get_mut(&peer_id) {
                         ids.remove(&connection_id);
@@ -793,6 +1010,11 @@ impl State {
                 // connected some other way.
                 if !self.direct.contains_key(&peer) && !self.relayed.contains_key(&peer) {
                     self.fail(peer, &format!("couldn't connect: {error}"));
+                }
+                if !self.direct.contains_key(&peer) {
+                    for (_, reply) in self.to_introduce.remove(&peer).unwrap_or_default() {
+                        let _ = reply.send(Err(format!("couldn't reach the contact: {error}")));
+                    }
                 }
             }
             SwarmEvent::Behaviour(BehaviourEvent::Dcutr(dcutr::Event {
@@ -842,7 +1064,8 @@ impl State {
                     })
                     .map(ToString::to_string)
                     .collect();
-                if !addrs.is_empty() {
+                // A stranger on probation leaves nothing behind here.
+                if !addrs.is_empty() && !self.shared.is_stranger(&peer_id) {
                     if let Err(e) = self
                         .catalog
                         .record_peer_addrs(did.as_str(), &addrs, now_ms())
@@ -856,6 +1079,44 @@ impl State {
                         .behaviour_mut()
                         .endpoint
                         .send_request(&peer_id, EndpointRequest::default());
+                }
+            }
+            SwarmEvent::Behaviour(BehaviourEvent::Introduction(
+                request_response::Event::Message { peer, message, .. },
+            )) => match message {
+                request_response::Message::Request {
+                    request_id: _,
+                    request,
+                    channel,
+                } => {
+                    let local = did_of(self.keypair.public()).expect("the DID key");
+                    let accepted = self.shared.introduce(&local, &peer, &request).is_ok();
+                    let _ = swarm
+                        .behaviour_mut()
+                        .introduction
+                        .send_response(channel, IntroductionResponse { accepted });
+                }
+                request_response::Message::Response {
+                    request_id,
+                    response,
+                } => {
+                    if let Some(waiting) = self.introducing.remove(&request_id) {
+                        let result = if response.accepted {
+                            Ok(())
+                        } else {
+                            Err("the contact refused the introduction".to_string())
+                        };
+                        let _ = waiting.send(result);
+                    }
+                }
+            },
+            SwarmEvent::Behaviour(BehaviourEvent::Introduction(
+                request_response::Event::OutboundFailure {
+                    request_id, error, ..
+                },
+            )) => {
+                if let Some(waiting) = self.introducing.remove(&request_id) {
+                    let _ = waiting.send(Err(format!("the contact did not answer: {error}")));
                 }
             }
             SwarmEvent::Behaviour(BehaviourEvent::Endpoint(request_response::Event::Message {
@@ -894,6 +1155,7 @@ impl State {
                     .map(|(c, _)| *c);
                 if let Some(contact) = contact {
                     tracing::info!(%contact, ?reason, "a contact no longer keeps a place for this node");
+                    *self.place_tries.entry(contact).or_default() += 1;
                     self.places.remove(&contact);
                     self.placed.remove(&contact);
                     self.retry_place
@@ -946,7 +1208,7 @@ impl State {
             return Vec::new();
         };
         self.catalog
-            .get_peer(did.as_str())
+            .peer(did.as_str())
             .map(|p| p.addrs.iter().filter_map(|a| a.parse().ok()).collect())
             .unwrap_or_default()
     }
@@ -964,22 +1226,81 @@ impl State {
     }
 
     /// Contacts that might introduce this node to others: ones with an
-    /// address on the internet.
-    fn meeting_points(&self, except: &PeerId) -> Vec<(PeerId, Multiaddr)> {
+    /// address on the internet, QUIC ones first (punching through routers
+    /// works far more often over UDP), then TCP.
+    fn meeting_points(&self, except: &PeerId) -> Vec<(PeerId, Vec<Multiaddr>)> {
         let classifier = self.shared.classifier();
         let mut out = Vec::new();
         for contact in self.shared.contacts() {
             if contact == *except || Some(&contact) == Some(&self.keypair.public().to_peer_id()) {
                 continue;
             }
-            if let Some(addr) = self
+            let mut at: Vec<Multiaddr> = self
                 .addrs_of(&contact)
                 .into_iter()
-                .find(|a| classifier.is_public(a) && addr::tcp_port_of(a).is_some())
-            {
-                out.push((contact, addr));
+                .filter(|a| {
+                    classifier.is_public(a) && (addr::is_quic(a) || addr::tcp_port_of(a).is_some())
+                })
+                .collect();
+            at.sort_by_key(|a| !addr::is_quic(a));
+            if !at.is_empty() {
+                out.push((contact, at));
             }
         }
+        out
+    }
+
+    /// Send `request` to the contact `peer` over a direct connection,
+    /// connecting first if need be.
+    fn introduce(
+        &mut self,
+        swarm: &mut Swarm<Behaviour>,
+        peer: PeerId,
+        request: IntroductionRequest,
+        reply: oneshot::Sender<Result<(), String>>,
+    ) {
+        if self.direct.contains_key(&peer) {
+            let id = swarm
+                .behaviour_mut()
+                .introduction
+                .send_request(&peer, request);
+            self.introducing.insert(id, reply);
+            return;
+        }
+        let addrs: Vec<Multiaddr> = self
+            .addrs_of(&peer)
+            .into_iter()
+            .filter(|a| !addr::is_relayed(a))
+            .collect();
+        if addrs.is_empty() {
+            let _ = reply.send(Err("no address is known for the contact".to_string()));
+            return;
+        }
+        let first = !self.to_introduce.contains_key(&peer);
+        self.to_introduce
+            .entry(peer)
+            .or_default()
+            .push((request, reply));
+        if first {
+            let dial = DialOpts::peer_id(peer)
+                .condition(PeerCondition::DisconnectedAndNotDialing)
+                .addresses(addrs)
+                .build();
+            if let Err(e) = swarm.dial(dial) {
+                tracing::debug!(%peer, error = %e, "not dialing the contact again");
+            }
+        }
+    }
+
+    fn connections_to(&self, peer: &PeerId) -> Vec<PeerConnection> {
+        let mut out: Vec<PeerConnection> = [&self.direct, &self.relayed]
+            .into_iter()
+            .filter_map(|map| map.get(peer))
+            .flatten()
+            .filter_map(|id| self.endpoints.get(id))
+            .map(|(address, dialed)| PeerConnection::of(address, *dialed))
+            .collect();
+        out.sort_by(|a, b| a.address.cmp(&b.address));
         out
     }
 
@@ -1004,9 +1325,14 @@ impl State {
             return;
         }
         let mut addrs = self.addrs_of(&peer);
-        // Through each contact that might know it.
+        // Through each contact that might know it. Direct addresses are
+        // dialed at the same time: a direct connection replaces the one
+        // through the contact as soon as it exists, and a Flight stream
+        // never goes through a contact.
         for (contact, at) in self.meeting_points(&peer) {
-            addrs.push(at.with(Protocol::P2p(contact)).with(Protocol::P2pCircuit));
+            for at in at {
+                addrs.push(at.with(Protocol::P2p(contact)).with(Protocol::P2pCircuit));
+            }
         }
         if addrs.is_empty() {
             self.fail(
@@ -1029,32 +1355,49 @@ impl State {
     fn evaluate(&mut self, swarm: &mut Swarm<Behaviour>) {
         let classifier = self.shared.classifier();
         let open = self.wanted.open;
-        if let Some(mapping) = &self.mapping {
+        for mapping in &self.mapping {
             mapping.send_if_modified(|on| {
                 let changed = *on != open;
                 *on = open;
                 changed
             });
         }
-        // The address the router opened, given to peers while wanted.
-        let opened = match (&self.mapped, open) {
-            (Some(Mapped::Open { external }), true) => Some(*external),
-            _ => None,
-        };
-        let opened_addr: Option<Multiaddr> = opened.and_then(|e| {
-            addr::is_public(IpAddr::V4(*e.ip()))
-                .then(|| format!("/ip4/{}/tcp/{}", e.ip(), e.port()).parse().ok())
-                .flatten()
-        });
-        if self.mapped_addr != opened_addr {
-            if let Some(old) = self.mapped_addr.take() {
-                swarm.remove_external_address(&old);
+        // Addresses the router opened, given to peers while wanted.
+        let mut opened_addrs = HashSet::new();
+        if open {
+            for (mapped, protocol) in [
+                (&self.mapped_tcp, MappingProtocol::Tcp),
+                (&self.mapped_udp, MappingProtocol::Udp),
+            ] {
+                if let Some(Mapped::Open { external }) = mapped {
+                    if addr::is_public(IpAddr::V4(*external.ip())) {
+                        let suffix = match protocol {
+                            MappingProtocol::Tcp => "tcp",
+                            MappingProtocol::Udp => "udp",
+                        };
+                        let address: Multiaddr = format!(
+                            "/ip4/{}/{suffix}/{}/{}",
+                            external.ip(),
+                            external.port(),
+                            match protocol {
+                                MappingProtocol::Tcp => "",
+                                MappingProtocol::Udp => "/quic-v1",
+                            }
+                        )
+                        .parse()
+                        .expect("a mapped multiaddr");
+                        opened_addrs.insert(address);
+                    }
+                }
             }
-            if let Some(new) = &opened_addr {
-                swarm.add_external_address(new.clone());
-            }
-            self.mapped_addr = opened_addr.clone();
         }
+        for old in self.mapped_addrs.difference(&opened_addrs) {
+            swarm.remove_external_address(old);
+        }
+        for new in opened_addrs.difference(&self.mapped_addrs) {
+            swarm.add_external_address(new.clone());
+        }
+        self.mapped_addrs = opened_addrs;
         // Listening addresses others on the internet connect to.
         let public: HashSet<Multiaddr> = swarm
             .listeners()
@@ -1079,7 +1422,7 @@ impl State {
             self.public = public;
         }
         let on_the_internet = !self.public.is_empty();
-        let direct = on_the_internet || opened_addr.is_some();
+        let direct = on_the_internet || !self.mapped_addrs.is_empty();
 
         // Places at contacts, while wanted and not reached directly.
         let want_places = open && !direct;
@@ -1100,6 +1443,10 @@ impl State {
                 {
                     continue;
                 }
+                // A place that was lost is asked for at the contact's next
+                // address (QUIC, then TCP, then QUIC again).
+                let tries = self.place_tries.get(&contact).copied().unwrap_or(0);
+                let at = at[tries % at.len()].clone();
                 let place = at.with(Protocol::P2p(contact)).with(Protocol::P2pCircuit);
                 match swarm.listen_on(place) {
                     Ok(id) => {
@@ -1125,10 +1472,12 @@ impl State {
         {
             Reach::ThroughContact(contact)
         } else {
-            match &self.mapped {
-                None => Reach::Opening,
-                Some(Mapped::Open { .. }) => Reach::SharedAddress,
-                Some(Mapped::Refused(_)) => Reach::RouterRefused,
+            match (&self.mapped_tcp, &self.mapped_udp) {
+                (Some(Mapped::Open { .. }), _) | (_, Some(Mapped::Open { .. })) => {
+                    Reach::SharedAddress
+                }
+                (Some(Mapped::Refused(_)), Some(Mapped::Refused(_))) => Reach::RouterRefused,
+                _ => Reach::Opening,
             }
         };
         let helping = self.wanted.help_contacts && direct;
@@ -1205,6 +1554,9 @@ impl State {
 
     fn tick(&mut self, swarm: &mut Swarm<Behaviour>) {
         self.shared.reload_contacts();
+        for stranger in self.shared.overdue() {
+            let _ = swarm.disconnect_peer_id(stranger);
+        }
         self.waiting.retain(|_, waiters| {
             waiters.retain(|w| !w.is_closed());
             !waiters.is_empty()
@@ -1237,11 +1589,21 @@ async fn run(
                     let _ = reply.send(swarm.dial(dial).map_err(libp2p_err));
                 }
                 Some(Command::Connect(peer, reply)) => state.connect(&mut swarm, peer, reply),
-                Some(Command::Mapped(mapped)) => {
-                    if state.mapped.as_ref() != Some(&mapped) {
-                        tracing::info!(?mapped, "the router answered");
+                Some(Command::Introduce(peer, request, reply)) => {
+                    state.introduce(&mut swarm, peer, request, reply);
+                }
+                Some(Command::Connections(peer, reply)) => {
+                    let _ = reply.send(state.connections_to(&peer));
+                }
+                Some(Command::Mapped(mapped, protocol)) => {
+                    let current = match protocol {
+                        MappingProtocol::Tcp => &mut state.mapped_tcp,
+                        MappingProtocol::Udp => &mut state.mapped_udp,
+                    };
+                    if current.as_ref() != Some(&mapped) {
+                        tracing::info!(?mapped, ?protocol, "the router answered");
                     }
-                    state.mapped = Some(mapped);
+                    *current = Some(mapped);
                     state.evaluate(&mut swarm);
                 }
                 None => break,
@@ -1251,9 +1613,10 @@ async fn run(
                     break;
                 }
                 state.wanted = *reach.borrow_and_update();
-                if !state.wanted.open && state.mapping.is_some() {
+                if !state.wanted.open && !state.mapping.is_empty() {
                     // Asked again when wanted again.
-                    state.mapped = None;
+                    state.mapped_tcp = None;
+                    state.mapped_udp = None;
                 }
                 state.evaluate(&mut swarm);
             }

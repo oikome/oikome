@@ -21,11 +21,19 @@
 
 use crate::common;
 
+use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use common::{ints, Node};
+use oikome_api::{AnalysisViewRef, BuildAnalysis, Caller, NewDevicePairing, ViewInPlace};
+use oikome_device::{
+    read_home_card, MobileDirectory, MobileSession, Pairing, PairingOffer, Route, SessionError,
+};
 use oikome_discovery::{Discovery, DiscoveryConfig, EndpointResponse};
-use oikome_network::{Reach, ReachWanted};
+use oikome_identity::NodeIdentity;
+use oikome_network::{PeerClient, PeerRoute, Reach, ReachWanted};
+use oikome_node::AccessQuery;
 use oikome_server::{serve_with_peers, OikomeFlightService};
 use tokio::net::TcpListener;
 
@@ -53,7 +61,8 @@ async fn outside(node: &Node, reached: Option<bool>) -> Discovery {
     let streams = discovery.take_flight_streams();
     let service = OikomeFlightService::new(node.catalog.clone(), node.engines.clone())
         .unwrap()
-        .with_access_log(node.access_log.clone());
+        .with_access_log(node.access_log.clone())
+        .with_device_api(node.api.clone());
     let tls = node.identity.tls_identity().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     tokio::spawn(async move {
@@ -288,4 +297,298 @@ async fn a_contact_that_doesnt_help_introduces_no_one() {
     share(&a, &b).await;
     let err = b.sql_err("SELECT count(*) FROM pub.posts").await;
     assert!(err.contains("cannot reach"), "{err}");
+}
+
+/// Two nodes connect over QUIC when that is all one knows of the other.
+#[tokio::test]
+async fn nodes_connect_directly_over_quic() {
+    let a = Node::new(101).serve().await;
+    let b = Node::new(102).serve().await;
+    seed(&a).await;
+    befriend(&a, &b, "Bob");
+    befriend(&b, &a, "Home");
+    let da = outside(&a, Some(true)).await;
+    let db = outside(&b, Some(false)).await;
+    let quic: Vec<String> = da
+        .listen_addrs()
+        .iter()
+        .map(ToString::to_string)
+        .filter(|addr| addr.ends_with("/quic-v1"))
+        .collect();
+    assert!(!quic.is_empty(), "{:?}", da.listen_addrs());
+    // B knows A only by its QUIC address.
+    b.catalog.record_peer_addrs(&a.did(), &quic, 1).unwrap();
+
+    share(&a, &b).await;
+    assert_eq!(
+        ints(&b.sql("SELECT count(*) FROM pub.posts").await, 0),
+        vec![2]
+    );
+    let connections = db.connections(a.identity.did()).await;
+    assert!(!connections.is_empty());
+    assert!(
+        connections
+            .iter()
+            .all(|c| c.transport == "quic" && c.dialed),
+        "{connections:?}"
+    );
+}
+
+/// A phone's peer-to-peer layer here: on this computer, which counts as the
+/// internet, behind a router that opens no port.
+fn phone_config() -> DiscoveryConfig {
+    let mut config = MobileSession::phone_config();
+    config.listen = "/ip4/127.0.0.1/tcp/0".parse().unwrap();
+    config.local_is_outside = true;
+    config.reached_directly = Some(false);
+    config
+}
+
+/// The owner shows a QR on `home`; the phone reads it and pairs over the
+/// home's Flight endpoint, as on the home's Wi-Fi.
+async fn pair_phone(
+    home: &Node,
+    home_network: &Discovery,
+    phone: &Arc<NodeIdentity>,
+    dir: &Path,
+) -> (Pairing, Arc<MobileDirectory>) {
+    let api = home.api.clone().with_network(home_network.network());
+    let shown = api
+        .create_device_pairing(&Caller::Owner, NewDevicePairing::default())
+        .await
+        .unwrap();
+    let offer = PairingOffer::read(&shown.qr).unwrap();
+    assert_eq!(offer.home(), home.identity.did());
+    let directory = Arc::new(MobileDirectory::open(dir).unwrap());
+    let pairing = MobileSession::pair(&offer, "Phone", phone.clone(), &directory)
+        .await
+        .unwrap();
+    // One QR pairs one phone.
+    let again = MobileSession::pair(&offer, "Phone", phone.clone(), &directory)
+        .await
+        .unwrap_err();
+    assert_eq!(again.reason(), "pairing_used");
+    (pairing, directory)
+}
+
+/// A chart on Home, read from a CSV file the owner views in place.
+async fn publish_chart(node: &Node) -> tempfile::TempDir {
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path().join("household");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("spending.csv"),
+        "date,category,amount\n2026-09-02,Groceries,30.50\n2026-09-14,Books,12.00\n2026-10-03,Groceries,20.00\n",
+    )
+    .unwrap();
+    node.api
+        .view_in_place(
+            &Caller::Owner,
+            ViewInPlace {
+                place: None,
+                path: root.to_string_lossy().into_owned(),
+                name: Some("household".into()),
+            },
+        )
+        .await
+        .unwrap();
+    node.api
+        .build_analysis(
+            &Caller::Owner,
+            BuildAnalysis {
+                space: "household".into(),
+                tables: vec!["spending".into()],
+            },
+        )
+        .await
+        .unwrap();
+    node.api
+        .publish_home_chart(
+            &Caller::Owner,
+            AnalysisViewRef {
+                space: "household".into(),
+                table: "spending".into(),
+                id: "default".into(),
+            },
+        )
+        .await
+        .unwrap();
+    source
+}
+
+/// Away from home, with the home reached at the addresses its QR gave (a
+/// port its router opened, or IPv6): the phone reads a Home chart card
+/// over a direct peer-to-peer connection, never the Flight endpoint.
+#[tokio::test]
+async fn a_paired_phone_reads_a_home_card_over_libp2p() {
+    let home = Node::new(103).serve().await;
+    let _source = publish_chart(&home).await;
+    let home_network = outside(&home, Some(true)).await;
+    wait_for(|| home_network.network().address_record()).await;
+    let phone = Arc::new(NodeIdentity::from_seed(&[104; 32]));
+    let dir = tempfile::tempdir().unwrap();
+    let (mut pairing, directory) = pair_phone(&home, &home_network, &phone, dir.path()).await;
+    assert!(!pairing.record.is_empty());
+    // The Flight endpoint is out of reach from where the phone is now.
+    pairing.flight = String::new();
+    let session = MobileSession::start(pairing, phone.clone(), directory, phone_config())
+        .await
+        .unwrap();
+
+    let read = read_home_card(&session, Route::PeerToPeer).await.unwrap();
+    assert!(read.card.starts_with("chart:"), "{read:?}");
+    assert_eq!(read.space, "household");
+    assert_eq!(read.matched, 3);
+    assert!(read.groups > 0, "{read:?}");
+    assert!(!read.path.is_empty());
+    assert!(
+        read.path.iter().all(|step| step.transport != "relay"),
+        "{read:?}"
+    );
+
+    // Off the list, the same way, is refused.
+    let refused = session
+        .call(
+            Route::PeerToPeer,
+            "run_sql",
+            serde_json::json!({"sql": "SELECT 1"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.reason(), "device_operation_not_allowed");
+    // Home's Activity has the phone's reads.
+    let entries = home
+        .access_log
+        .list(&AccessQuery {
+            limit: 100,
+            ..Default::default()
+        })
+        .unwrap();
+    for method in ["device:node_info", "device:analysis_chart"] {
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.method == method && e.caller.as_deref() == Some(phone.did().as_str())),
+            "{method}: {entries:?}"
+        );
+    }
+}
+
+/// Both behind routers: the phone isn't a contact of home's contact, but
+/// the introduction home signed for it lets that contact help them meet;
+/// then they connect directly and the contact passes no data. The
+/// introduction is the phone's own: another device can't use it.
+#[tokio::test]
+async fn a_contact_introduces_a_paired_phone_its_home_vouched_for() {
+    let home = Node::new(105).serve().await;
+    let contact = Node::new(106).serve().await;
+    seed(&home).await;
+    befriend(&home, &contact, "Introducer");
+    befriend(&contact, &home, "Home");
+    let home_network = outside(&home, Some(false)).await;
+    let contact_network = outside(&contact, Some(true)).await;
+    learn(&home_network, &contact_network, &contact).await;
+    contact_network.network().set_reach(ReachWanted {
+        open: false,
+        public: false,
+        help_contacts: true,
+    });
+    wait_for(|| contact_network.network().status().helping.then_some(())).await;
+    home_network.network().set_reach(ReachWanted {
+        open: true,
+        public: false,
+        help_contacts: true,
+    });
+    wait_for(|| {
+        matches!(
+            home_network.network().status().reach,
+            Reach::ThroughContact(_)
+        )
+        .then_some(())
+    })
+    .await;
+
+    let phone = Arc::new(NodeIdentity::from_seed(&[107; 32]));
+    let dir = tempfile::tempdir().unwrap();
+    let (mut pairing, directory) = pair_phone(&home, &home_network, &phone, dir.path()).await;
+    let introductions = directory.introductions(oikome_identity::unix_now());
+    assert_eq!(introductions.len(), 1);
+    assert_eq!(introductions[0].did, contact.did());
+    // Away from home, none of home's own addresses answer.
+    pairing.flight = String::new();
+    pairing.record = String::new();
+    let session = MobileSession::start(pairing, phone.clone(), directory, phone_config())
+        .await
+        .unwrap();
+
+    let answer = session
+        .call(Route::PeerToPeer, "list_spaces", serde_json::json!({}))
+        .await
+        .unwrap();
+    let spaces: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    assert!(
+        spaces
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|space| space["name"] == "blog"),
+        "{spaces}"
+    );
+    let path = session.path().await;
+    assert!(!path.is_empty());
+    assert!(
+        path.iter().all(|step| step.transport != "relay"),
+        "{path:?}"
+    );
+    // The contact doesn't know the phone as a contact, kept nothing of it
+    // and served it nothing, not even when asked straight.
+    assert!(contact.catalog.get_contact(phone.did().as_str()).is_none());
+    assert!(contact.catalog.get_peer(phone.did().as_str()).is_none());
+    let at_contact = PeerClient::routed(
+        PeerRoute {
+            endpoint: None,
+            dialer: Some(session.discovery().dialer()),
+        },
+        contact.identity.did().clone(),
+        "not-a-grant".to_string(),
+        phone.clone(),
+    );
+    assert!(at_contact
+        .device("node_info", serde_json::json!({}))
+        .await
+        .is_err());
+    let served = contact
+        .access_log
+        .list(&AccessQuery {
+            limit: 100,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(served.is_empty(), "{served:?}");
+
+    // Another device with the phone's introductions gets nowhere.
+    let thief = Arc::new(NodeIdentity::from_seed(&[108; 32]));
+    let thief_dir = tempfile::tempdir().unwrap();
+    let thief_directory = Arc::new(MobileDirectory::open(thief_dir.path()).unwrap());
+    thief_directory.keep_introductions(introductions).unwrap();
+    let stolen = MobileSession::start(
+        Pairing {
+            home: home.identity.did().clone(),
+            home_name: String::new(),
+            flight: String::new(),
+            record: String::new(),
+            ucan: "not-a-grant".to_string(),
+        },
+        thief.clone(),
+        thief_directory,
+        phone_config(),
+    )
+    .await
+    .unwrap();
+    let error = stolen
+        .call(Route::PeerToPeer, "list_spaces", serde_json::json!({}))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, SessionError::Unreachable(_)), "{error}");
+    assert!(stolen.introduce().await.is_err());
 }

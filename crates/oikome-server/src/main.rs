@@ -448,6 +448,11 @@ enum Command {
         /// this node to be reached from outside (contacts can still help).
         #[arg(long, env = "OIKOME_NO_PORT_MAPPING")]
         no_port_mapping: bool,
+        /// Tests: treat this computer's own addresses as the internet, so a
+        /// node or a phone on this computer connects as from outside and its
+        /// loopback addresses go into the signed address record.
+        #[arg(long, env = "OIKOME_P2P_LOCAL_IS_OUTSIDE", hide = true)]
+        p2p_local_is_outside: bool,
         /// UDP address for browsers over WebRTC (e.g. 0.0.0.0:4433); off
         /// when unset. `SHOW WEBRTC` prints the record browsers connect with.
         #[arg(long, env = "OIKOME_WEBRTC_LISTEN")]
@@ -1156,6 +1161,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             no_mdns,
             dial,
             no_port_mapping,
+            p2p_local_is_outside,
             webrtc_listen,
             webrtc_advertise,
             storage_sync,
@@ -1223,12 +1229,9 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                     backup_api.back_up_when_due().await;
                 }
             }));
-            let service = OikomeFlightService::new(catalog.clone(), engines.clone())?
-                .with_access_log(access_log.clone())
-                .with_public_api(api.clone());
             let listener = TcpListener::bind(listen).await?;
             let scheme = if plaintext { "http" } else { "https" };
-            tracing::info!(did = %service.did(), addr = %listener.local_addr()?, %scheme, "serving Arrow Flight");
+            tracing::info!(did = %identity.did(), addr = %listener.local_addr()?, %scheme, "serving Arrow Flight");
             // Announce this endpoint to peers and record theirs; reach peers
             // on other networks (§9, 3.12).
             let mut p2p = DiscoveryConfig::new(
@@ -1240,6 +1243,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             );
             p2p.mdns = !no_mdns;
             p2p.port_mapping = !no_port_mapping;
+            p2p.local_is_outside = p2p_local_is_outside;
             let discovery = Discovery::start(&identity, catalog.clone(), p2p).await?;
             for addr in dial {
                 discovery.dial(addr.parse()?).await?;
@@ -1274,12 +1278,16 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                     reach_api.update_reach();
                 }
             }));
+            let api = api
+                .with_flight_url(format!("{scheme}://{}", listener.local_addr()?))
+                .with_network(network);
+            let service = OikomeFlightService::new(catalog.clone(), engines.clone())?
+                .with_access_log(access_log.clone())
+                .with_public_api(api.clone())
+                .with_device_api(api.clone());
             let web = if web {
                 let web_listener = TcpListener::bind(web_listen).await?;
                 let addr = web_listener.local_addr()?;
-                let api = api
-                    .with_flight_url(format!("{scheme}://{}", listener.local_addr()?))
-                    .with_network(network);
                 let mut app = WebApp::new(api, addr, login_file(&catalog_dir))?;
                 if let Some(root) = web_root.or_else(bundled_web_root) {
                     app = app.with_web_root(&root)?;

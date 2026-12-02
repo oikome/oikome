@@ -39,6 +39,12 @@ pub fn tcp_port_of(addr: &Multiaddr) -> Option<u16> {
     })
 }
 
+/// Whether `addr` is a QUIC address.
+pub fn is_quic(addr: &Multiaddr) -> bool {
+    addr.iter()
+        .any(|p| matches!(p, Protocol::QuicV1 | Protocol::Quic))
+}
+
 /// Whether a connection at `addr` goes through another node.
 pub fn is_relayed(addr: &Multiaddr) -> bool {
     addr.iter().any(|p| matches!(p, Protocol::P2pCircuit))

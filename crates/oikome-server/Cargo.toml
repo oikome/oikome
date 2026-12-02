@@ -23,6 +23,7 @@ oikome-identity = { path = "../oikome-identity" }
 oikome-network = { path = "../oikome-network" }
 oikome-node = { path = "../oikome-node" }
 oikome-plugin-flomo = { path = "../../plugins/flomo/connector" }
+oikome-protocol = { path = "../oikome-protocol" }
 oikome-webrtc = { path = "../oikome-webrtc" }
 oikome-semantic = { path = "../oikome-semantic" }
 arrow-array = { workspace = true }
@@ -51,6 +52,8 @@ tracing-subscriber = { workspace = true }
 [dev-dependencies]
 hex = "0.4.3"
 http-body-util = { workspace = true }
+# The phone's own client, against a real node (tests/server/across.rs).
+oikome-device = { path = "../oikome-device" }
 # Google Drive signed in to somewhere else than Google (tests/server/web.rs).
 oikome-vfs = { path = "../oikome-vfs" }
 tempfile = { workspace = true }

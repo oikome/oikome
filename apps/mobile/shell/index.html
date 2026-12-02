@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Oikome connection check</title>
+    <style>
+      :root { color-scheme: light; font: 16px -apple-system, sans-serif; }
+      body { margin: 0; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); background: #faf9f6; color: #171714; }
+      main { max-width: 540px; margin: auto; }
+      h1 { font-size: 24px; }
+      p { line-height: 1.5; }
+      textarea { box-sizing: border-box; width: 100%; min-height: 180px; padding: 12px; border: 1px solid #aaa; border-radius: 8px; background: white; font: 13px ui-monospace, monospace; }
+      button { min-width: 44px; min-height: 44px; margin-top: 12px; padding: 0 16px; border: 0; border-radius: 8px; background: #8c2331; color: white; font: inherit; }
+      #status { white-space: pre-wrap; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Connection check</h1>
+      <p>Keep this iPhone and the computer on the same Wi-Fi while pairing. The read below always uses libp2p, not the local Flight endpoint.</p>
+      <label for="qr">Pairing QR contents</label>
+      <textarea id="qr" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+      <button id="pair" type="button">Pair</button>
+      <button id="read" type="button">Read Home over libp2p</button>
+      <p id="status" role="status">Not paired.</p>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>

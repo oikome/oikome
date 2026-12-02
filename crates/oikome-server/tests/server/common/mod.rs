@@ -41,6 +41,7 @@ pub struct Node {
     pub owner: OikomeSession,
     /// Every request the node serves is recorded here.
     pub access_log: AccessLog,
+    pub api: oikome_api::Api,
     url: Option<String>,
     server: Option<(oneshot::Sender<()>, JoinHandle<()>)>,
 }
@@ -94,6 +95,8 @@ impl Node {
         );
         let owner = OikomeSession::new(catalog.clone(), engines.clone(), SessionConfig::default());
         let access_log = AccessLog::open(&catalog.oikome_dir()).unwrap();
+        let api = oikome_api::Api::new(catalog.clone(), engines.clone())
+            .with_access_log(access_log.clone());
         Self {
             _dir: dir,
             catalog,
@@ -101,6 +104,7 @@ impl Node {
             identity,
             owner,
             access_log,
+            api,
             url: None,
             server: None,
         }
@@ -121,9 +125,12 @@ impl Node {
         let scheme = if tls { "https" } else { "http" };
         let url = format!("{scheme}://{}", listener.local_addr().unwrap());
         let tls = tls.then(|| self.identity.tls_identity().unwrap());
+        self.api = self.api.with_flight_url(url.clone());
         let service = OikomeFlightService::new(self.catalog.clone(), self.engines.clone())
             .unwrap()
-            .with_access_log(self.access_log.clone());
+            .with_access_log(self.access_log.clone())
+            .with_public_api(self.api.clone())
+            .with_device_api(self.api.clone());
         let (tx, rx) = oneshot::channel::<()>();
         let handle = tokio::spawn(async move {
             serve(listener, service, tls.as_ref(), async {

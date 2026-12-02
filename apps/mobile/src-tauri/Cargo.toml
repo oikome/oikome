@@ -1,0 +1,21 @@
+[package]
+name = "oikome-mobile"
+description = "The Oikome iOS application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+# iOS links the static library; the binary runs the same shell on a computer.
+[lib]
+name = "oikome_mobile_lib"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+oikome-device = { path = "../../../crates/oikome-device" }
+oikome-identity = { path = "../../../crates/oikome-identity" }
+tauri = "2.13.0"
+tokio = { workspace = true, features = ["sync"] }
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }

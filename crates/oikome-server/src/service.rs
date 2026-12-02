@@ -64,11 +64,11 @@ use oikome_network::protocol::webrtc::{encode_reply, Envelope, ReplyHeader};
 use oikome_network::protocol::{
     digest, encode_stream, is_file_hash, is_identifier, parse_schema_payload, schema_payload,
     FetchFileRequest, ListTablesRequest, ListTablesResponse, QueryTicket, SnapshotRequest,
-    SnapshotResponse, ACTION_COMPUTE_METHODS, ACTION_FETCH_FILE, ACTION_LIST_TABLES,
-    ACTION_SNAPSHOT, FILE_CHUNK_BYTES, HEADER_AUTH, HEADER_UCAN, MAX_SQL_BYTES, METHOD_COMPUTE,
-    METHOD_COMPUTE_METHODS, METHOD_DO_GET, METHOD_FETCH_FILE, METHOD_GET_SCHEMA,
-    METHOD_LIST_TABLES, METHOD_PUBLIC_CHALLENGE, METHOD_PUBLIC_QUERY, METHOD_PUBLIC_VERIFY,
-    METHOD_SNAPSHOT,
+    SnapshotResponse, ACTION_COMPUTE_METHODS, ACTION_DEVICE, ACTION_FETCH_FILE, ACTION_LIST_TABLES,
+    ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, FILE_CHUNK_BYTES, HEADER_AUTH, HEADER_UCAN, MAX_SQL_BYTES,
+    METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_DEVICE, METHOD_DO_GET, METHOD_FETCH_FILE,
+    METHOD_GET_SCHEMA, METHOD_LIST_TABLES, METHOD_PAIR_DEVICE, METHOD_PUBLIC_CHALLENGE,
+    METHOD_PUBLIC_QUERY, METHOD_PUBLIC_VERIFY, METHOD_SNAPSHOT,
 };
 use oikome_node::access_log::entry_now;
 use oikome_node::snapshot::table_snapshot;
@@ -84,6 +84,7 @@ use tonic::{Request, Response, Status, Streaming};
 use crate::replay::{ReplayError, ReplayGuard};
 
 mod compute;
+mod device;
 
 const DENIED: &str = "permission denied";
 const MAX_ACTION_BODY_BYTES: usize = 4096;
@@ -109,6 +110,7 @@ pub struct OikomeFlightService {
     replay: ReplayGuard,
     access_log: Option<AccessLog>,
     public_api: Option<Api>,
+    device_api: Option<Api>,
 }
 
 impl std::fmt::Debug for OikomeFlightService {
@@ -171,6 +173,7 @@ impl OikomeFlightService {
             replay: ReplayGuard::default(),
             access_log: None,
             public_api: None,
+            device_api: None,
         })
     }
 
@@ -927,6 +930,18 @@ impl FlightService for OikomeFlightService {
         request: Request<Action>,
     ) -> Result<Response<Self::DoActionStream>, Status> {
         let out = match request.get_ref().r#type.as_str() {
+            ACTION_PAIR_DEVICE => {
+                let mut entry = entry_now(METHOD_PAIR_DEVICE);
+                let result = self.pair_device_action(&mut entry, request).await;
+                self.audit(entry, &result);
+                single_result(result?)
+            }
+            ACTION_DEVICE => {
+                let mut entry = entry_now(METHOD_DEVICE);
+                let result = self.device_action(&mut entry, request).await;
+                self.audit(entry, &result);
+                single_result(result?)
+            }
             ACTION_LIST_TABLES => {
                 let mut entry = entry_now(METHOD_LIST_TABLES);
                 let result = self.list_tables(&mut entry, request).await;
@@ -971,6 +986,11 @@ impl FlightService for OikomeFlightService {
             })
         };
         let actions = vec![
+            action(
+                ACTION_PAIR_DEVICE,
+                "Pair an owner's device with a one-time secret",
+            ),
+            action(ACTION_DEVICE, "Read-only API of an owner's paired device"),
             action(
                 ACTION_LIST_TABLES,
                 "Relations of a Space the caller may read",

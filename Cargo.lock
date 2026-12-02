@@ -7885,6 +7885,7 @@ dependencies = [
  "oikome-network",
  "oikome-node",
  "oikome-plugin-notion",
+ "oikome-protocol",
  "oikome-sandbox",
  "oikome-semantic",
  "oikome-storage",
@@ -7895,6 +7896,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sha3",
+ "subtle",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -7999,6 +8001,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "oikome-device"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "oikome-discovery",
+ "oikome-identity",
+ "oikome-network",
+ "oikome-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "oikome-discovery"
 version = "0.1.0"
 dependencies = [
@@ -8012,6 +8031,7 @@ dependencies = [
  "oikome-catalog",
  "oikome-identity",
  "oikome-network",
+ "oikome-protocol",
  "rupnp",
  "serde",
  "serde_json",
@@ -8111,6 +8131,17 @@ dependencies = [
  "thiserror 1.0.69",
  "web-time",
  "zeroize",
+]
+
+[[package]]
+name = "oikome-mobile"
+version = "0.1.0"
+dependencies = [
+ "oikome-device",
+ "oikome-identity",
+ "tauri",
+ "tauri-build",
+ "tokio",
 ]
 
 [[package]]
@@ -8288,6 +8319,7 @@ dependencies = [
  "oikome-catalog",
  "oikome-connect",
  "oikome-core",
+ "oikome-device",
  "oikome-discovery",
  "oikome-engine",
  "oikome-engine-duckdb",
@@ -8295,6 +8327,7 @@ dependencies = [
  "oikome-network",
  "oikome-node",
  "oikome-plugin-flomo",
+ "oikome-protocol",
  "oikome-semantic",
  "oikome-vfs",
  "oikome-webrtc",

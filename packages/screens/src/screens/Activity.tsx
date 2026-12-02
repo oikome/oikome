@@ -17,7 +17,7 @@ import { strings } from "../strings";
 const s = strings.activity;
 const PAGE = 50;
 
-/** Who it was, by name: you, a person, an assistant, a plugin, or a computer with no name here. */
+/** Who it was, by name: you, a person, one of your devices, an assistant, a plugin, or a computer with no name here. */
 export function who(item: AccessItem): string {
   switch (item.who) {
     case "you":
@@ -27,6 +27,7 @@ export function who(item: AccessItem): string {
     case "assistant":
       return item.name ?? s.removedAssistant;
     case "person":
+    case "device":
       return item.name ?? s.unknown;
     case "unknown":
       return s.unknown;
@@ -166,11 +167,18 @@ function detail(item: AccessItem): { body: string; go?: { to: string; label: str
 
 type Filter = "all" | "people" | "assistants" | "plugins" | "you";
 
-/** The filter a line shows under; a computer with no name here only under Everyone. */
+/** The filter a line shows under (the owner's own phone under You); a computer with no name here only under Everyone. */
 function kindOf(item: AccessItem): Filter | undefined {
-  return ({ you: "you", person: "people", assistant: "assistants", plugin: "plugins", unknown: undefined } as const)[
-    item.who
-  ];
+  return (
+    {
+      you: "you",
+      device: "you",
+      person: "people",
+      assistant: "assistants",
+      plugin: "plugins",
+      unknown: undefined,
+    } as const
+  )[item.who];
 }
 
 export function Activity() {

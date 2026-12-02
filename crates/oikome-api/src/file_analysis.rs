@@ -1051,7 +1051,7 @@ impl Api {
         caller: &Caller,
         req: SpaceRef,
     ) -> Result<FileAnalysis, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         self.follow_files(&req.space, &[]).await
     }

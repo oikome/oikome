@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "apps/desktop/src-tauri",
+    "apps/mobile/src-tauri",
     "crates/*",
     "plugins/*/connector",
     "tests",
@@ -114,7 +115,7 @@ tonic = { version = "0.14.6", features = ["tls-ring"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-webpki = { version = "0.103", default-features = false, features = ["alloc", "ring"] }
-libp2p = { version = "0.57.1", default-features = false, features = ["tokio", "tcp", "noise", "yamux", "mdns", "identify", "request-response", "json", "macros", "ed25519", "relay", "dcutr"] }
+libp2p = { version = "0.57.1", default-features = false, features = ["tokio", "tcp", "quic", "noise", "yamux", "mdns", "identify", "request-response", "json", "macros", "ed25519", "relay", "dcutr"] }
 # Byte streams over libp2p connections: Arrow Flight between nodes on
 # different networks (3.12).
 libp2p-stream = "=0.5.0-alpha"

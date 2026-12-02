@@ -58,6 +58,10 @@ name: string,
  */
 version: string,
 /**
+ * Owner-device protocol version, independent of the app version.
+ */
+mobileProtocol: number,
+/**
  * The operating system of the computer running this node (`macos`, `windows`, `linux`).
  */
 platform: string,
@@ -1202,7 +1206,7 @@ export type Reachable = "local_only" | "opening" | "direct" | "through_contact" 
 /**
  * What the port is open for.
  */
-export type OpenForKind = "share" | "lend" | "public";
+export type OpenForKind = "share" | "lend" | "public" | "device";
 
 /**
  * One thing the owner allowed to be reached from outside, still going.
@@ -2988,7 +2992,7 @@ export type AccessOutcome = "allowed" | "denied" | "failed";
 /**
  * Who sent a request, as the owner knows them.
  */
-export type AccessWho = "you" | "person" | "plugin" | "assistant" | "unknown";
+export type AccessWho = "you" | "device" | "person" | "plugin" | "assistant" | "unknown";
 
 /**
  * One request a peer or a browser sent this node.
@@ -3017,3 +3021,23 @@ count: number,
  * What it asked for, where that says more: an assistant's search words.
  */
 detail: string | null, };
+
+/**
+ * A phone or tablet paired with this data center.
+ */
+export type Device = { did: string, name: string, tokenId: string, addedAtMs: number, lastSeenMs: number, };
+
+/**
+ * `create_device_pairing`: whether this device may also connect away from home.
+ */
+export type NewDevicePairing = { reach: ReachChoice | null, };
+
+/**
+ * The QR shown to the owner and its short-lived state.
+ */
+export type DevicePairing = { id: string, qr: string, expiresAtMs: number, device: Device | null, };
+
+/**
+ * `device_pairing`: one pending pairing by id.
+ */
+export type DevicePairingRef = { id: string, };

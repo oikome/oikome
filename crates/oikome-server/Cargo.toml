@@ -22,6 +22,7 @@ oikome-engine-duckdb = { path = "../oikome-engine-duckdb" }
 oikome-identity = { path = "../oikome-identity" }
 oikome-network = { path = "../oikome-network" }
 oikome-node = { path = "../oikome-node" }
+oikome-plugin-flomo = { path = "../../plugins/flomo/connector" }
 oikome-webrtc = { path = "../oikome-webrtc" }
 oikome-semantic = { path = "../oikome-semantic" }
 arrow-array = { workspace = true }

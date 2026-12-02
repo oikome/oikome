@@ -4,6 +4,8 @@
   "by": "Oikome",
   "version": "1.0.0",
   "description": "Connect Claude Code with a standard MCP command and only the collections you choose.",
+  "category": "other",
+  "tags": ["ai", "mcp", "cli"],
   "capabilities": {
     "mcpClients": [
       {

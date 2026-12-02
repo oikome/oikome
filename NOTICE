@@ -80,6 +80,10 @@ reqwest (reqwest; WebDAV/cloud connections and official plugin downloads)
   https://github.com/seanmonstar/reqwest  -  MIT License or Apache License 2.0
   Copyright Sean McArthur
 
+futures (futures, futures-util; asynchronous streams and boxed futures)
+  https://github.com/rust-lang/futures-rs  -  MIT License or Apache License 2.0
+  Copyright (c) 2016 Alex Crichton
+
 Tonic (tonic)
   https://github.com/hyperium/tonic  -  MIT License
   Copyright (c) 2025 Lucio Franco
@@ -256,8 +260,10 @@ React and React DOM (react, react-dom; the web app)
   https://react.dev/  -  MIT License
   Copyright (c) Meta Platforms, Inc. and affiliates.
 
-react-markdown and remark-gfm (Markdown reading, loaded on demand)
+react-markdown, rehype-raw, rehype-sanitize and remark-gfm (Markdown reading, loaded on demand)
   https://github.com/remarkjs/react-markdown  -  MIT License
+  https://github.com/rehypejs/rehype-raw  -  MIT License
+  https://github.com/rehypejs/rehype-sanitize  -  MIT License
   https://github.com/remarkjs/remark-gfm  -  MIT License
 
 CodeMirror (@uiw/react-codemirror, @codemirror/*; source views, loaded on demand)

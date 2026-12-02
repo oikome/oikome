@@ -84,6 +84,8 @@ export function FileView({
   const [view, setView] = useState("read");
   const [copied, setCopied] = useState(false);
   const [mediaError, setMediaError] = useState(false);
+  const [linkError, setLinkError] = useState<string>();
+  const linkRequest = useRef(0);
   const [editing, setEditing] = useState(false);
   const [discard, setDiscard] = useState<"edit" | "close">();
   const dirty = useRef(false);
@@ -130,6 +132,8 @@ export function FileView({
   useEffect(() => {
     setOffset(0);
     setMediaError(false);
+    setLinkError(undefined);
+    linkRequest.current += 1;
     setEditing(false);
     setDiscard(undefined);
     dirty.current = false;
@@ -230,6 +234,9 @@ export function FileView({
         [s.colModified, changed],
         [s.keptOn, facts.keptOn],
         [s.whoCanSee, facts.who],
+        ...(file.content.source === "Notion"
+          ? ([[strings.editing.edit, strings.editing.notionReadOnly]] as [string, ReactNode][])
+          : []),
         [
           s.cameFrom,
           local ? (
@@ -267,6 +274,18 @@ export function FileView({
   const requestClose = () => {
     if (editing && dirty.current) setDiscard("close");
     else onClose();
+  };
+  const openLinkedFile = async (linkedPath: string) => {
+    const request = ++linkRequest.current;
+    setLinkError(undefined);
+    try {
+      await client.readFile({ space, path: linkedPath });
+      if (request === linkRequest.current) {
+        navigate(itemPath({ collection: space, table: "files", key: [linkedPath] }));
+      }
+    } catch {
+      if (request === linkRequest.current) setLinkError(s.linkedFileUnavailable(linkedPath));
+    }
   };
 
   return (
@@ -354,6 +373,7 @@ export function FileView({
           </div>
         )}
         <div className="screen-fileview__body">
+          {linkError && <ErrorText>{linkError}</ErrorText>}
           {detail.error && <ErrorText>{detail.error}</ErrorText>}
           {reveal.error && <ErrorText>{reveal.error}</ErrorText>}
           {!file && !detail.error && <div className="screen-item__skeleton oik-skel" aria-hidden="true" />}
@@ -427,7 +447,15 @@ export function FileView({
                     />
                   ) : shownView === "read" ? (
                     <>
-                      <MarkdownView text={withoutTagLines(file.text) ?? ""} />
+                      <MarkdownView
+                        text={withoutTagLines(file.text) ?? ""}
+                        currentPath={file.path}
+                        onOpen={(linkedPath) => void openLinkedFile(linkedPath)}
+                        onAnchor={() => setLinkError(undefined)}
+                        onUnavailable={(href, outside) =>
+                          setLinkError(outside ? s.linkedFileOutside(href) : s.linkedFileUnavailable(href))
+                        }
+                      />
                       {tags.length > 0 && (
                         <div className="screen-tags">
                           {tags.map((tag) => (

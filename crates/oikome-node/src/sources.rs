@@ -40,10 +40,14 @@ use oikome_core::{CatalogError, CreateSpaceRequest, SpaceKind};
 use oikome_engine::name::quote_ident;
 use oikome_engine::QueryEngine;
 use oikome_identity::unix_now_ms;
+use oikome_plugin_flomo::export::FlomoExport;
+use oikome_plugin_flomo::mcp::FlomoMcp;
+use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
 use crate::error::SessionError;
+use crate::file_sources::FileProgressGuard;
 use crate::result::QueryResult;
 use crate::session::OikomeSession;
 use crate::subscribe::lock_location;
@@ -63,7 +67,7 @@ const MAX_RUN_FAILURE: usize = 300;
 
 /// One sync of a source, or several alike in a row (nothing new, or the
 /// same failure), kept as one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceRun {
     /// When the first and the last of them ran.
     pub first_ms: u64,
@@ -73,6 +77,11 @@ pub struct SourceRun {
     /// Rows it added or changed, and removed.
     pub upserted: u64,
     pub deleted: u64,
+    /// File sources also distinguish new paths from replacements.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<u64>,
     /// Syncs kept as this one.
     pub count: u64,
 }
@@ -146,19 +155,24 @@ async fn record_run(
     Ok(())
 }
 
-fn token_env(source: &str) -> String {
+pub(crate) fn token_env(source: &str) -> String {
     format!(
         "OIKOME_SOURCE_{}_TOKEN",
         source.to_ascii_uppercase().replace('-', "_")
     )
 }
 
-fn token_account(source: &str) -> String {
+pub(crate) fn token_account(source: &str) -> String {
     format!("source/{source}/token")
 }
 
-fn connect_error(source: &str, e: ConnectError) -> SessionError {
-    SessionError::Unsupported(format!("source '{source}': {e}"))
+pub(crate) fn connect_error(source: &str, e: ConnectError) -> SessionError {
+    match e {
+        ConnectError::TokenRejected(message) => {
+            SessionError::NotionTokenRejected(format!("source '{source}': {message}"))
+        }
+        other => SessionError::Unsupported(format!("source '{source}': {other}")),
+    }
 }
 
 /// One table of a [`PullReport`].
@@ -416,7 +430,26 @@ impl OikomeSession {
         } else {
             None
         };
-        config.connector(token).map_err(|e| connect_error(name, e))
+        let connector: Box<dyn Connector> = match config {
+            SourceConfig::FlomoExport { path } => Box::new(FlomoExport::new(path.into())),
+            SourceConfig::FlomoMcp {
+                endpoint,
+                tool,
+                arguments,
+            } => {
+                let token = token
+                    .ok_or_else(|| ConnectError::Config("flomo over MCP needs a token".into()))
+                    .map_err(|error| connect_error(name, error))?;
+                Box::new(
+                    FlomoMcp::new(endpoint.clone(), token, tool.clone(), arguments.clone())
+                        .map_err(|error| connect_error(name, error))?,
+                )
+            }
+            _ => config
+                .connector(token)
+                .map_err(|e| connect_error(name, e))?,
+        };
+        Ok(connector)
     }
 
     /// Create the tables of `tables` and the cursor table in the Space
@@ -584,19 +617,56 @@ impl OikomeSession {
         added
     }
 
+    /// Start a Notion pull with its live state registered before returning.
+    pub fn spawn_source_pull(self, name: String) -> Result<(), SessionError> {
+        let (_, config) = self.source_config(&name)?;
+        if !matches!(config, SourceConfig::Notion { .. }) {
+            return Err(SessionError::Unsupported(
+                "only Notion sources use background pulls through the web API".into(),
+            ));
+        }
+        let progress = FileProgressGuard::begin(&self, &name)?;
+        tokio::spawn(async move {
+            if let Err(error) = self.pull_source_inner(&name, Some(progress)).await {
+                tracing::warn!(source = %name, error = %error, "background source sync failed");
+            }
+        });
+        Ok(())
+    }
+
     /// Pull the source `name` now. A failure is kept with the source (see
     /// [`SourceDef::failure`]) until a pull succeeds.
     pub async fn pull_source(&self, name: &str) -> Result<PullReport, SessionError> {
+        self.pull_source_inner(name, None).await
+    }
+
+    pub(crate) async fn pull_source_inner(
+        &self,
+        name: &str,
+        reserved: Option<FileProgressGuard>,
+    ) -> Result<PullReport, SessionError> {
         self.deny_principal("pulling a source")?;
         let pulled = async {
             let (def, config) = self.source_config(name)?;
-            let connector = self.connector(name, &config)?;
-            self.pull_with(name, def.space(), connector.as_ref()).await
+            if matches!(config, SourceConfig::Notion { .. }) {
+                match reserved {
+                    Some(progress) => self.pull_file_source_reserved(name, progress).await,
+                    None => self.pull_file_source(name).await,
+                }
+            } else {
+                let connector = self.connector(name, &config)?;
+                self.pull_with(name, def.space(), connector.as_ref()).await
+            }
         }
         .await;
+        if matches!(pulled, Err(SessionError::SyncInProgress(_))) {
+            return pulled;
+        }
         let failure = pulled.as_ref().err().map(|e| SourceFailure {
             at_ms: unix_now_ms(),
             message: e.to_string(),
+            reason: matches!(e, SessionError::NotionTokenRejected(_))
+                .then(|| "notion_token_rejected".to_string()),
         });
         let had = self
             .catalog
@@ -617,6 +687,12 @@ impl OikomeSession {
 
     async fn record_failed_run(&self, name: &str, message: &str) -> Result<(), SessionError> {
         let destination = self.catalog.get_source(name)?;
+        if matches!(
+            serde_json::from_value::<SourceConfig>(destination.config.clone()),
+            Ok(SourceConfig::Notion { .. })
+        ) {
+            return self.record_file_failed_run(name, message);
+        }
         let space = self.space(destination.space())?;
         let engine = self.engines().sqlite_private_for(&space)?;
         record_run(&engine, destination.space(), name, 0, 0, Some(message)).await
@@ -625,6 +701,12 @@ impl OikomeSession {
     /// The source `name`'s recent syncs, newest first.
     pub async fn source_runs(&self, name: &str) -> Result<Vec<SourceRun>, SessionError> {
         let destination = self.catalog.get_source(name)?;
+        if matches!(
+            serde_json::from_value::<SourceConfig>(destination.config.clone()),
+            Ok(SourceConfig::Notion { .. })
+        ) {
+            return Ok(self.file_source_runs(name)?.into_iter().collect());
+        }
         let engine = self
             .engines()
             .sqlite_for(&self.space(destination.space())?)?;
@@ -682,6 +764,8 @@ impl OikomeSession {
                         .map(|a| a.value(row).to_string()),
                     upserted: int(3, row),
                     deleted: int(4, row),
+                    added: None,
+                    updated: None,
                     count: int(5, row),
                 });
             }
@@ -775,6 +859,12 @@ impl OikomeSession {
     /// When the source `name` was last pulled, and what that pull did.
     pub async fn last_pull(&self, name: &str) -> Result<Option<LastPull>, SessionError> {
         let destination = self.catalog.get_source(name)?;
+        if matches!(
+            serde_json::from_value::<SourceConfig>(destination.config.clone()),
+            Ok(SourceConfig::Notion { .. })
+        ) {
+            return self.last_file_pull(name);
+        }
         let engine = self
             .engines()
             .sqlite_for(&self.space(destination.space())?)?;

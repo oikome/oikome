@@ -88,7 +88,7 @@ import type {
   PluginFolder,
   PluginRead,
   PluginRef,
-  RegistryPlugin,
+  PluginCatalog,
   RegistryPluginRef,
   ReadFileRows,
   ReadRow,
@@ -131,6 +131,10 @@ import type {
   ImportFiles,
   SourceSummary,
   NewSource,
+  NewNotionSource,
+  UpdateNotionSource,
+  NotionSearch,
+  NotionSearchItem,
   PauseSource,
   SetSourceEvery,
   SourceRef,
@@ -237,6 +241,10 @@ export interface NodeClient {
   setHomeCards(request: HomeCards): Promise<NodeInfo>;
   listSources(): Promise<SourceSummary[]>;
   addSource(request: NewSource): Promise<SourceSummary>;
+  searchNotion(request: NotionSearch): Promise<NotionSearchItem[]>;
+  searchNotionSource(request: SourceRef): Promise<NotionSearchItem[]>;
+  addNotionSource(request: NewNotionSource): Promise<SourceSummary>;
+  updateNotionSource(request: UpdateNotionSource): Promise<SourceSummary>;
   pullSource(request: SourceRef): Promise<SourceSummary>;
   pauseSource(request: PauseSource): Promise<SourceSummary>;
   setSourceEvery(request: SetSourceEvery): Promise<SourceSummary>;
@@ -330,7 +338,7 @@ export interface NodeClient {
   listPlugins(): Promise<Plugin[]>;
   inspectPlugin(request: PluginFolder): Promise<Plugin>;
   installPlugin(request: InstallPlugin): Promise<Plugin>;
-  listRegistryPlugins(): Promise<RegistryPlugin[]>;
+  listRegistryPlugins(): Promise<PluginCatalog>;
   installRegistryPlugin(request: RegistryPluginRef): Promise<Plugin>;
   setPluginCollections(request: PluginCollections): Promise<Plugin>;
   removePlugin(request: PluginRef): Promise<Plugin[]>;
@@ -633,6 +641,22 @@ export class HttpClient implements NodeClient {
     return this.#json("add_source", request);
   }
 
+  searchNotion(request: NotionSearch): Promise<NotionSearchItem[]> {
+    return this.#json("search_notion", request);
+  }
+
+  searchNotionSource(request: SourceRef): Promise<NotionSearchItem[]> {
+    return this.#json("search_notion_source", request);
+  }
+
+  addNotionSource(request: NewNotionSource): Promise<SourceSummary> {
+    return this.#json("add_notion_source", request);
+  }
+
+  updateNotionSource(request: UpdateNotionSource): Promise<SourceSummary> {
+    return this.#json("update_notion_source", request);
+  }
+
   pullSource(request: SourceRef): Promise<SourceSummary> {
     return this.#json("pull_source", request);
   }
@@ -923,7 +947,7 @@ export class HttpClient implements NodeClient {
     return this.#json("install_plugin", request);
   }
 
-  listRegistryPlugins(): Promise<RegistryPlugin[]> {
+  listRegistryPlugins(): Promise<PluginCatalog> {
     return this.#json("list_registry_plugins", {});
   }
 

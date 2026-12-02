@@ -23,17 +23,17 @@
 //! a failed pull changes nothing. Connectors only move data: reshaping is
 //! done with views.
 //!
-//! Built-in connectors: [`csv::CsvSource`] (a CSV file), the files of a
-//! folder as photos or notes ([`folder::PhotosFolder`],
-//! [`folder::NotesFolder`]), and flomo through its HTML export
-//! ([`flomo_export::FlomoExport`]) or its MCP server ([`flomo_mcp::FlomoMcp`],
-//! flomo MAX).
+//! Generic connectors live here: [`csv::CsvSource`] (a CSV file) and the
+//! files of a folder as photos or notes ([`folder::PhotosFolder`],
+//! [`folder::NotesFolder`]). Service-specific connectors live beside their
+//! plugin manifests in `plugins/<id>/connector/`. [`files::FileConnector`] is
+//! the separate contract for sources that keep ordinary files in a collection.
 
 pub mod csv;
-pub mod flomo_export;
-pub mod flomo_mcp;
+pub mod files;
 pub mod folder;
 pub mod mcp;
+pub mod notion;
 pub mod rows;
 pub mod sheets;
 
@@ -53,6 +53,12 @@ pub enum ConnectError {
     /// The app's service failed or refused the request.
     #[error("{0}")]
     Remote(String),
+    /// The app rejected the credential with its authentication response.
+    #[error("{0}")]
+    TokenRejected(String),
+    /// The requested remote object does not exist or is not shared.
+    #[error("{0}")]
+    NotFound(String),
     #[error("{0}")]
     Config(String),
 }
@@ -176,6 +182,13 @@ pub enum SourceConfig {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         arguments: Option<serde_json::Value>,
     },
+    /// Selected Notion pages and databases, written into `folder` within the
+    /// destination collection. The token stays in the node's secret store.
+    Notion {
+        roots: Vec<notion::NotionRoot>,
+        #[serde(default)]
+        folder: String,
+    },
 }
 
 impl SourceConfig {
@@ -183,53 +196,46 @@ impl SourceConfig {
     pub fn kind(&self) -> &'static str {
         match self {
             SourceConfig::Csv { .. } => csv::KIND,
-            SourceConfig::FlomoExport { .. } => flomo_export::KIND,
+            SourceConfig::FlomoExport { .. } => "flomo-export",
             SourceConfig::PhotosFolder { .. } => folder::PHOTOS_KIND,
             SourceConfig::NotesFolder { .. } => folder::NOTES_KIND,
-            SourceConfig::FlomoMcp { .. } => flomo_mcp::KIND,
+            SourceConfig::FlomoMcp { .. } => "flomo-mcp",
+            SourceConfig::Notion { .. } => notion::KIND,
         }
     }
 
     /// Whether the connector needs a token.
     pub fn needs_token(&self) -> bool {
-        matches!(self, SourceConfig::FlomoMcp { .. })
+        matches!(
+            self,
+            SourceConfig::FlomoMcp { .. } | SourceConfig::Notion { .. }
+        )
     }
 
-    /// The connector this configuration describes; `token` for those that
-    /// need one.
+    /// The generic connector this configuration describes. The node builds
+    /// service-specific connectors from their plugin crates instead.
     pub fn connector(
         &self,
-        token: Option<Zeroizing<String>>,
+        _token: Option<Zeroizing<String>>,
     ) -> Result<Box<dyn Connector>, ConnectError> {
         Ok(match self {
             SourceConfig::Csv { path, table } => {
                 Box::new(csv::CsvSource::new(path.into(), table.clone()))
             }
-            SourceConfig::FlomoExport { path } => {
-                Box::new(flomo_export::FlomoExport::new(path.into()))
-            }
             SourceConfig::PhotosFolder { path } => Box::new(folder::PhotosFolder::new(path.into())),
             SourceConfig::NotesFolder { path } => Box::new(folder::NotesFolder::new(path.into())),
-            SourceConfig::FlomoMcp {
-                endpoint,
-                tool,
-                arguments,
-            } => {
-                let token = token.ok_or_else(|| {
-                    ConnectError::Config("flomo over MCP needs a token".to_string())
-                })?;
-                Box::new(flomo_mcp::FlomoMcp::new(
-                    endpoint.clone(),
-                    token,
-                    tool.clone(),
-                    arguments.clone(),
-                )?)
+            SourceConfig::FlomoExport { .. }
+            | SourceConfig::FlomoMcp { .. }
+            | SourceConfig::Notion { .. } => {
+                return Err(ConnectError::Config(
+                    "this service connector is built by the node".to_string(),
+                ))
             }
         })
     }
 }
 
 /// BLAKE3 of `bytes`, as hex: the cursor of a file read whole.
-pub(crate) fn content_hash(bytes: &[u8]) -> String {
+pub fn content_hash(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }

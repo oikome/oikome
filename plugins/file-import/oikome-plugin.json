@@ -4,6 +4,8 @@
   "by": "Oikome",
   "version": "1.0.0",
   "description": "Add a folder or files to a collection. A folder can become a collection of its own.",
+  "category": "notes",
+  "tags": ["files", "import"],
   "capabilities": {
     "sources": [
       {

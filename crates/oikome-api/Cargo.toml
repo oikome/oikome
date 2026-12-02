@@ -15,6 +15,7 @@ oikome-engine = { path = "../oikome-engine" }
 oikome-identity = { path = "../oikome-identity" }
 oikome-network = { path = "../oikome-network" }
 oikome-node = { path = "../oikome-node" }
+oikome-plugin-notion = { path = "../../plugins/notion/connector" }
 oikome-sandbox = { path = "../oikome-sandbox" }
 oikome-semantic = { path = "../oikome-semantic" }
 oikome-storage = { path = "../oikome-storage" }

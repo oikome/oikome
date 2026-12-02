@@ -13,9 +13,9 @@
 // limitations under the License.
 
 //! Sources (architecture v3 §11) in the owner's API: where a collection's
-//! data comes from. A folder of photos or notes, or a CSV file, stays the
-//! owner's, editable with any app; the node reads it again on a schedule
-//! and when asked, into the collection of the source's name.
+//! data comes from. Table connectors write an existing transactional
+//! collection. File connectors own one local folder; Notion files are
+//! read-only here because the next scheduled pull replaces them.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -24,10 +24,15 @@ use std::time::Duration;
 use oikome_catalog::{SourceDef, SourceTarget};
 use oikome_connect::csv::CsvSource;
 use oikome_connect::{Connector, SourceConfig, Value};
+use oikome_plugin_notion::{
+    NotionRoot as ConnectNotionRoot, NotionRootKind as ConnectNotionKind, NotionSource,
+};
 
 use crate::{
-    Api, ApiError, Caller, ConvertSource, ConvertedSource, Empty, ErrorCode, NewSource,
-    PauseSource, SetSourceEvery, SourceKind, SourceRef, SourceRun, SourceSummary,
+    Api, ApiError, Caller, ConvertSource, ConvertedSource, Empty, ErrorCode, NewNotionSource,
+    NewSource, NotionItemKind, NotionRoot, NotionSearch, NotionSearchItem, NotionSourceSummary,
+    PauseSource, SetSourceEvery, SourceKind, SourceProgress, SourceRef, SourceRun, SourceSummary,
+    UpdateNotionSource,
 };
 
 /// Sources are read again this often while the node runs.
@@ -43,6 +48,7 @@ fn kind_and_place(config: &SourceConfig) -> (SourceKind, String) {
         SourceConfig::FlomoMcp { endpoint, .. } => (SourceKind::FlomoMcp, endpoint.clone()),
         SourceConfig::PhotosFolder { path } => (SourceKind::Photos, path.clone()),
         SourceConfig::NotesFolder { path } => (SourceKind::Notes, path.clone()),
+        SourceConfig::Notion { .. } => (SourceKind::Notion, "Notion".to_string()),
     }
 }
 
@@ -52,7 +58,12 @@ fn place_key(place: &str) -> String {
     std::fs::canonicalize(place).map_or_else(|_| place.to_string(), |p| p.display().to_string())
 }
 
-fn summary(def: &SourceDef, config: &SourceConfig, pulled_at_ms: Option<u64>) -> SourceSummary {
+fn summary(
+    def: &SourceDef,
+    config: &SourceConfig,
+    pulled_at_ms: Option<u64>,
+    notion: Option<NotionSourceSummary>,
+) -> SourceSummary {
     let (kind, place) = kind_and_place(config);
     let table = def.target.table.clone().or_else(|| match config {
         SourceConfig::Csv { table, .. } => Some(table.name.clone()),
@@ -71,6 +82,8 @@ fn summary(def: &SourceDef, config: &SourceConfig, pulled_at_ms: Option<u64>) ->
         pulled_at_ms,
         failed_at_ms: def.failure.as_ref().map(|f| f.at_ms),
         failure: def.failure.as_ref().map(|f| f.message.clone()),
+        failure_reason: def.failure.as_ref().and_then(|f| f.reason.clone()),
+        notion,
     }
 }
 
@@ -214,7 +227,65 @@ pub(crate) fn open(path: &Path) -> std::io::Result<()> {
     launch(command)
 }
 
+fn connect_root(root: &NotionRoot) -> Result<ConnectNotionRoot, ApiError> {
+    let valid = |id: &str| {
+        let normalized: String = id.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+        normalized.len() == 32
+    };
+    if !valid(&root.id) || root.data_source_id.as_deref().is_some_and(|id| !valid(id)) {
+        return Err(ApiError::invalid(
+            "a Notion page or database id is not valid",
+        ));
+    }
+    Ok(ConnectNotionRoot {
+        id: root.id.clone(),
+        kind: match root.kind {
+            NotionItemKind::Page => ConnectNotionKind::Page,
+            NotionItemKind::Database => ConnectNotionKind::Database,
+        },
+        data_source_id: root.data_source_id.clone(),
+        title: root.title.clone(),
+    })
+}
+
+fn api_root(root: ConnectNotionRoot) -> NotionRoot {
+    NotionRoot {
+        id: root.id,
+        kind: match root.kind {
+            ConnectNotionKind::Page => NotionItemKind::Page,
+            ConnectNotionKind::Database => NotionItemKind::Database,
+        },
+        data_source_id: root.data_source_id,
+        title: root.title,
+    }
+}
+
 impl Api {
+    fn spawn_source_pull(&self, name: &str) {
+        let session = self.session(None);
+        if let Err(error) = session.spawn_source_pull(name.to_string()) {
+            tracing::debug!(source = %name, error = %error, "background source sync did not start");
+        }
+    }
+
+    /// Whether this path belongs to a Notion source and is therefore replaced
+    /// by the next sync rather than edited in Oikome.
+    pub(crate) fn notion_owns(&self, space: &str, path: &str) -> bool {
+        self.catalog.list_sources().into_iter().any(|def| {
+            def.space() == space
+                && match serde_json::from_value::<SourceConfig>(def.config) {
+                    Ok(SourceConfig::Notion { folder, .. }) => {
+                        folder.is_empty()
+                            || path == folder
+                            || path
+                                .strip_prefix(&folder)
+                                .is_some_and(|rest| rest.starts_with('/'))
+                    }
+                    _ => false,
+                }
+        })
+    }
+
     /// The sources, by name, with how their last read went.
     pub async fn list_sources(
         &self,
@@ -235,10 +306,258 @@ impl Api {
                 .ok()
                 .flatten()
                 .map(|p| p.pulled_at_ms);
-            out.push(summary(&def, &config, pulled));
+            let notion = if let SourceConfig::Notion { roots, .. } = &config {
+                let completed = session.notion_sync_summary(&def.name).ok().flatten();
+                let completed_roots = completed
+                    .as_ref()
+                    .map(|done| done.roots.clone())
+                    .filter(|roots| !roots.is_empty());
+                let has_counts = completed_roots.is_some();
+                Some(NotionSourceSummary {
+                    roots: completed_roots
+                        .unwrap_or_else(|| roots.clone())
+                        .into_iter()
+                        .map(api_root)
+                        .collect(),
+                    pages: completed
+                        .as_ref()
+                        .filter(|_| has_counts)
+                        .map(|done| done.pages),
+                    databases: completed
+                        .as_ref()
+                        .filter(|_| has_counts)
+                        .map(|done| done.databases),
+                    progress: session
+                        .file_progress(&def.name)
+                        .map(|progress| SourceProgress {
+                            discovered: progress.discovered,
+                            processed: progress.processed,
+                            total: progress.total,
+                            stage: progress.stage,
+                            current: progress.current,
+                        }),
+                })
+            } else {
+                None
+            };
+            out.push(summary(&def, &config, pulled, notion));
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
+    }
+
+    /// List the pages and databases an internal connection can see. The
+    /// API token is kept only when the owner finishes adding the source.
+    pub async fn search_notion(
+        &self,
+        caller: &Caller,
+        req: NotionSearch,
+    ) -> Result<Vec<NotionSearchItem>, ApiError> {
+        caller.require_owner()?;
+        let items = NotionSource::search(zeroize::Zeroizing::new(req.token))
+            .await
+            .map_err(|e| ApiError::invalid(e.to_string()))?;
+        Ok(items
+            .into_iter()
+            .map(|item| NotionSearchItem {
+                root: api_root(item.root),
+                title: item.title,
+                parent: item.parent,
+                last_edited_time: item.last_edited_time,
+            })
+            .collect())
+    }
+
+    /// Search with the token already kept by the node for this source.
+    pub async fn search_notion_source(
+        &self,
+        caller: &Caller,
+        req: SourceRef,
+    ) -> Result<Vec<NotionSearchItem>, ApiError> {
+        caller.require_owner()?;
+        self.refresh()?;
+        let token = self.session(None).notion_token(&req.source)?;
+        let items = NotionSource::search(token)
+            .await
+            .map_err(|e| ApiError::invalid(e.to_string()))?;
+        Ok(items
+            .into_iter()
+            .map(|item| NotionSearchItem {
+                root: api_root(item.root),
+                title: item.title,
+                parent: item.parent,
+                last_edited_time: item.last_edited_time,
+            })
+            .collect())
+    }
+
+    /// Keep selected Notion pages and databases in a source-owned local
+    /// folder. A new collection lives under Imports; an existing collection
+    /// requires confirmation and a new subfolder.
+    pub async fn add_notion_source(
+        &self,
+        caller: &Caller,
+        req: NewNotionSource,
+    ) -> Result<SourceSummary, ApiError> {
+        caller.require_owner()?;
+        self.refresh()?;
+        if req.roots.is_empty() || req.roots.len() > 100 {
+            return Err(ApiError::invalid(
+                "choose 1 to 100 Notion pages or databases",
+            ));
+        }
+        let roots = req
+            .roots
+            .iter()
+            .map(connect_root)
+            .collect::<Result<Vec<_>, _>>()?;
+        let (plugin, capability) = self
+            .source_plugin(SourceKind::Notion)?
+            .ok_or_else(|| ApiError::invalid("install the Notion plugin first"))?;
+        let base = req
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or("notion");
+        let name = std::iter::once(base.to_string())
+            .chain((2..).map(|n| format!("{base}-{n}")))
+            .find(|name| self.catalog.get_source(name).is_err())
+            .unwrap_or_else(|| base.to_string());
+        oikome_catalog::source::validate_source_name(&name)?;
+
+        let new_space = req
+            .new_space
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let existing = req
+            .space
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if new_space.is_some() == existing.is_some() {
+            return Err(ApiError::invalid(
+                "choose either a new collection or an existing collection",
+            ));
+        }
+        let folder = req.folder.unwrap_or_else(|| {
+            if existing.is_some() {
+                "Notion".to_string()
+            } else {
+                String::new()
+            }
+        });
+        if existing.is_some() && !req.confirm_existing {
+            return Err(ApiError::invalid(
+                "confirm that Oikome may write a new folder in this collection",
+            ));
+        }
+        if new_space.is_some() && !folder.is_empty() {
+            return Err(ApiError::invalid(
+                "a new Notion collection needs no subfolder",
+            ));
+        }
+        if existing.is_some()
+            && (folder.is_empty()
+                || folder.contains(['/', '\\'])
+                || folder.starts_with('.')
+                || matches!(folder.as_str(), "." | "..")
+                || folder.chars().any(char::is_control))
+        {
+            return Err(ApiError::invalid("choose one new subfolder name"));
+        }
+        let (space, root, created_space) = if let Some(space) = new_space {
+            oikome_core::validate_space_name(space)?;
+            if self.catalog.get_space(space).is_ok() || self.catalog.get_location(space).is_ok() {
+                return Err(ApiError::new(
+                    ErrorCode::Conflict,
+                    format!("{space} is taken; choose another name"),
+                ));
+            }
+            let root = PathBuf::from(self.catalog.root_path())
+                .join("Imports")
+                .join(space);
+            (space.to_string(), root, true)
+        } else {
+            let space = existing.unwrap_or_default();
+            let location = self.in_place_of(space)?;
+            let oikome_catalog::LocationFormat::InPlace {
+                place: None, path, ..
+            } = location.format
+            else {
+                return Err(ApiError::invalid(
+                    "Notion can write only into a local file collection",
+                ));
+            };
+            (space.to_string(), PathBuf::from(path).join(&folder), false)
+        };
+        if root.exists() {
+            return Err(ApiError::new(
+                ErrorCode::Conflict,
+                format!("the destination folder {} already exists", root.display()),
+            ));
+        }
+        if self.catalog.list_sources().into_iter().any(|def| {
+            def.space() == space
+                && matches!(
+                    serde_json::from_value::<SourceConfig>(def.config),
+                    Ok(SourceConfig::Notion { folder: existing, .. }) if existing == folder
+                )
+        }) {
+            return Err(ApiError::new(
+                ErrorCode::Conflict,
+                "a Notion source already writes this folder",
+            ));
+        }
+
+        let result: Result<(), ApiError> = async {
+            if let Some(parent) = root.parent() {
+                std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+            }
+            std::fs::create_dir(&root).map_err(ApiError::internal)?;
+            if created_space {
+                self.session(None)
+                    .create_space(oikome_core::CreateSpaceRequest {
+                        name: space.clone(),
+                        place: Some(oikome_catalog::space::PLACE_LOCAL.to_string()),
+                        path: Some(root.to_string_lossy().into_owned()),
+                        ..Default::default()
+                    })
+                    .await?;
+            }
+            self.session(None)
+                .add_file_source(
+                    &name,
+                    &space,
+                    SourceTarget {
+                        table: None,
+                        plugin: Some(plugin),
+                        capability: Some(capability),
+                    },
+                    SourceConfig::Notion { roots, folder },
+                    Some(Duration::from_secs(3600)),
+                    Some(zeroize::Zeroizing::new(req.token)),
+                )
+                .await?;
+            self.spawn_source_pull(&name);
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            if created_space {
+                let _ = self.session(None).drop_space(&space).await;
+            }
+            // This exact folder did not exist before this operation. No user
+            // file can be inside it unless the operation itself wrote it.
+            let _ = std::fs::remove_dir_all(&root);
+            return Err(error);
+        }
+        self.list_sources(caller, Empty {})
+            .await?
+            .into_iter()
+            .find(|source| source.name == name)
+            .ok_or_else(|| ApiError::internal("the added Notion source is missing"))
     }
 
     /// Bring a CSV file into an existing collection and table chosen by the
@@ -287,7 +606,11 @@ impl Api {
             .map(table_name)
             .unwrap_or_else(|| table_name(&stem));
         let config = match req.kind {
-            SourceKind::Files | SourceKind::Rustfs | SourceKind::Photos | SourceKind::Notes => {
+            SourceKind::Files
+            | SourceKind::Rustfs
+            | SourceKind::Photos
+            | SourceKind::Notes
+            | SourceKind::Notion => {
                 return Err(ApiError::invalid(
                     "folders and files go into a collection as its files: use view_in_place, \
                      add_in_place_folder or add_in_place_files",
@@ -400,6 +723,74 @@ impl Api {
             .ok_or_else(|| ApiError::internal("the added source is missing"))
     }
 
+    /// Change selected Notion content or replace its token, then sync in the
+    /// background. Files from roots no longer selected are removed by the
+    /// source-owned inventory after a successful pull.
+    pub async fn update_notion_source(
+        &self,
+        caller: &Caller,
+        req: UpdateNotionSource,
+    ) -> Result<SourceSummary, ApiError> {
+        caller.require_owner()?;
+        self.refresh()?;
+        if req.roots.is_none() && req.token.is_none() {
+            return Err(ApiError::invalid(
+                "choose new Notion content or enter a new token",
+            ));
+        }
+        if req
+            .roots
+            .as_ref()
+            .is_some_and(|roots| roots.is_empty() || roots.len() > 100)
+        {
+            return Err(ApiError::invalid(
+                "choose 1 to 100 Notion pages or databases",
+            ));
+        }
+        let roots = req
+            .roots
+            .as_ref()
+            .map(|roots| {
+                roots
+                    .iter()
+                    .map(connect_root)
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+        if let Some(token) = &req.token {
+            let def = self.catalog.get_source(&req.source)?;
+            let SourceConfig::Notion { roots: current, .. } =
+                serde_json::from_value::<SourceConfig>(def.config).map_err(ApiError::internal)?
+            else {
+                return Err(ApiError::invalid("not a Notion source"));
+            };
+            let unreadable = NotionSource::unreadable_roots(
+                zeroize::Zeroizing::new(token.clone()),
+                roots.as_deref().unwrap_or(&current),
+            )
+            .await
+            .map_err(|error| ApiError::invalid(error.to_string()))?;
+            if !unreadable.is_empty() {
+                let titles = unreadable.join(", ");
+                return Err(ApiError::invalid(format!(
+                    "this token cannot read: {titles}. Connect those pages to this integration in Notion, or remove them in Change Pages"
+                ))
+                .because("notion_roots_unreadable")
+                .with("titles", titles));
+            }
+        }
+        self.session(None).spawn_notion_update(
+            req.source.clone(),
+            roots,
+            req.token.map(zeroize::Zeroizing::new),
+        )?;
+        self.list_sources(caller, Empty {})
+            .await?
+            .into_iter()
+            .find(|source| source.name == req.source)
+            .ok_or_else(|| ApiError::not_found("there is no such source"))
+    }
+
     /// Read a source again now.
     pub async fn pull_source(
         &self,
@@ -408,8 +799,17 @@ impl Api {
     ) -> Result<SourceSummary, ApiError> {
         caller.require_owner()?;
         self.refresh()?;
-        self.catalog.get_source(&req.source)?;
-        self.session(None).pull_source(&req.source).await?;
+        let def = self.catalog.get_source(&req.source)?;
+        if matches!(
+            serde_json::from_value::<SourceConfig>(def.config),
+            Ok(SourceConfig::Notion { .. })
+        ) {
+            if self.session(None).file_progress(&req.source).is_none() {
+                self.spawn_source_pull(&req.source);
+            }
+        } else {
+            self.session(None).pull_source(&req.source).await?;
+        }
         self.list_sources(caller, Empty {})
             .await?
             .into_iter()
@@ -459,6 +859,8 @@ impl Api {
                 failure: r.failure,
                 upserted: r.upserted,
                 deleted: r.deleted,
+                added: r.added,
+                updated: r.updated,
                 count: r.count,
             })
             .collect())
@@ -582,7 +984,7 @@ impl Api {
         caller.require_owner()?;
         self.refresh()?;
         let def = self.catalog.get_source(&req.source)?;
-        let config: SourceConfig = serde_json::from_value(def.config)
+        let config: SourceConfig = serde_json::from_value(def.config.clone())
             .map_err(|e| ApiError::internal(format!("source settings: {e}")))?;
         let (path, folder) = match &config {
             SourceConfig::PhotosFolder { path } | SourceConfig::NotesFolder { path } => {
@@ -596,6 +998,20 @@ impl Api {
                     ErrorCode::Invalid,
                     "this source is a service, not files",
                 ))
+            }
+            SourceConfig::Notion { .. } => {
+                let location = self.in_place_of(def.space())?;
+                let oikome_catalog::LocationFormat::InPlace {
+                    place: None, path, ..
+                } = location.format
+                else {
+                    return Err(ApiError::invalid("this Notion collection is not local"));
+                };
+                let folder = match &config {
+                    SourceConfig::Notion { folder, .. } => folder,
+                    _ => unreachable!(),
+                };
+                (PathBuf::from(path).join(folder), true)
             }
         };
         if !path.exists() {

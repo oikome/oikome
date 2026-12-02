@@ -25,6 +25,7 @@ use async_trait::async_trait;
 use iceberg::io::FileIO;
 use oikome_catalog::OikomeCatalog;
 use oikome_connect::csv::CsvSource;
+use oikome_connect::files::{FileConnector, FilePull, FileWrite};
 use oikome_connect::{ConnectError, Connector, Pull, SourceConfig, TableDef, Value};
 use oikome_engine_duckdb::DuckDbConfig;
 use oikome_node::{
@@ -286,4 +287,143 @@ async fn csv_rows_are_upserted_and_a_failed_pull_changes_nothing() {
     n.owner.remove_source("bank").unwrap();
     assert!(n.owner.pull_source("bank").await.is_err());
     assert_eq!(ints(&n.sql(sum).await), vec![75]);
+}
+
+struct Files {
+    pulls: std::sync::Mutex<Vec<Result<FilePull, ConnectError>>>,
+}
+
+#[async_trait]
+impl FileConnector for Files {
+    fn kind(&self) -> &'static str {
+        "test-files"
+    }
+
+    async fn pull_files(&self, _cursor: Option<&str>) -> Result<FilePull, ConnectError> {
+        self.pulls.lock().unwrap().remove(0)
+    }
+}
+
+fn file(path: &str, text: &str) -> FileWrite {
+    FileWrite {
+        path: path.into(),
+        bytes: text.as_bytes().to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn file_sources_write_atomically_and_delete_only_their_own_inventory() {
+    let n = node();
+    let root = n._dir.path().join("notion-files");
+    std::fs::create_dir(&root).unwrap();
+    n.catalog
+        .add_source_to_target(
+            "notion-test",
+            "notion-test",
+            Default::default(),
+            serde_json::json!({"kind": "notion", "roots": [], "folder": ""}),
+            None,
+        )
+        .unwrap();
+    let first = Files {
+        pulls: std::sync::Mutex::new(vec![Ok(FilePull {
+            writes: vec![file("Page.md", "first"), file("Page/Child.md", "child")],
+            paths: vec!["Page.md".into(), "Page/Child.md".into()],
+            moves: Vec::new(),
+            cursor: Some("one".into()),
+            complete: true,
+        })]),
+    };
+    n.owner
+        .pull_files_at("notion-test", &root, &first)
+        .await
+        .unwrap();
+    std::fs::write(root.join("user.md"), "keep").unwrap();
+    assert_eq!(
+        n.owner
+            .last_pull("notion-test")
+            .await
+            .unwrap()
+            .unwrap()
+            .upserted,
+        2
+    );
+
+    let second = Files {
+        pulls: std::sync::Mutex::new(vec![Ok(FilePull {
+            writes: vec![file("Page.md", "changed")],
+            paths: vec!["Page.md".into()],
+            moves: Vec::new(),
+            cursor: Some("two".into()),
+            complete: true,
+        })]),
+    };
+    n.owner
+        .pull_files_at("notion-test", &root, &second)
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("Page.md")).unwrap(),
+        "changed"
+    );
+    assert!(!root.join("Page/Child.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(root.join("user.md")).unwrap(),
+        "keep"
+    );
+    assert_eq!(
+        n.owner
+            .last_pull("notion-test")
+            .await
+            .unwrap()
+            .unwrap()
+            .deleted,
+        1
+    );
+
+    let unsafe_pull = Files {
+        pulls: std::sync::Mutex::new(vec![Ok(FilePull {
+            writes: vec![file("../outside.md", "no")],
+            paths: vec!["../outside.md".into()],
+            moves: Vec::new(),
+            cursor: Some("bad".into()),
+            complete: true,
+        })]),
+    };
+    assert!(n
+        .owner
+        .pull_files_at("notion-test", &root, &unsafe_pull)
+        .await
+        .is_err());
+    assert_eq!(
+        std::fs::read_to_string(root.join("Page.md")).unwrap(),
+        "changed"
+    );
+    assert!(!n._dir.path().join("outside.md").exists());
+    assert_eq!(
+        n.owner
+            .last_pull("notion-test")
+            .await
+            .unwrap()
+            .unwrap()
+            .upserted,
+        1
+    );
+
+    let failure = Files {
+        pulls: std::sync::Mutex::new(vec![Err(ConnectError::Remote("offline".into()))]),
+    };
+    assert!(n
+        .owner
+        .pull_files_at("notion-test", &root, &failure)
+        .await
+        .is_err());
+    assert_eq!(
+        std::fs::read_to_string(root.join("user.md")).unwrap(),
+        "keep"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("Page.md")).unwrap(),
+        "changed"
+    );
 }

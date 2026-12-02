@@ -22,7 +22,7 @@ import {
   useToast,
 } from "@oikome/ui";
 import type { IconName } from "@oikome/ui";
-import type { PluginSourceCapability, SourceKind, SourceSummary, SpaceSummary } from "@oikome/client";
+import type { PluginSourceCapability, SourceKind, SourceProgress, SourceSummary, SpaceSummary } from "@oikome/client";
 import { countOf } from "../covers";
 import { inLanguage } from "../plugins";
 import { loadPreview, forgetPreviews } from "../content";
@@ -32,6 +32,7 @@ import { ScreenHeader } from "../parts";
 import { Link, navigate } from "../router";
 import { FolderBrowser } from "../storage";
 import { AddFiles } from "../import";
+import { AddNotionSource } from "./NotionSource";
 import { strings } from "../strings";
 import { locale } from "../i18n/languages";
 
@@ -45,6 +46,7 @@ export const SOURCE_ICONS: Record<SourceKind, IconName> = {
   csv: "table",
   "flomo-export": "note",
   "flomo-mcp": "note",
+  notion: "note",
 };
 
 /** "4 min ago", from milliseconds. */
@@ -64,6 +66,7 @@ export function placeName(place: string): string {
 
 /** How a source is doing, in one word and a glyph. */
 export function statusOf(source: SourceSummary): { kind: "ok" | "bad" | "idle" | "off"; label: string } {
+  if (source.notion?.progress) return { kind: "idle", label: s.syncing };
   if (source.paused) return { kind: "off", label: s.paused };
   if (source.failedAtMs != null) return { kind: "bad", label: s.failed };
   if (source.pulledAtMs == null) return { kind: "idle", label: s.waiting };
@@ -72,6 +75,7 @@ export function statusOf(source: SourceSummary): { kind: "ok" | "bad" | "idle" |
 
 /** When it was last read (or failed). */
 export function lastText(source: SourceSummary): string {
+  if (source.notion?.progress) return s.syncing;
   if (source.failedAtMs != null && !source.paused) return s.failedAgo(since(source.failedAtMs));
   return source.pulledAtMs != null ? since(source.pulledAtMs) : "—";
 }
@@ -88,10 +92,36 @@ export function nextText(source: SourceSummary, now = Date.now()): string {
   return next < 120 ? s.nextIn(next) : s.nextInHours(Math.round(next / 60));
 }
 
-/** What the source's collection holds, from its cover's first read. */
-export function Holds({ space }: { space?: SpaceSummary }) {
+export function SyncProgress({ progress }: { progress: SourceProgress }) {
+  const stage = s.progressStages[progress.stage] ?? progress.stage;
+  const count = progress.total != null ? s.progressOf(progress.processed, progress.total) : s.progressProcessed(progress.processed);
+  return (
+    <span className="screen-sync-progress">
+      <span>
+        {stage} · {count}
+        {progress.stage === "discovering" ? ` · ${s.progressFound(progress.discovered)}` : ""}
+        {progress.current ? ` · ${progress.current}` : ""}
+      </span>
+      <progress max={progress.total ?? 1} value={progress.total == null ? undefined : progress.processed} aria-label={s.syncing} />
+    </span>
+  );
+}
+
+export function notionRootsText(source: SourceSummary): string {
+  const roots = source.notion?.roots ?? [];
+  const titles = roots.map((root) => root.title || s.notion.untitled);
+  if (titles.length <= 2) return titles.join(s.notion.rootSeparator) || "Notion";
+  return s.notion.rootsMore(titles[0], titles.length);
+}
+
+/** What the source holds; Notion counts synced content rather than file types. */
+export function Holds({ space, source }: { space?: SpaceSummary; source?: SourceSummary }) {
   const client = useClient();
-  const preview = useLoad(async () => (space ? loadPreview(client, space) : undefined), [space?.name]);
+  const preview = useLoad(async () => (space && source?.kind !== "notion" ? loadPreview(client, space) : undefined), [space?.name, source?.kind]);
+  if (source?.kind === "notion") {
+    const pages = source.notion?.pages;
+    return <>{pages == null ? "—" : s.notionCount(pages, source.notion?.databases ?? 0)}</>;
+  }
   return <>{countOf(preview.data) ?? "—"}</>;
 }
 
@@ -140,24 +170,25 @@ function Row({
       </td>
       <td>
         <Status kind={status.kind}>{status.label}</Status>
+        {source.notion?.progress && <SyncProgress progress={source.notion.progress} />}
       </td>
       <td className="screen-cell-mono screen-source__when">
         <span>{lastText(source)}</span>
         <span className="screen-source__next">{nextText(source)}</span>
       </td>
       <td className="screen-cell-mono">
-        <Holds space={space} />
+        <Holds space={space} source={source} />
       </td>
       <td className="screen-cell-action">
         <IconButton
           icon="sync"
           label={s.syncNowFor(placeName(source.place))}
-          disabled={sync.busy}
+          disabled={sync.busy || Boolean(source.notion?.progress)}
           spinning={sync.busy}
           onClick={async () => {
             const done = await sync.run(() => client.pullSource({ source: source.name }));
-            forgetPreviews(source.space);
-            if (done) toast(s.synced(placeName(source.place)));
+            if (source.kind !== "notion") forgetPreviews(source.space);
+            if (done) toast(source.kind === "notion" ? s.syncStarted : s.synced(placeName(source.place)));
             onChange();
           }}
         />
@@ -378,6 +409,16 @@ export function Sources({ startAdding = false }: { startAdding?: boolean }) {
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const syncing = Boolean(sources.data?.some((source) => source.notion?.progress));
+  useEffect(() => {
+    if (!syncing) return;
+    const timer = window.setInterval(() => {
+      sources.reload();
+      spaces.reload();
+    }, 1500);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncing]);
   // In the order they read: by the file or folder's name.
   const list = [...(sources.data ?? [])].sort((a, b) =>
     placeName(a.place).localeCompare(placeName(b.place), locale(), { sensitivity: "base" }),
@@ -467,7 +508,17 @@ export function Sources({ startAdding = false }: { startAdding?: boolean }) {
           onAdded={reload}
         />
       )}
-      {adding && adding !== "choose" && adding.kind !== "files" && adding.kind !== "rustfs" && (
+      {adding && adding !== "choose" && adding.kind === "notion" && (
+        <AddNotionSource
+          onClose={() => setAdding(undefined)}
+          onAdded={(added) => {
+            setAdding(undefined);
+            toast(s.added(added.name));
+            reload();
+          }}
+        />
+      )}
+      {adding && adding !== "choose" && !["files", "rustfs", "notion"].includes(adding.kind) && (
         <AddSource
           offer={adding}
           onClose={() => setAdding(undefined)}

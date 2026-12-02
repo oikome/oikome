@@ -1,0 +1,41 @@
+{
+  "id": "notion",
+  "name": "Notion",
+  "by": "Oikome",
+  "version": "1.0.0",
+  "description": "Keep selected Notion pages and databases in a local collection as Markdown, attachments and CSV files.",
+  "category": "notes",
+  "tags": ["notion", "documents", "sync"],
+  "capabilities": {
+    "sources": [
+      {
+        "id": "notion",
+        "name": "Notion",
+        "kind": "notion"
+      }
+    ]
+  },
+  "translations": {
+    "zh-Hans": {
+      "description": "将选定的 Notion 页面和数据库同步为本地资料库中的 Markdown、附件和 CSV 文件。"
+    },
+    "zh-Hant": {
+      "description": "將選定的 Notion 頁面和資料庫同步為本機資料庫中的 Markdown、附件和 CSV 檔案。"
+    },
+    "ja": {
+      "description": "選択した Notion ページとデータベースを、ローカルコレクションの Markdown、添付ファイル、CSV ファイルとして同期します。"
+    },
+    "ko": {
+      "description": "선택한 Notion 페이지와 데이터베이스를 로컬 컬렉션의 Markdown, 첨부 파일 및 CSV 파일로 동기화합니다."
+    },
+    "de": {
+      "description": "Synchronisiert ausgewählte Notion-Seiten und -Datenbanken als Markdown-, Anhangs- und CSV-Dateien in einer lokalen Sammlung."
+    },
+    "fr": {
+      "description": "Synchronise les pages et bases de données Notion choisies dans une collection locale sous forme de fichiers Markdown, de pièces jointes et de CSV."
+    },
+    "ru": {
+      "description": "Синхронизирует выбранные страницы и базы данных Notion с локальной коллекцией в виде файлов Markdown, вложений и CSV."
+    }
+  }
+}

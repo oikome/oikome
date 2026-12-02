@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use oikome_catalog::{is_plaintext_peer, LocationFormat, OikomeCatalog, Space};
+use oikome_connect::files::FileProgress;
 use oikome_core::{CatalogError, EngineKind};
 use oikome_engine::QueryEngine;
 use oikome_identity::{load_node_identity, Did, NodeIdentity};
@@ -90,6 +91,7 @@ pub struct EngineRegistry {
     hashes: HashCache,
     storage_secrets: StorageSecrets,
     secret_backend: OnceLock<Arc<dyn SecretBackend>>,
+    file_progress: Mutex<HashMap<String, FileProgress>>,
     /// Peers' compute tasks on this node (§12).
     compute: ComputeScheduler,
     /// Where downloaded AI models are kept.
@@ -155,9 +157,51 @@ impl EngineRegistry {
                 .secret_backend
                 .map(OnceLock::from)
                 .unwrap_or_default(),
+            file_progress: Mutex::new(HashMap::new()),
             compute: ComputeScheduler::default(),
             models_dir,
         })
+    }
+
+    pub fn file_progress(&self, name: &str) -> Option<FileProgress> {
+        self.file_progress
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(name)
+            .cloned()
+    }
+
+    pub(crate) fn begin_file_progress(&self, name: &str) -> bool {
+        let mut running = self.file_progress.lock().unwrap_or_else(|p| p.into_inner());
+        if running.contains_key(name) {
+            return false;
+        }
+        running.insert(
+            name.to_string(),
+            FileProgress {
+                stage: "discovering".into(),
+                ..Default::default()
+            },
+        );
+        true
+    }
+
+    pub(crate) fn update_file_progress(&self, name: &str, progress: FileProgress) {
+        if let Some(current) = self
+            .file_progress
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_mut(name)
+        {
+            *current = progress;
+        }
+    }
+
+    pub(crate) fn finish_file_progress(&self, name: &str) {
+        self.file_progress
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(name);
     }
 
     /// Hashes of the data files this node copies to subscribers and

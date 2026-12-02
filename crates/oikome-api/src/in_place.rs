@@ -1579,7 +1579,7 @@ impl Api {
             .ok_or_else(|| {
                 ApiError::not_found(format!("{} has no file {}", req.space, req.path))
             })?;
-        crate::editing::freshen_file(self, &location, &mut item);
+        crate::editing::freshen_file(self, &location, &req.space, &mut item);
         Ok(item)
     }
 

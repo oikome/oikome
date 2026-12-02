@@ -153,6 +153,7 @@ async function serveRegistry() {
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify({
         schemaVersion: 1,
+        categories: [{ id: "finance", names: { en: "Finance" } }],
         plugins: [{
           manifest,
           download: `${registryBase}/spending-by-category-1.0.0.zip`,
@@ -733,7 +734,7 @@ test("Markdown has a safe reading view and source loads only when asked", async 
   const note = join(owner, "Examples", "oikome-guide", "Reading.md");
   writeFileSync(
     note,
-    `# Lisbon, slowly\n\n> Keep Thursday open.\n\n| Place | Day |\n| --- | --- |\n| Belém | Monday |\n\n- [x] Take tram 28\n\n![remote pixel](https://127.0.0.1:9/pixel.png)\n\n<img src=x onerror=alert(1)>\n\n[unsafe](javascript:alert(1))\n`,
+    `# Lisbon, slowly\n\n> Keep Thursday open.\n\n| Place | Day |\n| --- | --- |\n| Belém | Monday |\n\n- [x] Take tram 28\n\n<details><summary>Outer fold</summary>\n\nOuter body\n\n<details><summary>Inner fold</summary>\n\nInner body\n\n</details>\n\n</details>\n\n\`\`\`html\n<details><summary>Literal code</summary></details>\n\`\`\`\n\n![remote pixel](https://127.0.0.1:9/pixel.png)\n\n<img src=x onerror=alert(1)>\n\n<script>window.__markdownScript = "executed"</script>\n\n<iframe src="https://127.0.0.1:9/frame"></iframe>\n\n[unsafe](javascript:alert(1))\n`,
   );
   try {
     await api("refresh_space", { space: "oikome-guide" });
@@ -744,7 +745,14 @@ test("Markdown has a safe reading view and source loads only when asked", async 
     await expect(viewer.getByRole("cell", { name: "Belém" })).toBeVisible();
     await expect(viewer.getByRole("checkbox")).toBeChecked();
     await expect(viewer.getByRole("checkbox")).toBeDisabled();
-    await expect(viewer.locator("img")).toHaveCount(0);
+    await expect(viewer.locator("details")).toHaveCount(2);
+    await viewer.getByText("Outer fold", { exact: true }).click();
+    await expect(viewer.getByText("Inner fold", { exact: true })).toBeVisible();
+    await viewer.getByText("Inner fold", { exact: true }).click();
+    await expect(viewer.getByText("Inner body", { exact: true })).toBeVisible();
+    await expect(viewer.locator("code")).toContainText("<details><summary>Literal code</summary></details>");
+    await expect(viewer.locator("script, iframe, img")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__markdownScript)).toBeUndefined();
     await expect(viewer.locator(".screen-source")).toHaveCount(0);
     await expect(viewer.getByText("unsafe", { exact: true })).not.toHaveAttribute("href");
     await viewer.getByRole("button", { name: "Copy", exact: true }).click();
@@ -768,6 +776,47 @@ test("Markdown has a safe reading view and source loads only when asked", async 
     rmSync(note, { force: true });
     await api("refresh_space", { space: "oikome-guide" });
     await page.evaluate(() => localStorage.removeItem("oikome.file.view.markdown"));
+  }
+});
+
+test("Markdown links open collection files safely in the current viewer", async () => {
+  const root = join(owner, "Examples", "oikome-guide");
+  const note = join(root, "Linked.md");
+  const child = join(root, "nested", "Child Page.md");
+  mkdirSync(join(root, "nested"), { recursive: true });
+  writeFileSync(child, "# Child page\n\nOpened inside the same collection.\n");
+  writeFileSync(
+    note,
+    '# Linked notes\n\n[Open child](nested/Child%20Page.md)\n\n[Missing](nested/Missing.md)\n\n[Outside](../../outside.md)\n\n[Details](#details)\n\n[Title anchor](#some-heading)\n\n[External](https://example.com/docs)\n\n<h2 id="details">Details</h2>\n\n## Some Heading!\n',
+  );
+  try {
+    await api("refresh_space", { space: "oikome-guide" });
+    await page.goto(`${base}/collections/oikome-guide?table=files&item=${encodeURIComponent("Linked.md")}`);
+    const viewer = page.getByRole("dialog", { name: "Linked.md" });
+    await viewer.getByRole("link", { name: "Open child" }).click();
+    await expect(page.getByRole("dialog", { name: "Child Page.md" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Child page", exact: true })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("item")).toBe("nested/Child Page.md");
+
+    await page.goBack();
+    await expect(viewer).toBeVisible();
+    await viewer.getByRole("link", { name: "Missing" }).click();
+    await expect(viewer.getByText(/The linked file or anchor is not available: nested\/Missing.md/)).toBeVisible();
+    await viewer.getByRole("link", { name: "Details", exact: true }).click();
+    await expect(viewer.getByRole("heading", { name: "Details", exact: true })).toBeInViewport();
+    await expect(viewer.getByText(/The linked file or anchor is not available/)).toHaveCount(0);
+    await viewer.getByRole("link", { name: "Title anchor" }).click();
+    await expect(viewer.locator("#some-heading")).toBeInViewport();
+    await expect(viewer.getByText(/The linked file or anchor is not available/)).toHaveCount(0);
+    await viewer.getByRole("link", { name: "Outside" }).click();
+    await expect(viewer.getByText(/This link points outside the collection/)).toBeVisible();
+    const external = viewer.getByRole("link", { name: "External" });
+    await expect(external).toHaveAttribute("target", "_blank");
+    await expect(external).toHaveAttribute("rel", "noreferrer nofollow");
+  } finally {
+    rmSync(note, { force: true });
+    rmSync(join(root, "nested"), { recursive: true, force: true });
+    await api("refresh_space", { space: "oikome-guide" });
   }
 });
 
@@ -2580,6 +2629,11 @@ test("plugins go on Home, read only what they may, and reach nothing", async () 
     await expect(row).toContainText("Nothing yet");
     await expect(row).toContainText("None");
     await expect(row).toContainText("Installed");
+    await page.getByLabel("Category", { exact: true }).selectOption("finance");
+    await expect(row).toBeVisible();
+    await expect(page.locator("tbody tr", { hasText: "Photo memories" })).toHaveCount(0);
+    await page.getByLabel("Category", { exact: true }).selectOption("all");
+    await expect(page.locator("tbody tr", { hasText: "Photo memories" })).toBeVisible();
     expect((await api("plugin_read", { plugin: "spending-by-category", space: "spending" })).code).toBe("permission_denied");
 
     // On Home, the owner picks the card and separately chooses what it reads.

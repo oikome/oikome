@@ -415,10 +415,18 @@ fn copy_name(request: &SaveTextFile) -> Result<String, ApiError> {
 }
 
 /// Check the real local file when it is opened, rather than trusting the index.
-pub(crate) fn freshen_file(api: &Api, location: &Location, item: &mut FileItem) {
+pub(crate) fn freshen_file(api: &Api, location: &Location, space: &str, item: &mut FileItem) {
     item.content.capabilities.edit = false;
     item.content.capabilities.save_copy = false;
     item.content.edit_unavailable_reason = None;
+    if api.notion_owns(space, &item.path) {
+        item.content.source = "Notion".into();
+        item.content.edit_unavailable_reason = Some(
+            "From Notion. Editing is unavailable because the next sync would overwrite your changes"
+                .into(),
+        );
+        return;
+    }
     if !matches!(location.format, LocationFormat::InPlace { place: None, .. }) {
         item.content.edit_unavailable_reason =
             Some("This place is read-only in Oikome; open the file there to edit it".into());
@@ -476,6 +484,11 @@ impl Api {
         caller.require_owner()?;
         self.refresh()?;
         let location = self.in_place_of(&req.space)?;
+        if self.notion_owns(&req.space, &req.path) {
+            return Err(ApiError::permission_denied(
+                "this file comes from Notion; edit it there because the next sync would overwrite changes here",
+            ));
+        }
         let source = read_source(self, &location, &req.path)?;
         if source.bytes.len() > MAX_TEXT_BYTES || utf8_text(&source.bytes).is_err() {
             return Err(ApiError::invalid(

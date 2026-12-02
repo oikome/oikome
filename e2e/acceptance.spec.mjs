@@ -8,7 +8,8 @@ import { expect, test } from "@playwright/test";
 import { launchAcceptance } from "./acceptance-node.mjs";
 
 test("acceptance opens real content, storages and a shared peer", async ({ page }) => {
-  test.setTimeout(120_000);
+  const notionConfigured = Boolean(process.env.OIKOME_TEST_NOTION_TOKEN && process.env.OIKOME_TEST_NOTION_PAGE);
+  test.setTimeout(notionConfigured ? 240_000 : 120_000);
   const parent = mkdtempSync(join(tmpdir(), "oikome-acceptance-"));
   const openerBin = join(parent, "opener-bin");
   mkdirSync(openerBin);
@@ -32,7 +33,7 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await page.goto(running.loginLink);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.goto(`${running.base}/collections`);
-    await expect(page.locator(".screen-cover")).toHaveCount(8);
+    await expect(page.locator(".screen-cover")).toHaveCount(notionConfigured ? 9 : 8);
     expect(pdfRequests).toHaveLength(0);
     const mediaCover = page.locator('a.screen-cover[href="/collections/media"]');
     await expect(mediaCover.locator(".screen-file-collage")).toBeVisible();
@@ -693,6 +694,36 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await expect(page.getByRole("heading", { name: "photos-from-acceptance", level: 1 })).toBeVisible();
     await expect(page.locator(".screen-facts")).toContainText("Oikome Acceptance");
     await expect(page.locator(".screen-facts")).toContainText("View live");
+
+    if (notionConfigured) {
+      await page.goto(`${running.base}/sources`);
+      const notionRow = page.locator("tbody tr", { hasText: "Notion" }).first();
+      await expect(notionRow).toBeVisible();
+      await expect(notionRow).toContainText(/\d+ pages?/);
+      await notionRow.locator("a.screen-source__name").click();
+      await expect(page.getByRole("heading", { name: "Notion", level: 1 })).toBeVisible();
+      await expect(page.locator(".screen-facts")).not.toContainText("notion / notion");
+      await expect(page.getByRole("button", { name: "Change Pages…" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Update API Token…" })).toBeVisible();
+      await page.getByRole("button", { name: "Change Pages…" }).click();
+      const picker = page.getByRole("dialog", { name: "Change Pages…" });
+      await expect(picker.getByRole("checkbox").first()).toBeVisible({ timeout: 30_000 });
+      await picker.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Update API Token…" }).click();
+      await expect(page.getByLabel("Internal connection API token")).toBeVisible();
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Sync Now" }).click();
+      await expect(page.locator(".screen-facts")).toContainText("Up to date", { timeout: 120_000 });
+      await page.goto(`${running.base}/collections/Notion`);
+      const notionFile = page.locator('a.screen-ftile[href*="item="]').first();
+      await expect(notionFile).toBeVisible();
+      await notionFile.click();
+      const notionViewer = page.getByRole("dialog");
+      await expect(notionViewer).toBeVisible();
+      await expect(notionViewer.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+      await notionViewer.getByRole("button", { name: "Info" }).click();
+      await expect(notionViewer).toContainText("From Notion");
+    }
   } finally {
     await running.stop();
     rmSync(parent, { recursive: true, force: true });

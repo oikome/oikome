@@ -15,7 +15,10 @@ use serde_json::Value;
 use sha2::Digest;
 
 use crate::plugins::{read_manifest, safe_path, Files};
-use crate::{Api, ApiError, Caller, Empty, Plugin, RegistryPlugin, RegistryPluginRef};
+use crate::{
+    Api, ApiError, Caller, Empty, Plugin, PluginCatalog, PluginCategory, RegistryPlugin,
+    RegistryPluginRef,
+};
 
 const DEFAULT_INDEX: &str =
     "https://github.com/oikome/oikome-plugins/releases/latest/download/index.json";
@@ -46,6 +49,8 @@ impl Default for Endpoints {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Index {
     schema_version: u32,
+    #[serde(default)]
+    categories: Vec<PluginCategory>,
     plugins: Vec<IndexEntry>,
 }
 
@@ -106,7 +111,7 @@ async fn download(client: &reqwest::Client, url: &str, max: usize) -> Result<Vec
 }
 
 impl Api {
-    async fn registry_entries(&self) -> Result<Vec<Entry>, ApiError> {
+    async fn registry_entries(&self) -> Result<(Vec<PluginCategory>, Vec<Entry>), ApiError> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .user_agent(concat!("Oikome/", env!("CARGO_PKG_VERSION")))
@@ -119,6 +124,28 @@ impl Api {
             return Err(invalid(
                 "the official plugin index has an unsupported shape",
             ));
+        }
+        let mut category_ids = BTreeSet::new();
+        for category in &index.categories {
+            let names_valid = category.names.contains_key("en")
+                && category.names.len() <= 40
+                && category.names.iter().all(|(language, name)| {
+                    crate::plugins::valid_language(language)
+                        && !name.trim().is_empty()
+                        && name.chars().count() <= 80
+                        && !name.chars().any(char::is_control)
+                });
+            if category.id.is_empty()
+                || category.id.len() > 40
+                || !category
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                || !category_ids.insert(category.id.clone())
+                || !names_valid
+            {
+                return Err(invalid("an official plugin category is not valid"));
+            }
         }
         let mut ids = BTreeSet::new();
         let mut out = Vec::new();
@@ -146,7 +173,7 @@ impl Api {
                 bytes: entry.bytes,
             });
         }
-        Ok(out)
+        Ok((index.categories, out))
     }
 
     /// The independent official repository's packages, with local state.
@@ -154,11 +181,12 @@ impl Api {
         &self,
         caller: &Caller,
         _: Empty,
-    ) -> Result<Vec<RegistryPlugin>, ApiError> {
+    ) -> Result<PluginCatalog, ApiError> {
         caller.require_owner()?;
         self.ensure_built_ins()?;
+        let (categories, entries) = self.registry_entries().await?;
         let mut out = Vec::new();
-        for entry in self.registry_entries().await? {
+        for entry in entries {
             let mut plugin = entry.plugin;
             if let Ok(installed) = self.installed_plugin(&plugin.id) {
                 plugin.installed = true;
@@ -171,7 +199,10 @@ impl Api {
                 bytes: entry.bytes,
             });
         }
-        Ok(out)
+        Ok(PluginCatalog {
+            plugins: out,
+            categories,
+        })
     }
 
     /// Download an exact catalog version, verify it, then install it normally.
@@ -184,6 +215,7 @@ impl Api {
         let entry = self
             .registry_entries()
             .await?
+            .1
             .into_iter()
             .find(|entry| entry.plugin.id == req.id && entry.plugin.version == req.version)
             .ok_or_else(|| {

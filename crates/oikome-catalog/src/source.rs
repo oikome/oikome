@@ -77,6 +77,8 @@ impl SourceDef {
 pub struct SourceFailure {
     pub at_ms: u64,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// Check a source name: a letter or `_`, then letters, digits, `_` or `-`,
@@ -187,6 +189,23 @@ impl OikomeCatalog {
                 .get_mut(name)
                 .ok_or_else(|| CatalogError::InvalidProperty(format!("no source '{name}'")))?;
             def.failure = failure;
+            Ok(())
+        })
+    }
+
+    /// Replace a source's non-secret settings, keeping its identity,
+    /// destination, schedule, and run status.
+    pub fn set_source_config(
+        &self,
+        name: &str,
+        config: serde_json::Value,
+    ) -> Result<(), CatalogError> {
+        self.mutate_registry(|reg| {
+            let def = reg
+                .sources
+                .get_mut(name)
+                .ok_or_else(|| CatalogError::InvalidProperty(format!("no source '{name}'")))?;
+            def.config = config;
             Ok(())
         })
     }

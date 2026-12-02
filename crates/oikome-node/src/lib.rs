@@ -35,6 +35,7 @@ mod ddl;
 mod dml;
 pub mod error;
 mod file_object;
+mod file_sources;
 mod graph;
 pub mod inplace;
 #[cfg(feature = "knowledge")]

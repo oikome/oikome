@@ -6724,6 +6724,7 @@ dependencies = [
  "oikome-identity",
  "oikome-network",
  "oikome-node",
+ "oikome-plugin-notion",
  "oikome-sandbox",
  "oikome-semantic",
  "oikome-storage",
@@ -6799,7 +6800,7 @@ dependencies = [
  "bytes",
  "calamine",
  "chrono",
- "html5ever",
+ "futures",
  "oikome-engine",
  "parquet",
  "reqwest 0.12.28",
@@ -7001,6 +7002,8 @@ dependencies = [
  "oikome-federation",
  "oikome-identity",
  "oikome-network",
+ "oikome-plugin-flomo",
+ "oikome-plugin-notion",
  "oikome-semantic",
  "oikome-storage",
  "oikome-vfs",
@@ -7020,6 +7023,35 @@ dependencies = [
  "windows-native-keyring-store",
  "zeroize",
  "zip",
+]
+
+[[package]]
+name = "oikome-plugin-flomo"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "html5ever",
+ "oikome-connect",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "oikome-plugin-notion"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "futures",
+ "oikome-connect",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -7085,6 +7117,7 @@ dependencies = [
  "oikome-identity",
  "oikome-network",
  "oikome-node",
+ "oikome-plugin-flomo",
  "oikome-semantic",
  "oikome-vfs",
  "oikome-webrtc",

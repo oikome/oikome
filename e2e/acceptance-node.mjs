@@ -607,6 +607,26 @@ async function seedWorkspace(config, files, loginLink, rustfs, peerDid, analysed
       });
     }
 
+    if (process.env.OIKOME_TEST_NOTION_TOKEN && process.env.OIKOME_TEST_NOTION_PAGE) {
+      const token = process.env.OIKOME_TEST_NOTION_TOKEN;
+      const addedNotion = await call("add_notion_source", {
+        token,
+        roots: [
+          { id: process.env.OIKOME_TEST_NOTION_PAGE, kind: "page" },
+          { id: "64374045-4b16-422e-9510-2653b42f5fc4", kind: "page" },
+        ],
+        newSpace: "Notion",
+      });
+      if (!addedNotion.notion?.progress) throw new Error("the first Notion sync did not start in the background");
+      for (let i = 0; i < 600; i++) {
+        const sources = await call("list_sources", {});
+        const notion = sources.find((source) => source.kind === "notion");
+        if (notion?.failure) throw new Error(notion.failure);
+        if (notion?.notion?.pages != null && !notion.notion.progress) break;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
+
     // Backups to a folder standing for an external disk, every day at 03:00;
     // one is made now, so Restore from Backup has something to offer.
     const disk = join(files, "backup-disk");

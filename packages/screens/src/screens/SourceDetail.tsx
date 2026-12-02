@@ -6,7 +6,7 @@
 // removing it), as the prototype's source page. A CSV source can become its
 // file in a file collection.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Banner,
   Button,
@@ -28,7 +28,8 @@ import { dayAndTime, homeRelative, listNames, sameDayTime } from "../format";
 import { ScreenHeader } from "../parts";
 import { Link, navigate } from "../router";
 import { strings } from "../strings";
-import { Holds, lastText, nextText, placeName, statusOf } from "./Sources";
+import { EditNotionPages, UpdateNotionToken } from "./NotionSource";
+import { Holds, SyncProgress, lastText, nextText, notionRootsText, placeName, statusOf } from "./Sources";
 
 const s = strings.sources;
 const c = strings.collections;
@@ -47,11 +48,13 @@ const EVERY = (): { value: string; label: string }[] => [
 ];
 
 /** What a sync did, in words. */
-function runText(run: SourceRun): string {
+function runText(run: SourceRun, kind: SourceSummary["kind"]): string {
   const since = run.count > 1 ? ` ${s.runSince(sameDayTime(run.firstMs))}` : "";
   if (run.failure) return `${run.failure}${since}`;
   const parts = [
-    run.upserted > 0 ? s.runChanged(run.upserted) : null,
+    kind === "notion" && run.added != null && run.added > 0 ? s.runAdded(run.added) : null,
+    kind === "notion" && run.updated != null && run.updated > 0 ? s.runUpdated(run.updated) : null,
+    kind !== "notion" && run.upserted > 0 ? s.runChanged(run.upserted) : null,
     run.deleted > 0 ? s.runRemoved(run.deleted) : null,
   ].filter(Boolean);
   return parts.length > 0 ? listNames(parts as string[]) : `${s.runNothing}${since}`;
@@ -138,6 +141,18 @@ export function SourceDetail({ name }: { name: string }) {
   const remove = useAction();
   const [removing, setRemoving] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [editingPages, setEditingPages] = useState(false);
+  const [updatingToken, setUpdatingToken] = useState(false);
+  const running = Boolean(sources.data?.find((item) => item.name === name)?.notion?.progress);
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      sources.reload();
+      runs.reload();
+    }, 1500);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running]);
 
   if (sources.error) return <ErrorText>{sources.error}</ErrorText>;
   if (!sources.data) return <div className="screen-page-skeleton oik-skel" aria-hidden="true" />;
@@ -177,13 +192,13 @@ export function SourceDetail({ name }: { name: string }) {
         <Button
           variant="primary"
           icon="sync"
-          disabled={sync.busy}
+          disabled={sync.busy || running}
           spinning={sync.busy}
           onClick={async () => {
             const done = await sync.run(() => client.pullSource({ source: source.name }));
-            forgetPreviews(source.space);
+            if (source.kind !== "notion") forgetPreviews(source.space);
             reload();
-            if (done) toast(s.synced(title));
+            if (done) toast(source.kind === "notion" ? s.syncStarted : s.synced(title));
           }}
         >
           {s.syncNow}
@@ -192,13 +207,22 @@ export function SourceDetail({ name }: { name: string }) {
       </ScreenHeader>
       {sync.error && <ErrorText>{sync.error}</ErrorText>}
 
-      {status.kind === "bad" && source.failure && <Banner title={source.failure} body={s.badBody(source.space)} />}
+      {status.kind === "bad" && source.failure && (
+        <Banner
+          title={source.failure}
+          body={s.badBody(source.space)}
+          action={source.failureReason === "notion_token_rejected" ? (
+            <Button onClick={() => setUpdatingToken(true)}>{s.notion.updateToken}</Button>
+          ) : undefined}
+        />
+      )}
 
       <dl className="oik-card screen-facts">
         <div>
           <dt className="oik-label">{s.colStatus}</dt>
           <dd>
             <Status kind={status.kind}>{status.label}</Status>
+            {source.notion?.progress && <SyncProgress progress={source.notion.progress} />}
           </dd>
         </div>
         <div>
@@ -210,14 +234,18 @@ export function SourceDetail({ name }: { name: string }) {
         <div>
           <dt className="oik-label">{s.colHolds}</dt>
           <dd>
-            <Holds space={space} />
+            <Holds space={space} source={source} />
           </dd>
         </div>
         <div>
           <dt className="oik-label">{s.reads}</dt>
           <dd translate="no" title={source.place}>
-            {source.kind === "photos" || source.kind === "notes" ? s.readsFolder(homeRelative(source.place)) : s.readsFile(homeRelative(source.place))}
-            {source.plugin && <span className="screen-facts__note"> · {source.plugin} / {source.capability}</span>}
+            {source.kind === "notion"
+              ? notionRootsText(source)
+              : source.kind === "photos" || source.kind === "notes"
+                ? s.readsFolder(homeRelative(source.place))
+                : s.readsFile(homeRelative(source.place))}
+            {source.plugin && source.kind !== "notion" && <span className="screen-facts__note"> · {source.plugin} / {source.capability}</span>}
           </dd>
         </div>
       </dl>
@@ -239,7 +267,7 @@ export function SourceDetail({ name }: { name: string }) {
               {runs.data.map((run) => (
                 <li key={`${run.firstMs}-${run.atMs}`} className="screen-runs__row">
                   <span className="screen-runs__when">{dayAndTime(run.atMs)}</span>
-                  <span className="screen-runs__what">{runText(run)}</span>
+                  <span className="screen-runs__what">{runText(run, source.kind)}</span>
                   <Status kind={run.failure ? "bad" : "ok"}>{run.failure ? s.failed : s.done}</Status>
                 </li>
               ))}
@@ -283,6 +311,19 @@ export function SourceDetail({ name }: { name: string }) {
               <span>{s.goesInto}</span>
               {into}
             </div>
+            {source.kind === "notion" && (
+              <>
+                <div className="screen-source-settings__field">
+                  <span className="oik-label">{s.notion.pages}</span>
+                  <span>{(source.notion?.roots ?? []).map((root) => root.title || s.notion.untitled).join(s.notion.rootSeparator)}</span>
+                  <Button disabled={running} onClick={() => setEditingPages(true)}>{s.notion.changePages}</Button>
+                </div>
+                <div className="screen-source-settings__row">
+                  <span>{s.notion.secret}</span>
+                  <Button disabled={running} onClick={() => setUpdatingToken(true)}>{s.notion.updateToken}</Button>
+                </div>
+              </>
+            )}
             {change.error && <ErrorText>{change.error}</ErrorText>}
           </div>
           <footer className="screen-panel__foot">
@@ -295,6 +336,12 @@ export function SourceDetail({ name }: { name: string }) {
 
       {converting && (
         <ConvertToFile source={source} spaces={spaces.data ?? []} onClose={() => setConverting(false)} />
+      )}
+      {editingPages && (
+        <EditNotionPages source={source} onClose={() => setEditingPages(false)} onSaved={reload} />
+      )}
+      {updatingToken && (
+        <UpdateNotionToken source={source} onClose={() => setUpdatingToken(false)} onSaved={reload} />
       )}
       {removing && (
         <ConfirmDialog

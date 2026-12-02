@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { oikome } from "./node.mjs";
 import { launchAcceptance } from "./acceptance-node.mjs";
 
@@ -12,7 +12,7 @@ const port = Number(named("--port", "7342"));
 const firstRun = args.includes("--first-run");
 const open = !args.includes("--no-open");
 const openPeer = args.includes("--open-peer");
-const generated = join("tests", ".generated", "acceptance");
+const generated = resolve(named("--root", join("tests", ".generated", "acceptance")));
 
 function existing() {
   const marker = join(generated, ".oikome-scenario.json");
@@ -47,7 +47,7 @@ try {
     if (running.peerLink) console.log(`Peer: ${new URL(running.peerLink).origin}`);
     if (open) openBrowser(running.nodeRoot, running.peerLink ? running.peerRoot : undefined);
   } else {
-    const running = await launchAcceptance({ port, firstRun, analysed: true });
+    const running = await launchAcceptance({ root: generated, port, firstRun, analysed: true });
     console.log(`${running.manifest.title}: ${running.base}`);
     if (running.peerBase) console.log(`Peer: ${running.peerBase}`);
     console.log(`Isolated files: ${running.root}`);

@@ -24,6 +24,7 @@ mod across;
 mod compute;
 mod discovery;
 mod lance_subscription;
+mod runtime;
 mod subscription;
 mod transport;
 mod two_nodes;

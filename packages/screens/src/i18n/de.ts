@@ -1361,6 +1361,13 @@ export const de: Strings = {
       "Wenn dieser Computer direkt erreichbar ist, treffen sich Kontakte, die einander nicht erreichen, zuerst hier. Dabei gehen nur ein paar Kilobyte durch, nie ihre Daten.",
     networkFootnote:
       "Oikome bittet deinen Router, einen Port für sich zu öffnen. Seine eigenen Seiten und deine KI-Assistenten bleiben auf diesem Computer.",
+    desktopTitle: "Desktop-App",
+    desktopBody: "Diese Einstellungen gelten für diesen Mac.",
+    desktopBackground: "Nach dem Schließen des Fensters weiter im Hintergrund ausführen",
+    desktopLaunchAtLogin: "Oikome beim Anmelden starten",
+    desktopInstallCli: "Befehlszeilenwerkzeug installieren",
+    desktopCliBody: "Den Befehl `oikome` im Terminal verwenden.",
+    desktopCliInstalled: "Das Befehlszeilenwerkzeug ist installiert.",
     networkSaved: "Gespeichert.",
   },
 

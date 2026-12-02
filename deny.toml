@@ -46,6 +46,30 @@ allow = ["bzip2-1.0.6"]
 crate = "option-ext"
 allow = ["MPL-2.0"]
 
+# Approved 2026-12-02, following the option-ext precedent: tauri-build uses
+# this crate unmodified and only at compile time; it is not shipped in the app.
+[[licenses.exceptions]]
+crate = "cssparser"
+allow = ["MPL-2.0"]
+
+# Approved 2026-12-02, following the option-ext precedent: tauri-build uses
+# this crate unmodified and only at compile time; it is not shipped in the app.
+[[licenses.exceptions]]
+crate = "cssparser-macros"
+allow = ["MPL-2.0"]
+
+# Approved 2026-12-02, following the option-ext precedent: tauri-build uses
+# this crate unmodified and only at compile time; it is not shipped in the app.
+[[licenses.exceptions]]
+crate = "dtoa-short"
+allow = ["MPL-2.0"]
+
+# Approved 2026-12-02, following the option-ext precedent: tauri-build uses
+# this crate unmodified and only at compile time; it is not shipped in the app.
+[[licenses.exceptions]]
+crate = "selectors"
+allow = ["MPL-2.0"]
+
 # Workspace crates are Apache-2.0 but unpublished.
 [licenses.private]
 ignore = true

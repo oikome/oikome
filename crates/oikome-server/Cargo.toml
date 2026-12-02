@@ -37,6 +37,7 @@ blake3 = { workspace = true }
 clap = { workspace = true }
 rustyline = { workspace = true }
 futures = { workspace = true }
+fs2 = "0.4.3"
 getrandom = { workspace = true }
 iceberg = { workspace = true }
 serde = { workspace = true }

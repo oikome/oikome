@@ -83,6 +83,7 @@ fn summary(
         failed_at_ms: def.failure.as_ref().map(|f| f.at_ms),
         failure: def.failure.as_ref().map(|f| f.message.clone()),
         failure_reason: def.failure.as_ref().and_then(|f| f.reason.clone()),
+        progress: None,
         notion,
     }
 }
@@ -306,6 +307,15 @@ impl Api {
                 .ok()
                 .flatten()
                 .map(|p| p.pulled_at_ms);
+            let progress = session
+                .file_progress(&def.name)
+                .map(|progress| SourceProgress {
+                    discovered: progress.discovered,
+                    processed: progress.processed,
+                    total: progress.total,
+                    stage: progress.stage,
+                    current: progress.current,
+                });
             let notion = if let SourceConfig::Notion { roots, .. } = &config {
                 let completed = session.notion_sync_summary(&def.name).ok().flatten();
                 let completed_roots = completed
@@ -327,20 +337,15 @@ impl Api {
                         .as_ref()
                         .filter(|_| has_counts)
                         .map(|done| done.databases),
-                    progress: session
-                        .file_progress(&def.name)
-                        .map(|progress| SourceProgress {
-                            discovered: progress.discovered,
-                            processed: progress.processed,
-                            total: progress.total,
-                            stage: progress.stage,
-                            current: progress.current,
-                        }),
+                    progress: progress.clone(),
                 })
             } else {
                 None
             };
-            out.push(summary(&def, &config, pulled, notion));
+            out.push(SourceSummary {
+                progress,
+                ..summary(&def, &config, pulled, notion)
+            });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)

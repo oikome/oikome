@@ -9,6 +9,9 @@ node_modules/
 packages/node/pkg/
 packages/client/dist/
 apps/web/dist/
+apps/desktop/src-tauri/binaries/
+apps/desktop/src-tauri/icons/icon.png
+apps/desktop/src-tauri/gen/schemas/
 e2e/harness/dist/
 e2e/test-results/
 e2e/playwright-report/

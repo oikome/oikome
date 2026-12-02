@@ -1336,6 +1336,13 @@ export const ja: Strings = {
       "このコンピュータに直接接続できるとき、互いに接続できない連絡先はまずここで出会います。通るのは数キロバイトだけで、相手のデータは通りません。",
     networkFootnote:
       "Oikome はルーターに Oikome 用のポートを 1 つだけ開くよう求めます。Oikome のページと AIアシスタントはこのコンピュータにとどまります。",
+    desktopTitle: "デスクトップアプリ",
+    desktopBody: "これらの設定はこの Mac に適用されます。",
+    desktopBackground: "ウインドウを閉じた後もバックグラウンドで実行",
+    desktopLaunchAtLogin: "ログイン時に Oikome を起動",
+    desktopInstallCli: "コマンドラインツールをインストール",
+    desktopCliBody: "ターミナルで `oikome` コマンドを使用します。",
+    desktopCliInstalled: "コマンドラインツールはインストール済みです。",
     networkSaved: "保存しました",
   },
 

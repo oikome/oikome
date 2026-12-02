@@ -1,0 +1,454 @@
+// Copyright 2025 The Oikome Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! The Oikome Mac app: a thin shell around the data center, which runs as a
+//! background service of its own (`oikome serve --web`). The shell starts it
+//! or attaches to the one already serving the data directory, shows its web
+//! app in a window, keeps a menu-bar icon, and stops the service on quit only
+//! when the app started it.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod glyph;
+mod node;
+mod settings;
+mod text;
+mod updates;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_window_state::StateFlags;
+
+use node::{Health, Service};
+use settings::SettingsState;
+
+/// Passed by the login item: start in the menu bar, without a window.
+const BACKGROUND: &str = "--background";
+const WINDOW: &str = "main";
+/// How often the menu's status line looks at the data center.
+const HEALTH_EVERY: Duration = Duration::from_secs(3);
+/// How long quitting waits for a connection under way to give up: longer
+/// than a sidecar takes to stop.
+const QUIT_WAIT: Duration = Duration::from_secs(15);
+
+/// The data center the app uses, once connected.
+#[derive(Default)]
+struct NodeState {
+    service: Mutex<Option<Service>>,
+    /// A connection is being made; another request waits for it.
+    connecting: AtomicBool,
+    /// The window was asked for while connecting.
+    show_when_connected: AtomicBool,
+    /// The app is quitting: a connection under way gives up.
+    quitting: AtomicBool,
+}
+
+impl NodeState {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Service>> {
+        self.service
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+/// The status line of the menu-bar menu.
+struct StatusState {
+    item: MenuItem<tauri::Wry>,
+    text: Mutex<String>,
+}
+
+fn set_status(app: &AppHandle, text: &str) {
+    let Some(status) = app.try_state::<StatusState>() else {
+        return;
+    };
+    let mut current = status.text.lock().unwrap_or_else(|p| p.into_inner());
+    if *current != text {
+        *current = text.to_string();
+        // Posted, not waited for: the main thread may be waiting on this one.
+        let item = status.item.clone();
+        let text = text.to_string();
+        let _ = app.run_on_main_thread(move || {
+            let _ = item.set_text(text);
+        });
+    }
+}
+
+/// "Error: …" with the first line of `error`, short enough for a menu.
+fn error_status(error: &str) -> String {
+    let line = error.lines().next().unwrap_or_default();
+    let mut short: String = line.chars().take(60).collect();
+    if line.chars().count() > 60 {
+        short.push('…');
+    }
+    format!("{}{short}", text::words().error)
+}
+
+fn log_path(app: &AppHandle) -> std::path::PathBuf {
+    app.path()
+        .app_log_dir()
+        .unwrap_or_else(|_| node::root().join(".oikome"))
+        .join("oikome.log")
+}
+
+/// Connect to the data center, unless the app already uses one that serves;
+/// a fresh login link for the window.
+fn connect(app: &AppHandle) -> Result<String, String> {
+    let state = app.state::<NodeState>();
+    {
+        let mut service = state.lock();
+        if let Some(current) = service.as_mut() {
+            if matches!(current.check(), Health::Running) {
+                return current.login();
+            }
+            *service = None;
+        }
+    }
+    set_status(app, text::words().starting);
+    let service = Service::connect(&node::root(), &log_path(app), &state.quitting)?;
+    let login = service.login();
+    *state.lock() = Some(service);
+    login
+}
+
+/// Connect off the main thread, then show the window when `show` is set.
+fn start(app: &AppHandle, show: bool) {
+    let state = app.state::<NodeState>();
+    if show {
+        state.show_when_connected.store(true, Ordering::Release);
+    }
+    if state.connecting.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let connected = connect(&app);
+        let state = app.state::<NodeState>();
+        state.connecting.store(false, Ordering::Release);
+        let show = state.show_when_connected.swap(false, Ordering::AcqRel);
+        match connected {
+            Ok(login) => {
+                set_status(&app, text::words().running);
+                if show {
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        if let Err(error) = show_window(&handle, &login) {
+                            show_error(&handle, &error.to_string());
+                        }
+                    });
+                }
+            }
+            Err(_) if state.quitting.load(Ordering::Acquire) => {}
+            Err(error) => {
+                set_status(&app, &error_status(&error));
+                show_error(&app, &error);
+            }
+        }
+    });
+}
+
+/// The window, or the menu bar alone after it closes: bring the window
+/// back, opening it on a new login when it was closed.
+fn open(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+            return;
+        }
+    }
+    start(app, true);
+}
+
+/// Pages of the node stay in the window; anything else opens in the browser.
+fn same_node(url: &Url, port: Option<u16>) -> bool {
+    url.scheme() == "http"
+        && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
+        && url.port() == port
+}
+
+fn open_outside(url: &Url) {
+    if matches!(url.scheme(), "http" | "https" | "mailto") {
+        let _ = std::process::Command::new("/usr/bin/open")
+            .arg(url.as_str())
+            .spawn();
+    }
+}
+
+fn show_window(app: &AppHandle, login: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let url = Url::parse(login)?;
+    #[cfg(target_os = "macos")]
+    app.set_dock_visibility(true)?;
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        window.navigate(url)?;
+        window.show()?;
+        window.unminimize()?;
+        window.set_focus()?;
+        return Ok(());
+    }
+    let port = url.port();
+    let navigation = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(url))
+        .title("Oikome")
+        .inner_size(1_280.0, 860.0)
+        .min_inner_size(390.0, 600.0)
+        .center()
+        .on_navigation(move |url| {
+            if same_node(url, port) || matches!(url.scheme(), "about" | "blob" | "data") {
+                return true;
+            }
+            open_outside(url);
+            false
+        })
+        .on_new_window(move |url, _| {
+            open_outside(&url);
+            NewWindowResponse::Deny
+        })
+        .on_download(|_, _| true);
+    let window = navigation.build()?;
+    let for_close = window.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            let app = for_close.app_handle();
+            if app.state::<SettingsState>().background() {
+                api.prevent_close();
+                let _ = for_close.hide();
+                #[cfg(target_os = "macos")]
+                let _ = app.set_dock_visibility(false);
+            } else {
+                app.exit(0);
+            }
+        }
+    });
+    window.show()?;
+    window.set_focus()?;
+    ask_about_cli(app);
+    Ok(())
+}
+
+/// Once, with the first window: offer the command-line tool.
+fn ask_about_cli(app: &AppHandle) {
+    if !app.state::<SettingsState>().should_prompt_cli() {
+        return;
+    }
+    let words = text::words();
+    let handle = app.clone();
+    app.dialog()
+        .message(words.cli_body)
+        .title(words.cli_title)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            words.install.to_string(),
+            words.not_now.to_string(),
+        ))
+        .show(move |install| {
+            let _ = handle.state::<SettingsState>().mark_cli_prompted();
+            if install {
+                std::thread::spawn(move || {
+                    if let Err(error) = settings::install_cli() {
+                        show_error(&handle, &error);
+                    }
+                });
+            }
+        });
+}
+
+fn show_error(app: &AppHandle, error: &str) {
+    eprintln!("{error}");
+    app.dialog()
+        .message(error)
+        .title(text::words().start_failed)
+        .kind(MessageDialogKind::Error)
+        .show(|_| {});
+}
+
+/// Stop the data center if the app started it, and forget it.
+pub fn stop_service(app: &AppHandle) {
+    let Some(state) = app.try_state::<NodeState>() else {
+        return;
+    };
+    // A connection under way gives up and stops the sidecar it started; one
+    // that just finished leaves its service here to stop.
+    state.quitting.store(true, Ordering::Release);
+    let deadline = std::time::Instant::now() + QUIT_WAIT;
+    while state.connecting.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let service = state.lock().take();
+    if let Some(mut service) = service {
+        service.stop();
+    }
+}
+
+/// Keep the status line true: the data center may stop on its own, or be
+/// stopped from the command line.
+fn watch(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(HEALTH_EVERY);
+        let state = app.state::<NodeState>();
+        if state.connecting.load(Ordering::Acquire) {
+            continue;
+        }
+        let health = state.lock().as_mut().map(Service::check);
+        match health {
+            Some(Health::Running) => {
+                let collection = state.lock().as_mut().and_then(Service::syncing);
+                if let Some(collection) = collection {
+                    set_status(&app, &(text::words().syncing)(&collection));
+                } else {
+                    set_status(&app, text::words().running);
+                }
+            }
+            Some(Health::Stopped(Some(reason))) => set_status(&app, &error_status(&reason)),
+            Some(Health::Stopped(None)) => set_status(&app, text::words().stopped),
+            None => {}
+        }
+    });
+}
+
+/// SIGTERM (`kill`, or a logout that the app did not answer) quits as Quit
+/// Oikome does, stopping the data center the app started. The handler only
+/// writes a byte to a pipe; a thread reads it and quits.
+#[cfg(unix)]
+fn quit_on_terminate(app: &AppHandle) {
+    use std::sync::atomic::AtomicI32;
+    static WRITE_END: AtomicI32 = AtomicI32::new(-1);
+    extern "C" fn terminate(_: libc::c_int) {
+        let byte = 1_u8;
+        // SAFETY: write is async-signal-safe; the buffer is one live byte.
+        unsafe {
+            libc::write(
+                WRITE_END.load(Ordering::Relaxed),
+                (&raw const byte).cast(),
+                1,
+            )
+        };
+    }
+    let mut ends = [0 as libc::c_int; 2];
+    // SAFETY: `ends` has room for the two descriptors pipe writes.
+    if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
+        return;
+    }
+    for end in ends {
+        // SAFETY: `end` is a descriptor just opened; children do not inherit it.
+        unsafe { libc::fcntl(end, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    WRITE_END.store(ends[1], Ordering::Relaxed);
+    // SAFETY: the handler only calls write on a descriptor that stays open.
+    unsafe { libc::signal(libc::SIGTERM, terminate as *const () as libc::sighandler_t) };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut byte = 0_u8;
+        // SAFETY: reads one byte into `byte` from the pipe's read end.
+        if unsafe { libc::read(ends[0], (&raw mut byte).cast(), 1) } == 1 {
+            app.exit(0);
+        }
+    });
+}
+
+fn tray(app: &tauri::App) -> tauri::Result<()> {
+    let words = text::words();
+    let status = MenuItem::with_id(app, "status", words.starting, false, None::<&str>)?;
+    let open_item = MenuItem::with_id(app, "open", words.open, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", words.quit, true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&status, &open_item, &quit])?;
+    app.manage(StatusState {
+        item: status,
+        text: Mutex::new(words.starting.to_string()),
+    });
+    const SIZE: u32 = 44;
+    TrayIconBuilder::with_id("oikome")
+        .icon_templated(Image::new_owned(
+            glyph::template_icon(SIZE as usize),
+            SIZE,
+            SIZE,
+        ))
+        .tooltip("Oikome")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => open(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let background = std::env::args().any(|arg| arg == BACKGROUND);
+    let app = tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            settings::info,
+            settings::set_background,
+            settings::set_launch_at_login,
+            settings::install_command_line
+        ])
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            open(app);
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![BACKGROUND]),
+        ))
+        .setup(move |app| {
+            let settings = SettingsState::load(app.handle())?;
+            if settings.first_login_item()? {
+                if let Err(error) = app.autolaunch().enable() {
+                    eprintln!("could not turn on launch at login: {error}");
+                }
+            }
+            app.manage(settings);
+            app.manage(NodeState::default());
+            tray(app)?;
+            #[cfg(target_os = "macos")]
+            app.handle().set_dock_visibility(!background)?;
+            #[cfg(unix)]
+            quit_on_terminate(app.handle());
+            updates::start(app.handle());
+            start(app.handle(), !background);
+            watch(app.handle());
+            Ok(())
+        })
+        .build(tauri::generate_context!())?;
+    app.run(|app, event| match event {
+        // Quit Oikome, Cmd+Q and SIGTERM; Exit as well, in case a quit
+        // skips ExitRequested.
+        RunEvent::ExitRequested { .. } | RunEvent::Exit => stop_service(app),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => open(app),
+        _ => {}
+    });
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+}

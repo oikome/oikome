@@ -1107,6 +1107,15 @@ async fn handle(State(state): State<Arc<WebState>>, request: Request) -> Respons
             .await
         }
         (&Method::GET, "/login") => state.login(parts.uri.query()),
+        (&Method::GET, "/version") => respond(
+            StatusCode::OK,
+            "application/json",
+            serde_json::to_vec(&serde_json::json!({
+                "name": "oikome",
+                "version": env!("CARGO_PKG_VERSION")
+            }))
+            .unwrap_or_default(),
+        ),
         (&Method::GET, GOOGLE_CALLBACK) => state.google_callback(parts.uri.query()).await,
         (&Method::OPTIONS, _) if path.starts_with("/public/") => {
             let mut response = Response::new(Body::empty());

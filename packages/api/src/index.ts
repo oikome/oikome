@@ -453,7 +453,11 @@ pulledAtMs: number | null,
 /**
  * The last read failed: when, and why.
  */
-failedAtMs: number | null, failure: string | null, failureReason?: string, notion?: NotionSourceSummary, };
+failedAtMs: number | null, failure: string | null, failureReason?: string,
+/**
+ * Live synchronization, whether this source is file- or service-backed.
+ */
+progress?: SourceProgress, notion?: NotionSourceSummary, };
 
 /**
  * `add_source`: a CSV file by its path on this computer, written into an

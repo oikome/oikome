@@ -18,6 +18,7 @@
 
 pub mod mcp;
 pub mod replay;
+pub mod runtime;
 pub mod service;
 pub mod web;
 

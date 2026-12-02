@@ -180,6 +180,17 @@ Saving or renaming a chart on Analysis does not change its card. The Analysis vi
 - A household ledger folder (monthly spending CSVs, an Excel sheet of utilities, a Parquet and a JSON Lines file) exists so Data Analysis can be tried end to end.
 - Datasets written by another program sit in the household folder (an energy meter's Iceberg table and a sleep tracker's Lance dataset) and in the archive on RustFS (trams taken, an Iceberg table), so datasets can be read and copied to Oikome. The acceptance nodes load DuckDB's extensions from one folder shared with the Rust tests (`target/tmp/duckdb-extensions`), fetched the first time only, so the 230 MB `lance` extension is not downloaded for every run; CI keeps that folder in its cache.
 
+## Desktop app (M6)
+
+The Apple-silicon Mac app installs through a terminal-downloaded, SHA-256-checked ZIP in 0.1.0. It contains the same web screens, the `oikome` executable and DuckDB. The Tauri shell starts or attaches to the data center as a separate background service; it never creates a second node for a data directory already served by the command line.
+
+- First run is the existing web onboarding. The app offers to install the `oikome` command-line tool through the system's administrator prompt; declining changes nothing else.
+- Closing the window normally keeps sync, backup, MCP and sharing running and leaves only the menu-bar icon. The Dock icon returns with the window. A Settings switch can make closing the window quit instead. Login launch is on by default and starts only the menu bar.
+- The menu shows status (starting, running, or the error that stopped the data center), Open Oikome and Quit Oikome. A second app instance focuses the existing window. Quitting stops only the data center the app started; a command-line node is left alone. After a forced shell exit, the next app reattaches to the surviving node. The web app and MCP stay at `http://127.0.0.1:7340`, the command line's default.
+- The node takes an exclusive data-directory lock and reports the existing address to a second `serve`. Its loopback HTTP server checks `Host` and still requires the owner login. `oikome --version` and the app's version endpoint make a shell/node version mismatch explicit.
+- Updates download and verify in the background, then ask Restart to Update. Apple signing and notarization remain release-account work; updater signatures are separate and verified by Tauri.
+- Removing the app keeps `~/Oikome`; deleting that folder is a separate user action. Large DuckDB extensions are downloaded on demand rather than bundled.
+
 ## Devices
 
 Devices fall into two kinds by which way the data flows; see architecture §13.5.
@@ -240,7 +251,7 @@ A milestone starts only once its gate phases are done; no skipping (architecture
 | M3 Find | Full-text search, photo and note views, MCP Access page, MCP over HTTP | 3.3, M2 | ✅ |
 | M4 Extend | Borrowed compute: big summaries on Home worked out on a computer a contact lends you, only for collections shared with them (third-party plugins and the plugin directory come later, one plugin at a time) | 3.4b, 3.6, M3 | ✅ |
 | M5 Pay | Pricing, payment plugins, buyers, orders in Activity | 3.8, M4 | Not started; P2 |
-| M6 Desktop app | Install Oikome and run it without a command line, on macOS, Windows and Linux | M4 | Not started; P0 |
+| M6 Desktop app | Install Oikome on an Apple-silicon Mac and run it without a command line: a Tauri shell and bundled background data center, menu-bar running, login launch, CLI install prompt and signed updates. Windows and Linux come later | M4 | In progress; P0 |
 | M7 Phone app and devices | Pair a phone by QR code and read Home and collections on it, away from home too (with 3.12) | M6, 3.12 | Not started |
 | M8 Languages | Use the apps in Chinese and other languages | M1c | Done |
 | M9 Family | Give family members their own identity and what each may see | M4 | Not planned (family members are contacts) |
@@ -278,7 +289,7 @@ These are targets, not measurements.
 
 ## Technical Requirements
 
-The front end is a static single-page app served by the Full Node (`oikome serve --web --web-root apps/web/dist`); the desktop and phone apps will reuse the same screens. The stack is decided: React 19 + Vite 7 (M1c, architecture §13.4).
+The front end is a static single-page app served by the Full Node (`oikome serve --web --web-root apps/web/dist`); the desktop and phone apps reuse the same screens. The desktop's Tauri shell starts or attaches to the bundled node as a separate background service and reaches it over the same loopback HTTP API; it does not embed the node in the shell process. The stack is decided: React 19 + Vite 7 (M1c, architecture §13.4).
 
 What the back end needs:
 

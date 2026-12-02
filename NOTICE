@@ -341,3 +341,14 @@ wit-bindgen and wasm-tools (wit-bindgen in the code of the tests' own plugins,
   development only for the node)
   https://github.com/bytecodealliance/wit-bindgen, https://github.com/bytecodealliance/wasm-tools
   Apache License 2.0 WITH LLVM-exception  -  Copyright The Bytecode Alliance
+
+Tauri (tauri, tauri-build, @tauri-apps/cli; the desktop application shell)
+  https://github.com/tauri-apps/tauri  -  MIT License or Apache License 2.0
+  Copyright Tauri Programme within The Commons Conservancy
+
+Servo CSS crates (cssparser, cssparser-macros, dtoa-short, selectors; used by
+  tauri-build unmodified and only at compile time, not distributed in the app)
+  https://github.com/servo/rust-cssparser  -  Mozilla Public License 2.0
+  Copyright the Servo Project Developers
+  Source is available at https://crates.io/ for each named crate; the license is
+  at https://mozilla.org/MPL/2.0/.

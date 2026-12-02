@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Oikome",
+  "version": "0.1.0",
+  "identifier": "app.oikome.desktop",
+  "build": {
+    "frontendDist": "../shell"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Oikome",
+        "width": 1280,
+        "height": 860,
+        "url": "http://127.0.0.1:7340"
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/icon.png"]
+  }
+}

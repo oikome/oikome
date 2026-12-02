@@ -1,5 +1,11 @@
 [workspace]
-members = ["crates/*", "plugins/*/connector", "tests", "tests/tools/data-gen"]
+members = [
+    "apps/desktop/src-tauri",
+    "crates/*",
+    "plugins/*/connector",
+    "tests",
+    "tests/tools/data-gen",
+]
 # Vendored third-party code is patched in below, not built as our own crate.
 exclude = ["third_party/datafusion-federation"]
 resolver = "2"

@@ -1,0 +1,28 @@
+[package]
+name = "oikome-mobile"
+description = "The Oikome iOS application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[dependencies]
+base64 = { workspace = true }
+http = "1"
+oikome-device = { path = "../../../crates/oikome-device" }
+oikome-identity = { path = "../../../crates/oikome-identity" }
+oikome-network = { path = "../../../crates/oikome-network" }
+oikome-protocol = { path = "../../../crates/oikome-protocol" }
+percent-encoding = "2.3.2"
+security-framework = "3.7.0"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-barcode-scanner = "2.5.3"
+tokio = { workspace = true, features = ["sync"] }
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }

@@ -22,6 +22,21 @@ export function useClient(): NodeClient {
   return client;
 }
 
+export interface Capabilities {
+  readOnly: boolean;
+  pluginUrl?: (id: string, entry: string) => string;
+}
+
+const CapabilityContext = createContext<Capabilities>({ readOnly: false });
+
+export function CapabilitiesProvider({ value, children }: { value: Capabilities; children: ReactNode }) {
+  return <CapabilityContext.Provider value={value}>{children}</CapabilityContext.Provider>;
+}
+
+export function useCapabilities(): Capabilities {
+  return useContext(CapabilityContext);
+}
+
 /**
  * Words for one failed call in its context ("a collection with that name
  * already exists"); undefined falls back to the general wording.

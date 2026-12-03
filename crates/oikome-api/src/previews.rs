@@ -270,7 +270,7 @@ impl Api {
     /// The image an installed plugin makes of a file (a RAW file's stored
     /// picture), whole.
     pub async fn file_preview(&self, caller: &Caller, req: FileRef) -> Result<Original, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         let (bytes, _) = self
             .plugin_preview(&req)
             .await?

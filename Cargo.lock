@@ -7885,16 +7885,19 @@ dependencies = [
  "oikome-network",
  "oikome-node",
  "oikome-plugin-notion",
+ "oikome-protocol",
  "oikome-sandbox",
  "oikome-semantic",
  "oikome-storage",
  "oikome-vfs",
+ "qrcode",
  "reqwest 0.12.28",
  "rustix 1.1.5",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "sha3",
+ "subtle",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -7999,6 +8002,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "oikome-device"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "oikome-discovery",
+ "oikome-identity",
+ "oikome-network",
+ "oikome-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "oikome-discovery"
 version = "0.1.0"
 dependencies = [
@@ -8012,6 +8032,7 @@ dependencies = [
  "oikome-catalog",
  "oikome-identity",
  "oikome-network",
+ "oikome-protocol",
  "rupnp",
  "serde",
  "serde_json",
@@ -8111,6 +8132,26 @@ dependencies = [
  "thiserror 1.0.69",
  "web-time",
  "zeroize",
+]
+
+[[package]]
+name = "oikome-mobile"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "http",
+ "oikome-device",
+ "oikome-identity",
+ "oikome-network",
+ "oikome-protocol",
+ "percent-encoding",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-barcode-scanner",
+ "tokio",
 ]
 
 [[package]]
@@ -8288,6 +8329,7 @@ dependencies = [
  "oikome-catalog",
  "oikome-connect",
  "oikome-core",
+ "oikome-device",
  "oikome-discovery",
  "oikome-engine",
  "oikome-engine-duckdb",
@@ -8295,6 +8337,7 @@ dependencies = [
  "oikome-network",
  "oikome-node",
  "oikome-plugin-flomo",
+ "oikome-protocol",
  "oikome-semantic",
  "oikome-vfs",
  "oikome-webrtc",
@@ -9364,6 +9407,12 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quad-rand"
@@ -11612,6 +11661,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bce56ceb0a99b8ab5eebc977ba9ffc62391b862648cb9ab76fc8bc7231b8f7e2"
 dependencies = [
  "auto-launch",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "tauri-plugin-barcode-scanner"
+version = "2.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b57ad7e6ed3e8927205dade785400d9829b8208f59cfe24324fcb324f61482b2"
+dependencies = [
+ "log",
  "serde",
  "serde_json",
  "tauri",

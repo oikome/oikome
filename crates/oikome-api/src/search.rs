@@ -181,7 +181,7 @@ impl Api {
     /// word of the query in their text, best first. Collections shared with
     /// the owner are listed as skipped, as is one whose search failed.
     pub async fn search(&self, caller: &Caller, req: Search) -> Result<SearchResults, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let terms = terms_of(&req.query)?;
         let spaces = match &req.collection {
@@ -253,7 +253,7 @@ impl Api {
     /// One row of a collection a source fills, by its primary key: what a
     /// search hit opens.
     pub async fn read_row(&self, caller: &Caller, req: ReadRow) -> Result<Rows, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         crate::validate_space_name(&req.space)?;
         if req.key.is_empty() || req.key.len() > MAX_KEY_COLUMNS {

@@ -14,9 +14,9 @@
 
 //! Asking the home router to open the node's port (3.12), only while the
 //! owner allowed something that needs it: UPnP IGD first (most home
-//! routers), then PCP and NAT-PMP at the default gateway. One TCP port is
-//! mapped, the node's peer-to-peer port; the web pages and assistants'
-//! endpoint stay on this computer.
+//! routers), then PCP and NAT-PMP at the default gateway. One port is
+//! mapped, the node's peer-to-peer port, once for TCP and once for UDP
+//! (QUIC); the web pages and assistants' endpoint stay on this computer.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::num::NonZeroU16;
@@ -54,14 +54,7 @@ const QUICK: TimeoutConfig = TimeoutConfig {
     max_retry_timeout: Some(Duration::from_secs(1)),
 };
 
-/// What asking the router came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mapped {
-    /// The router forwards `external` to this node's port.
-    Open { external: SocketAddrV4 },
-    /// No router answered, or it refused.
-    Refused(String),
-}
+pub use crate::Mapped;
 
 enum Current {
     Upnp {
@@ -89,6 +82,7 @@ impl Current {
 /// Keeps the node's port open on the router while asked to.
 pub struct PortMapper {
     port: u16,
+    protocol: InternetProtocol,
     current: Option<Current>,
 }
 
@@ -117,8 +111,18 @@ impl PortMapper {
     /// A mapper for TCP `port` (the same port outside as inside, when the
     /// router allows).
     pub fn new(port: u16) -> Self {
+        Self::with_protocol(port, InternetProtocol::Tcp)
+    }
+
+    /// A mapper for UDP `port`, used by QUIC.
+    pub fn new_udp(port: u16) -> Self {
+        Self::with_protocol(port, InternetProtocol::Udp)
+    }
+
+    fn with_protocol(port: u16, protocol: InternetProtocol) -> Self {
         Self {
             port,
+            protocol,
             current: None,
         }
     }
@@ -131,7 +135,7 @@ impl PortMapper {
                     external: current.external(),
                 };
             }
-            match renew(current, self.port).await {
+            match renew(current, self.port, self.protocol).await {
                 Ok(()) => {
                     return Mapped::Open {
                         external: current.external(),
@@ -147,7 +151,7 @@ impl PortMapper {
             return Mapped::Refused("this computer has no router to ask".to_string());
         };
         let mut why = Vec::new();
-        match upnp_map(self.port, local).await {
+        match upnp_map(self.port, local, self.protocol).await {
             Ok(current) => {
                 let external = current.external();
                 tracing::info!(%external, "the router opened the port (UPnP)");
@@ -156,7 +160,7 @@ impl PortMapper {
             }
             Err(e) => why.push(format!("UPnP: {e}")),
         }
-        match pmp_map(self.port, gateway, local).await {
+        match pmp_map(self.port, gateway, local, self.protocol).await {
             Ok(current) => {
                 let external = current.external();
                 tracing::info!(%external, "the router opened the port (PCP / NAT-PMP)");
@@ -177,9 +181,13 @@ impl PortMapper {
             Current::Upnp {
                 device, service, ..
             } => {
+                let protocol = match self.protocol {
+                    InternetProtocol::Tcp => "TCP",
+                    InternetProtocol::Udp => "UDP",
+                };
                 let payload = format!(
                     "<NewRemoteHost></NewRemoteHost><NewExternalPort>{}</NewExternalPort>\
-                     <NewProtocol>TCP</NewProtocol>",
+                     <NewProtocol>{protocol}</NewProtocol>",
                     self.port
                 );
                 service
@@ -205,7 +213,7 @@ fn renew_at_of(current: &Current) -> Instant {
     }
 }
 
-async fn renew(current: &mut Current, port: u16) -> Result<(), String> {
+async fn renew(current: &mut Current, port: u16, protocol: InternetProtocol) -> Result<(), String> {
     match current {
         Current::Upnp {
             device,
@@ -214,7 +222,7 @@ async fn renew(current: &mut Current, port: u16) -> Result<(), String> {
             renew_at: at,
             ..
         } => {
-            let lease = add_mapping(service, device, port, *local).await?;
+            let lease = add_mapping(service, device, port, *local, protocol).await?;
             *at = renew_at(lease);
             Ok(())
         }
@@ -236,13 +244,18 @@ async fn add_mapping(
     device: &Uri,
     port: u16,
     local: Ipv4Addr,
+    protocol: InternetProtocol,
 ) -> Result<u32, String> {
     // Every value is a number or this computer's own address: nothing
     // from outside goes into the request.
+    let protocol = match protocol {
+        InternetProtocol::Tcp => "TCP",
+        InternetProtocol::Udp => "UDP",
+    };
     let payload = |lease: u32| {
         format!(
             "<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort>\
-             <NewProtocol>TCP</NewProtocol><NewInternalPort>{port}</NewInternalPort>\
+             <NewProtocol>{protocol}</NewProtocol><NewInternalPort>{port}</NewInternalPort>\
              <NewInternalClient>{local}</NewInternalClient><NewEnabled>1</NewEnabled>\
              <NewPortMappingDescription>{DESCRIPTION}</NewPortMappingDescription>\
              <NewLeaseDuration>{lease}</NewLeaseDuration>"
@@ -262,7 +275,11 @@ async fn add_mapping(
     }
 }
 
-async fn upnp_map(port: u16, local: Ipv4Addr) -> Result<Current, String> {
+async fn upnp_map(
+    port: u16,
+    local: Ipv4Addr,
+    protocol: InternetProtocol,
+) -> Result<Current, String> {
     for gateway in &GATEWAYS {
         let devices = rupnp::discover(&SearchTarget::URN(gateway.clone()), SEARCH_FOR, None)
             .await
@@ -276,7 +293,7 @@ async fn upnp_map(port: u16, local: Ipv4Addr) -> Result<Current, String> {
                 continue;
             };
             let url = device.url().clone();
-            let lease = add_mapping(service, &url, port, local).await?;
+            let lease = add_mapping(service, &url, port, local, protocol).await?;
             let answer = service
                 .action(&url, "GetExternalIPAddress", "")
                 .await
@@ -297,12 +314,17 @@ async fn upnp_map(port: u16, local: Ipv4Addr) -> Result<Current, String> {
     Err("no router answered".to_string())
 }
 
-async fn pmp_map(port: u16, gateway: Ipv4Addr, local: Ipv4Addr) -> Result<Current, String> {
+async fn pmp_map(
+    port: u16,
+    gateway: Ipv4Addr,
+    local: Ipv4Addr,
+    protocol: InternetProtocol,
+) -> Result<Current, String> {
     let internal = NonZeroU16::new(port).ok_or("no port")?;
     let mapping = PortMapping::new(
         gateway.into(),
         IpAddr::V4(local),
-        InternetProtocol::Tcp,
+        protocol,
         internal,
         PortMappingOptions {
             external_port: Some(internal),

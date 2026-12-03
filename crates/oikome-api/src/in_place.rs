@@ -1328,7 +1328,7 @@ impl Api {
         caller: &Caller,
         req: ReadFileRows,
     ) -> Result<Rows, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let location = self.in_place_of(&req.space)?;
         let limit = req
@@ -1493,7 +1493,7 @@ impl Api {
         caller: &Caller,
         req: ListFiles,
     ) -> Result<FileListing, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         let previews = self.preview_formats()?;
         self.refresh()?;
         if let Some(entries) = self.saved_entries(&req.space).await? {
@@ -1564,7 +1564,7 @@ impl Api {
 
     /// One file of a collection viewed in place, with all of a note's text.
     pub async fn read_file(&self, caller: &Caller, req: FileRef) -> Result<FileItem, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let previews = self.preview_formats()?;
         if let Some((entry, _)) = self.saved_original(&req.space, &req.path).await? {
@@ -1580,12 +1580,20 @@ impl Api {
                 ApiError::not_found(format!("{} has no file {}", req.space, req.path))
             })?;
         crate::editing::freshen_file(self, &location, &req.space, &mut item);
+        if matches!(caller, Caller::OwnerDevice { .. }) {
+            item.content.capabilities = ContentCapabilities {
+                open_default: false,
+                reveal: false,
+                edit: false,
+                save_copy: false,
+            };
+        }
         Ok(item)
     }
 
     /// A photo's thumbnail (JPEG), from the index.
     pub async fn file_thumbnail(&self, caller: &Caller, req: FileRef) -> Result<Vec<u8>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         if let Some((_, bytes)) = self.saved_original(&req.space, &req.path).await? {
             return inplace::thumbnail(&bytes)
                 .map(|(jpeg, _, _)| jpeg)
@@ -1609,7 +1617,7 @@ impl Api {
         req: FileRef,
         range: Option<(u64, Option<u64>)>,
     ) -> Result<Original, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         if let Some((entry, bytes)) = self.saved_original(&req.space, &req.path).await? {
             let content_type = original_type(&entry.name)
                 .ok_or_else(|| ApiError::not_found("not an original Oikome shows"))?;
@@ -1640,6 +1648,70 @@ impl Api {
         })?;
         let content_type = original_type(&file.name)
             .ok_or_else(|| ApiError::not_found("not an original Oikome shows"))?;
+        let total = file.size;
+        let (start, end) = match range {
+            None => (0, total),
+            Some((start, end)) => {
+                let end = end.map_or(total, |e| e.saturating_add(1)).min(total);
+                if start >= end {
+                    return Err(ApiError::invalid("the range is outside the file"));
+                }
+                (start, end.min(start.saturating_add(MAX_RANGE)))
+            }
+        };
+        if range.is_none() && total > inplace::MAX_IMAGE_BYTES {
+            return Err(ApiError::invalid("ask for a large original in ranges"));
+        }
+        let place = inplace::place_of(&self.catalog, &self.engines, &location)?;
+        let (on, _) = place.route(&file.path);
+        if !on.reachable().await {
+            return Err(ApiError::from(inplace::offline(&on.label())));
+        }
+        let bytes = place.read(&file.path, start..end, end - start).await?;
+        Ok(Original {
+            start,
+            total,
+            content_type,
+            bytes,
+        })
+    }
+
+    /// Any indexed file, streamed in ranges for the phone's system share sheet.
+    pub async fn file_export(
+        &self,
+        caller: &Caller,
+        req: FileRef,
+        range: Option<(u64, Option<u64>)>,
+    ) -> Result<Original, ApiError> {
+        caller.require_read()?;
+        if let Some((entry, bytes)) = self.saved_original(&req.space, &req.path).await? {
+            let content_type = original_type(&entry.name).unwrap_or("application/octet-stream");
+            let total = bytes.len() as u64;
+            let (start, end) = match range {
+                None => (0, total),
+                Some((start, end)) => {
+                    let end = end.map_or(total, |end| end.saturating_add(1)).min(total);
+                    if start >= end {
+                        return Err(ApiError::invalid("the range is outside the file"));
+                    }
+                    (start, end.min(start.saturating_add(MAX_RANGE)))
+                }
+            };
+            if range.is_none() && total > inplace::MAX_IMAGE_BYTES {
+                return Err(ApiError::invalid("ask for a large original in ranges"));
+            }
+            return Ok(Original {
+                start,
+                total,
+                content_type,
+                bytes: bytes[start as usize..end as usize].to_vec(),
+            });
+        }
+        let location = self.in_place_of(&req.space)?;
+        let file = inplace::file(&self.catalog, &location, &req.path)?.ok_or_else(|| {
+            ApiError::not_found(format!("{} has no file {}", req.space, req.path))
+        })?;
+        let content_type = original_type(&file.name).unwrap_or("application/octet-stream");
         let total = file.size;
         let (start, end) = match range {
             None => (0, total),

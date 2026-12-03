@@ -22,8 +22,9 @@ function core() {
   return window.__TAURI__?.core;
 }
 
+/** The desktop app's window; the iPhone app has the Tauri bridge too. */
 export function isDesktop() {
-  return core() !== undefined;
+  return core() !== undefined && document.documentElement.dataset.client !== "phone";
 }
 
 export function desktopInfo() {

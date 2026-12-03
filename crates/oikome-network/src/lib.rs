@@ -37,7 +37,7 @@ pub mod route;
 pub use oikome_protocol as protocol;
 pub mod tls;
 
-pub use client::{ChunkStream, PeerClient};
+pub use client::{ChunkStream, DeviceCallError, DeviceResponse, PeerClient};
 pub use engine::{FlightEngine, RemoteSpaceConfig};
 pub use reach::{NetworkStatus, NodeNetwork, Reach, ReachWanted};
 pub use route::{PeerDialer, PeerIo, PeerRoute, PeerStream, SocketDialer};

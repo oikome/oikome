@@ -175,7 +175,7 @@ From the Notion data source on, stages are not numbered ahead: a stage is named,
 | P0 | Desktop app: install and run Oikome without a command line | Apple-silicon Mac first: a thin Tauri shell and bundled background service over loopback HTTP, single app and data-directory locks, menu-bar background running, login launch, CLI installation, signed updates and terminal installation. Windows and Linux remain later |
 | P1 | Plugins may reach the network, as the owner allows (declared HTTPS domains, requests made by the node, no local network, secrets kept by the node) | #42 |
 | P1 | Notion and flomo as true plugins: their connectors run in the plugin sandbox and live in the plugin repository; the main repository takes bundled plugins from the plugin repository's releases, pinned by version and SHA-256, instead of copies kept by hand (after #42) | #42 |
-| P1 | Phone app and device pairing | #40 |
+| P1 | Phone app and device pairing: iPhone first, paired by QR on the same Wi-Fi, then Home, collections, files and search read-only from anywhere; Android later | #40 |
 | P1 | Table semantics, then tables as knowledge (K3) | |
 | P1 | Share invites delivered to contacts directly | #37 |
 | P1 | docker-e2e: router-a does not route home-a (fixed alongside the next stage) | |

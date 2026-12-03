@@ -46,6 +46,8 @@ pub struct NodeInfo {
     pub name: String,
     /// Oikome version.
     pub version: String,
+    /// Owner-device protocol version, independent of the app version.
+    pub mobile_protocol: u32,
     /// The operating system of the computer running this node (`macos`, `windows`, `linux`).
     pub platform: String,
     /// The data directory on this computer.
@@ -2667,6 +2669,8 @@ pub enum OpenForKind {
     Lend,
     /// A public share's live queries.
     Public,
+    /// A paired phone or tablet reading away from home.
+    Device,
 }
 
 /// One thing the owner allowed to be reached from outside, still going.
@@ -3343,6 +3347,8 @@ pub enum AccessOutcome {
 pub enum AccessWho {
     /// The owner, on this computer.
     You,
+    /// One of the owner's paired devices.
+    Device,
     /// Someone's data center this one knows by a name.
     Person,
     /// A plugin on Home, reading as itself.
@@ -3351,6 +3357,79 @@ pub enum AccessWho {
     Assistant,
     /// A computer this one has no name for.
     Unknown,
+}
+
+/// A phone or tablet paired with this data center.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub did: String,
+    pub name: String,
+    pub token_id: String,
+    #[ts(type = "number")]
+    pub added_at_ms: u64,
+    #[ts(type = "number")]
+    pub last_seen_ms: u64,
+}
+
+/// `create_device_pairing`: whether this device may also connect away from home.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDevicePairing {
+    #[serde(default)]
+    pub reach: Option<ReachChoice>,
+}
+
+/// The QR shown to the owner and its short-lived state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DevicePairing {
+    pub id: String,
+    pub qr: String,
+    pub qr_svg: String,
+    #[ts(type = "number")]
+    pub expires_at_ms: u64,
+    pub device: Option<Device>,
+}
+
+/// `device_pairing`: one pending pairing by id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DevicePairingRef {
+    pub id: String,
+}
+
+/// The phone's signed redemption of a one-time pairing secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PairDeviceRequest {
+    pub pairing_id: String,
+    pub secret: String,
+    pub device_did: String,
+    pub name: String,
+    pub app_version: String,
+    pub mobile_protocol: u32,
+}
+
+/// A short-lived permission for a contact to introduce this device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceIntroduction {
+    pub did: String,
+    pub addrs: Vec<String>,
+    pub credential: String,
+    #[ts(type = "number")]
+    pub expires_at: u64,
+}
+
+/// A newly issued device grant and the node's current information.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PairedDevice {
+    pub ucan: String,
+    pub device: Device,
+    pub node_info: NodeInfo,
+    pub introductions: Vec<DeviceIntroduction>,
 }
 
 /// One request a peer or a browser sent this node.

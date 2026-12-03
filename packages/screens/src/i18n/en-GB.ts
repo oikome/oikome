@@ -25,6 +25,20 @@ export const enGB: Strings = overlay(en, {
     backup_other_key: "The backups in that folder were made by another data centre. Choose another folder.",
     backup_key_needed: "This data centre's identity does not open these backups. Enter its recovery key to open them.",
   },
+  mobile: {
+    welcomeBody: "See the data centre at home: Home, collections, files and search, without changing anything.",
+    dataCenter: "Data centre",
+    nodeVersion: "Data centre version",
+    removeBody: "This phone immediately loses access to the data centre. Its next request is refused.",
+    forgetBody:
+      "The data centre can't be reached, so only this iPhone forgets it. To revoke its access, remove it under Sharing › My devices on the computer.",
+    reachWhy: "Let this iPhone reach your data centre from outside your network?",
+    errors: {
+      unreachable: "Can't reach the data centre: the computer may be off or asleep. Keep both devices on the same Wi-Fi while pairing.",
+      mobile_protocol_incompatible: "The iPhone app and data centre are incompatible. Update the side named in This iPhone.",
+      keychain_failed: "Oikome cannot use this iPhone's Keychain. Restart the app; if this continues, reinstall it before pairing again.",
+    } as Record<string, string>,
+  },
   backup: {
     bannerBody:
       "It is your identity. If you lose this computer, no one else can recover your data centre.",

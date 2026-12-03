@@ -23,11 +23,11 @@ use base64::Engine;
 use libp2p::core::{PeerRecord, SignedEnvelope};
 use libp2p::identity::Keypair;
 use libp2p::{Multiaddr, PeerId};
-use oikome_catalog::peer::MAX_PEER_ADDRS;
 use oikome_identity::Did;
 
 /// A record is a few addresses and a signature; anything longer is not one.
 const MAX_RECORD_BYTES: usize = 4096;
+const MAX_PEER_ADDRS: usize = 16;
 
 /// The libp2p peer id of a DID (both name the same Ed25519 key).
 pub fn peer_id_of(did: &Did) -> Option<PeerId> {

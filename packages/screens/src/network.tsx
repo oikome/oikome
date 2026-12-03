@@ -138,7 +138,9 @@ export function NetworkStatus({ className = "" }: { className?: string }) {
                         <span key={`${item.kind}:${item.id}`}>
                           {item.kind === "lend"
                             ? settings.openForLend(item.name)
-                            : settings.openForShare(item.space ?? "", item.kind === "public" ? strings.publicShare.anyone : item.name)}
+                            : item.kind === "device"
+                              ? settings.openForDevice(item.name)
+                              : settings.openForShare(item.space ?? "", item.kind === "public" ? strings.publicShare.anyone : item.name)}
                         </span>
                       ))}
                   {current.helping && <span>{settings.helpContacts}</span>}

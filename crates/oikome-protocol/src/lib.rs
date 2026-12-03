@@ -38,6 +38,7 @@ use std::io::Cursor;
 use arrow_schema::{ArrowError, Schema, SchemaRef};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use oikome_identity::Did;
 use serde::{Deserialize, Serialize};
 
 pub mod webrtc;
@@ -55,6 +56,10 @@ pub const ACTION_SNAPSHOT: &str = "oikome.snapshot";
 pub const ACTION_FETCH_FILE: &str = "oikome.fetch_file";
 /// `DoAction` type listing the compute methods a node offers the caller.
 pub const ACTION_COMPUTE_METHODS: &str = "oikome.compute_methods";
+/// `DoAction` type pairing one of the owner's devices.
+pub const ACTION_PAIR_DEVICE: &str = "oikome.pair_device";
+/// `DoAction` type calling the read-only API of an owner's device.
+pub const ACTION_DEVICE: &str = "oikome.device";
 
 /// Method names bound into the request digest.
 pub const METHOD_DO_GET: &str = "do_get";
@@ -64,6 +69,8 @@ pub const METHOD_SNAPSHOT: &str = "do_action:oikome.snapshot";
 pub const METHOD_FETCH_FILE: &str = "do_action:oikome.fetch_file";
 pub const METHOD_COMPUTE: &str = "do_exchange:oikome.compute";
 pub const METHOD_COMPUTE_METHODS: &str = "do_action:oikome.compute_methods";
+pub const METHOD_PAIR_DEVICE: &str = "do_action:oikome.pair_device";
+pub const METHOD_DEVICE: &str = "do_action:oikome.device";
 /// Public-share browser methods. A one-time signature challenge replaces UCAN here.
 pub const METHOD_PUBLIC_CHALLENGE: &str = "public_challenge";
 pub const METHOD_PUBLIC_VERIFY: &str = "public_verify";
@@ -249,6 +256,97 @@ pub fn decode_stream(
     let schema = reader.schema();
     let batches = reader.collect::<Result<Vec<_>, _>>()?;
     Ok((schema, batches))
+}
+
+/// A home-signed, short-lived permission for a contact to introduce one device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceIntroductionWire {
+    pub iss: Did,
+    pub sub: Did,
+    pub aud: Did,
+    pub exp: u64,
+    pub nonce: String,
+    pub addrs: Vec<String>,
+}
+
+/// The device presents its home-signed credential and proves its own DID key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntroductionRequest {
+    pub credential: String,
+    pub auth: String,
+}
+
+/// Whether the introducer accepted the credential.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntroductionResponse {
+    pub accepted: bool,
+}
+
+/// Version of the owner-device protocol. It is independent of app versions.
+pub const DEVICE_PROTOCOL_VERSION: u32 = 1;
+/// Largest device API request body.
+pub const MAX_DEVICE_BODY_BYTES: usize = 1024 * 1024;
+
+/// One owner-device API call. `body` is the operation's ordinary JSON request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceCall {
+    pub protocol: u32,
+    pub operation: String,
+    pub body: serde_json::Value,
+}
+
+/// Metadata preceding a successful device API response body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceReply {
+    pub content_type: String,
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+}
+
+/// A structured device API failure, carried as the tonic status message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceFailure {
+    pub code: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub params: std::collections::BTreeMap<String, String>,
+}
+
+/// Encode a reply as a JSON header followed by its unmodified bytes.
+pub fn encode_device_reply(header: &DeviceReply, body: &[u8]) -> Result<Vec<u8>, ArrowError> {
+    let header = serde_json::to_vec(header).map_err(|e| ArrowError::ParseError(e.to_string()))?;
+    let mut out = Vec::with_capacity(4 + header.len() + body.len());
+    out.extend_from_slice(&(header.len() as u32).to_be_bytes());
+    out.extend_from_slice(&header);
+    out.extend_from_slice(body);
+    Ok(out)
+}
+
+/// Decode a reply's header, returning it and the body after it.
+pub fn decode_device_reply(bytes: &[u8]) -> Result<(DeviceReply, &[u8]), ArrowError> {
+    let invalid = || ArrowError::ParseError("invalid device reply".to_string());
+    let length = u32::from_be_bytes(
+        bytes
+            .get(..4)
+            .ok_or_else(invalid)?
+            .try_into()
+            .map_err(|_| invalid())?,
+    ) as usize;
+    let header: DeviceReply = serde_json::from_slice(bytes.get(4..4 + length).ok_or_else(invalid)?)
+        .map_err(|e| ArrowError::ParseError(e.to_string()))?;
+    Ok((header, &bytes[4 + length..]))
 }
 
 /// Digest of a call, as signed by the caller: `method`, its payload and the

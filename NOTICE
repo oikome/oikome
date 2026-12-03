@@ -102,6 +102,15 @@ rust-libp2p (libp2p and its libp2p-* crates, libp2p-stream included; peer discov
   https://github.com/libp2p/rust-libp2p  -  MIT License
   Copyright 2017-2020 Parity Technologies (UK) Ltd.
 
+Quinn (quinn, quinn-proto, quinn-udp; QUIC for libp2p connections)
+  https://github.com/quinn-rs/quinn  -  MIT License or Apache License 2.0
+  Copyright (c) 2018 The quinn Developers
+
+AWS-LC (aws-lc-rs, aws-lc-sys; cryptography for QUIC and for str0m's DTLS)
+  https://github.com/aws/aws-lc-rs  -  ISC License and Apache License 2.0
+  (aws-lc-sys also carries MIT and BSD-3-Clause parts)
+  Copyright Amazon.com, Inc. or its affiliates
+
 rupnp and ssdp-client (asking a home router to open the node's port over UPnP)
   https://github.com/jakobhellermann/rupnp  -  MIT License or Apache License 2.0
   Copyright Jakob Hellermann
@@ -362,3 +371,21 @@ Servo CSS crates (cssparser, cssparser-macros, dtoa-short, selectors; used by
   Copyright the Servo Project Developers
   Source is available at https://crates.io/ for each named crate; the license is
   at https://mozilla.org/MPL/2.0/.
+
+qrcode (QR images shown when adding a phone)
+  https://github.com/kennytm/qrcode-rust  -  MIT License or Apache License 2.0
+  Copyright the qrcode-rust contributors
+
+Tauri Barcode Scanner (tauri-plugin-barcode-scanner and its JavaScript API;
+  scanning the computer's pairing QR code)
+  https://github.com/tauri-apps/plugins-workspace  -  MIT License or Apache License 2.0
+  Copyright Tauri Programme within The Commons Conservancy
+
+Security.framework bindings (security-framework; the phone's identity and UCAN
+  in iOS Keychain)
+  https://github.com/kornelski/rust-security-framework  -  MIT License or Apache License 2.0
+  Copyright the rust-security-framework contributors
+
+percent-encoding (decoding native file and plugin URL paths)
+  https://github.com/servo/rust-url  -  MIT License or Apache License 2.0
+  Copyright the rust-url contributors

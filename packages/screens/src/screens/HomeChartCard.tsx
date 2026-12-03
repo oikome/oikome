@@ -11,7 +11,7 @@ import type { MenuItem } from "@oikome/ui";
 import { OikomeError } from "@oikome/client";
 import type { ChartLevel, ChartResult, ChartSpec, FileAnalysis, HomeCard, HomeChart } from "@oikome/client";
 import type { Drawing } from "../chartDraw";
-import { asSentence, errorMessage, useAction, useClient } from "../data";
+import { asSentence, errorMessage, useAction, useCapabilities, useClient } from "../data";
 import { strings } from "../strings";
 import { Link, navigate } from "../router";
 import {
@@ -70,10 +70,11 @@ export function HomeChartCard({
   analysis?: HomeChartAnalysis;
   revision: number;
   onRetry: () => void;
-  onRemove: () => void;
-  onDeleted: () => void;
+  onRemove?: () => void;
+  onDeleted?: () => void;
 }) {
   const client = useClient();
+  const capabilities = useCapabilities();
   const removing = useAction();
   const [result, setResult] = useState<ChartResult>();
   const [failure, setFailure] = useState<unknown>();
@@ -204,17 +205,17 @@ export function HomeChartCard({
   };
   // The card's own menu: the chart it shows is edited or deleted where it
   // is kept; one whose chart was deleted opens as a new chart there.
-  const menuItems: MenuItem[] = gone
-    ? [{ label: x.removeFromHome, onSelect: onRemove }]
+  const menuItems: MenuItem[] = capabilities.readOnly ? [] : gone
+    ? [{ label: x.removeFromHome, onSelect: onRemove! }]
     : chart.view
       ? [
           { label: x.editChart, onSelect: () => navigate(analysisPath) },
-          { label: x.removeFromHome, onSelect: onRemove },
+          { label: x.removeFromHome, onSelect: onRemove! },
           { label: x.deleteChart, destructive: true, apart: true, onSelect: () => setDeleting(true) },
         ]
       : [
           { label: x.openAnalysis, onSelect: () => navigate(analysisPath) },
-          { label: x.removeFromHome, onSelect: onRemove },
+          { label: x.removeFromHome, onSelect: onRemove! },
         ];
 
   return (
@@ -223,26 +224,32 @@ export function HomeChartCard({
         <header className="screen-home-chart__head">
           <div className="screen-home-chart__head-text">
             <h2 className="screen-home-chart__heading">
-              <Link to={analysisPath} className="screen-home-chart__title">
-                <span>{name}</span>
-                <Icon name="chevron" />
-              </Link>
+              {capabilities.readOnly ? (
+                <span className="screen-home-chart__title"><span>{name}</span></span>
+              ) : (
+                <Link to={analysisPath} className="screen-home-chart__title">
+                  <span>{name}</span>
+                  <Icon name="chevron" />
+                </Link>
+              )}
             </h2>
             <p className="screen-home-chart__meta">
               <code translate="no">{chart.space}.{chart.table}</code>
               {chart.by && <span>{x.madeByShort(chart.by)}</span>}
             </p>
           </div>
-          <span className="screen-home-chart__menu">
-            <Menu label={x.chartActions(name)} items={menuItems} />
-          </span>
+          {!capabilities.readOnly && (
+            <span className="screen-home-chart__menu">
+              <Menu label={x.chartActions(name)} items={menuItems} />
+            </span>
+          )}
         </header>
         <div className="screen-home-chart__body">
           {steps.length > 0 && !gone && <DrillPath steps={steps} onBack={back} />}
           {gone ? (
             <div className="screen-home-chart__problem">
               <p>{s.tableGone}</p>
-              <Button onClick={onRemove}>{x.removeFromHome}</Button>
+              {!capabilities.readOnly && <Button onClick={onRemove}>{x.removeFromHome}</Button>}
             </div>
           ) : error || !snapshot ? (
             <div className="screen-home-chart__problem">
@@ -296,7 +303,7 @@ export function HomeChartCard({
             const removed = await removing.run(() => client.removeAnalysisView({ space: chart.space, table: chart.table, id: chart.view!, fromHome: true }));
             if (!removed) return;
             setDeleting(false);
-            onDeleted();
+            onDeleted?.();
           }}
         />
       )}

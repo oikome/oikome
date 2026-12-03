@@ -1065,7 +1065,7 @@ impl Api {
         caller: &Caller,
         req: AnalysisChart,
     ) -> Result<ChartResult, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let owner = self.session(None);
         self.compute_chart(&owner, &req.space, &req.table, &req.spec)
@@ -1912,7 +1912,7 @@ impl Api {
         caller: &Caller,
         req: AnalysisValues,
     ) -> Result<Vec<String>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let (schema, _) = self.analysis_columns(&req.space, &req.table).await?;
         let types = self.analysis_types(&req.space, &req.table).await?;

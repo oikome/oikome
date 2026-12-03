@@ -1,0 +1,6 @@
+/gen/
+/target/
+# `npm run icons` draws these from the web app's favicon.svg; only the one Tauri
+# reads at compile time is kept.
+/icons/*
+!/icons/icon.png

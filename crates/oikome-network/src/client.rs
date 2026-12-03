@@ -36,9 +36,11 @@ use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 use tonic::Code;
 
 use crate::protocol::{
-    digest, ComputeMethod, ComputeRequest, FetchFileRequest, SnapshotRequest, SnapshotResponse,
-    ACTION_COMPUTE_METHODS, ACTION_FETCH_FILE, ACTION_SNAPSHOT, HEADER_AUTH, HEADER_UCAN,
-    METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_FETCH_FILE, METHOD_SNAPSHOT,
+    decode_device_reply, digest, ComputeMethod, ComputeRequest, DeviceCall, DeviceFailure,
+    DeviceReply, FetchFileRequest, SnapshotRequest, SnapshotResponse, ACTION_COMPUTE_METHODS,
+    ACTION_DEVICE, ACTION_FETCH_FILE, ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, DEVICE_PROTOCOL_VERSION,
+    HEADER_AUTH, HEADER_UCAN, METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_DEVICE,
+    METHOD_FETCH_FILE, METHOD_PAIR_DEVICE, METHOD_SNAPSHOT,
 };
 use crate::route::{PeerDialer, PeerRoute, RouteConnector, CONNECT_TIMEOUT, DIAL_TIMEOUT};
 use crate::tls::{install_crypto_provider, DidCertVerifier};
@@ -60,6 +62,31 @@ fn error_chain(e: &dyn std::error::Error) -> String {
 
 /// A stream of file chunks from [`PeerClient::fetch_file`].
 pub type ChunkStream = BoxStream<'static, Result<Bytes, EngineError>>;
+
+/// A successful owner-device response with its raw JSON, Arrow or file bytes.
+#[derive(Debug)]
+pub struct DeviceResponse {
+    pub reply: DeviceReply,
+    pub body: Vec<u8>,
+}
+
+/// An owner-device transport failure or a structured refusal from the node.
+#[derive(Debug)]
+pub enum DeviceCallError {
+    Transport(EngineError),
+    Remote(DeviceFailure),
+}
+
+fn device_flight(error: FlightError) -> DeviceCallError {
+    match error {
+        FlightError::Tonic(status) => {
+            serde_json::from_slice::<DeviceFailure>(status.message().as_bytes())
+                .map(DeviceCallError::Remote)
+                .unwrap_or_else(|_| DeviceCallError::Transport(status_to_engine(&status)))
+        }
+        other => DeviceCallError::Transport(flight_to_engine(other)),
+    }
+}
 
 /// Calls one peer on behalf of this node, presenting one UCAN. Connects on
 /// first use: to the peer's Flight endpoint, and when that doesn't answer
@@ -242,6 +269,68 @@ impl PeerClient {
             .await
             .map_err(flight_to_engine)?;
         Ok(results.map_err(flight_to_engine).boxed())
+    }
+
+    async fn device_action(
+        &self,
+        method: &str,
+        action: &'static str,
+        body: Vec<u8>,
+    ) -> Result<Vec<u8>, DeviceCallError> {
+        let mut client = self
+            .signed(method, &body)
+            .await
+            .map_err(DeviceCallError::Transport)?;
+        let mut results = client
+            .do_action(Action::new(action, body))
+            .await
+            .map_err(device_flight)?;
+        results
+            .try_next()
+            .await
+            .map_err(device_flight)?
+            .ok_or_else(|| {
+                DeviceCallError::Transport(EngineError::Remote("empty device response".to_string()))
+            })
+            .map(|body| body.to_vec())
+    }
+
+    /// Redeem a one-time pairing secret. `request` is the pairing operation's JSON body.
+    pub async fn pair_device(
+        &self,
+        request: serde_json::Value,
+    ) -> Result<Vec<u8>, DeviceCallError> {
+        let body = serde_json::to_vec(&request)
+            .map_err(|e| DeviceCallError::Transport(EngineError::Remote(e.to_string())))?;
+        let bytes = self
+            .device_action(METHOD_PAIR_DEVICE, ACTION_PAIR_DEVICE, body)
+            .await?;
+        let (_, body) = decode_device_reply(&bytes)
+            .map_err(|e| DeviceCallError::Transport(EngineError::Remote(e.to_string())))?;
+        Ok(body.to_vec())
+    }
+
+    /// Call one operation of the owner-device read-only API.
+    pub async fn device(
+        &self,
+        operation: &str,
+        body: serde_json::Value,
+    ) -> Result<DeviceResponse, DeviceCallError> {
+        let body = serde_json::to_vec(&DeviceCall {
+            protocol: DEVICE_PROTOCOL_VERSION,
+            operation: operation.to_string(),
+            body,
+        })
+        .map_err(|e| DeviceCallError::Transport(EngineError::Remote(e.to_string())))?;
+        let bytes = self
+            .device_action(METHOD_DEVICE, ACTION_DEVICE, body)
+            .await?;
+        let (reply, body) = decode_device_reply(&bytes)
+            .map_err(|e| DeviceCallError::Transport(EngineError::Remote(e.to_string())))?;
+        Ok(DeviceResponse {
+            reply,
+            body: body.to_vec(),
+        })
     }
 
     /// The current snapshot of the tables of `space` (in the owner's

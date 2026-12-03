@@ -25,7 +25,7 @@ import { itemDate } from "../covers";
 import { AddCardDialog, CardGrid, settle } from "../arrange";
 import type { CardChoice } from "../arrange";
 import { LatestCard, TotalsCard, hasLatest, hasTotals } from "../cards";
-import { asSentence, useAction, useClient, useLoad } from "../data";
+import { asSentence, useAction, useCapabilities, useClient, useLoad } from "../data";
 import { reducedMotion, useCountUp } from "../motion";
 import { inLanguage, PluginCard, pluginCardKey, previewColumnTypes } from "../plugins";
 import { ago, bytes, shortId } from "../format";
@@ -64,6 +64,7 @@ const PLACE_ICONS: Record<StorageSummary["type"], IconName> = {
 
 export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo) => void }) {
   const client = useClient();
+  const capabilities = useCapabilities();
   const { query } = useLocation();
   const spaces = useLoad(() => client.listSpaces(), []);
   const shares = useLoad(() => client.listShares(), []);
@@ -122,7 +123,10 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
   const people = new Set(active.map((x) => x.did)).size;
   const activeShares = active.length;
   const now = Date.now();
-  const reads = log.data?.filter((x) => x.outcome === "allowed" && now - x.atMs < WEEK_MS).length;
+  // Others only: the owner's own browser and phone are not "reads by others".
+  const reads = log.data?.filter(
+    (x) => x.outcome === "allowed" && x.who !== "you" && x.who !== "device" && now - x.atMs < WEEK_MS,
+  ).length;
   const places = storages.data ?? [];
   const sourceList = sources.data ?? [];
   const failing = sourceList.filter((x) => x.failedAtMs != null).length;
@@ -360,7 +364,7 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     }
     if (id === "places") {
       return (
-        <Panel title={strings.nav.places} link={{ to: "/settings", label: s.manage }}>
+        <Panel title={strings.nav.places} link={{ to: capabilities.readOnly ? "/this-phone" : "/settings", label: s.manage }}>
                 <ul className="screen-list">
                   {places.map((place) => (
                     <PlaceRow key={place.name ?? ""} place={place} />
@@ -378,8 +382,8 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
             analysis={chartAnalyses.data?.get(card.chart.space)}
             revision={chartVersions[card.chart.space] ?? 0}
             onRetry={() => retrySpace(card.chart.space)}
-            onRemove={() => void removeChartCard(card)}
-            onDeleted={() => chartDeleted(card.chart)}
+            onRemove={capabilities.readOnly ? undefined : () => void removeChartCard(card)}
+            onDeleted={capabilities.readOnly ? undefined : () => chartDeleted(card.chart)}
           />
         );
       }
@@ -406,7 +410,7 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
         title={s.greeting(new Date().getHours())}
         lede={info.recoveryKeySaved ? s.allWell : s.allWellBut}
       >
-        {editing ? (
+        {!capabilities.readOnly && (editing ? (
           <Button variant="primary" icon="check" onClick={() => setEditing(false)}>
             {s.arrangeDone}
           </Button>
@@ -414,14 +418,16 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
           <Button icon="drag" disabled={!previews || !plugins.data} onClick={() => setEditing(true)}>
             {s.arrange}
           </Button>
+        ))}
+        {!capabilities.readOnly && (
+          <Button
+            variant={editing ? "secondary" : "primary"}
+            icon="plus"
+            onClick={() => navigate("/collections?new=1")}
+          >
+            {strings.collections.newCollection}
+          </Button>
         )}
-        <Button
-          variant={editing ? "secondary" : "primary"}
-          icon="plus"
-          onClick={() => navigate("/collections?new=1")}
-        >
-          {strings.collections.newCollection}
-        </Button>
       </ScreenHeader>
 
       <section className="oik-card screen-hero" aria-label={s.center}>
@@ -462,7 +468,7 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
         </ol>
       </section>
 
-      {!info.recoveryKeySaved && (
+      {!capabilities.readOnly && !info.recoveryKeySaved && (
         <section className="oik-card screen-callout" aria-labelledby="backup">
           <Tile icon="key" tone="apricot" />
           <div className="screen-callout__text">
@@ -487,7 +493,7 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
           note={s.inCollections(mine.length)}
         />
         <Figure
-          to="/activity"
+          to={capabilities.readOnly ? "/this-phone" : "/activity"}
           icon="person-plus"
           tone="sage"
           label={s.statReads}
@@ -495,7 +501,7 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
           note={shares.data ? s.activeShares(activeShares) : undefined}
         />
         <Figure
-          to="/settings"
+          to={capabilities.readOnly ? "/this-phone" : "/settings"}
           icon={preferred ? PLACE_ICONS[preferred.type] : "computer"}
           tone="lavender"
           // The room left on the place, not what the whole disk has used:
@@ -518,13 +524,13 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
 
       <CardGrid
         cards={shown}
-        editing={editing}
+        editing={!capabilities.readOnly && editing}
         labelOf={(id) => choiceOf(id)?.label ?? id}
         render={renderCard}
         onChange={(cards) => void save(cards)}
         onAdd={() => setAdding(true)}
       />
-      {adding && (
+      {!capabilities.readOnly && adding && (
         <AddCardDialog
           choices={available}
           shown={shown.map((card) => card.id)}
@@ -548,7 +554,7 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
           }}
         />
       )}
-      {granting && (
+      {!capabilities.readOnly && granting && (
         <GrantCardDialog
           plugin={granting.plugin}
           card={granting.card}

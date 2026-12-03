@@ -45,6 +45,7 @@ import { ScreenHeader } from "../parts";
 import { navigate } from "../router";
 import { strings } from "../strings";
 import { ShareDialog } from "./ShareDialog";
+import { Devices } from "./Devices";
 
 const s = strings.sharing;
 
@@ -227,6 +228,8 @@ export function Sharing({
           shares={active}
           onChange={reload}
         />
+
+        <Devices />
 
         <Compute
           lending={lending.data}

@@ -34,6 +34,7 @@ mod backup;
 mod borrowing;
 mod charts;
 mod datasets;
+mod devices;
 mod dropbox;
 mod editing;
 pub mod error;
@@ -78,6 +79,7 @@ use serde::{Deserialize, Serialize};
 
 pub use backup::apply_pending_restore;
 pub use error::{ApiError, ErrorCode};
+pub use in_place::Original;
 pub use plugins::PLUGIN_SDK;
 pub use types::*;
 
@@ -211,14 +213,25 @@ pub enum Caller {
     Owner,
     /// Someone the owner granted access to: an AI tool, a plugin.
     Principal { did: String },
+    /// A paired phone or tablet with the device-only read allowlist.
+    OwnerDevice { did: String, token_id: String },
 }
 
 impl Caller {
     fn require_owner(&self) -> Result<(), ApiError> {
         match self {
             Caller::Owner => Ok(()),
+            Caller::Principal { .. } | Caller::OwnerDevice { .. } => Err(
+                ApiError::permission_denied("only the node's owner can do this"),
+            ),
+        }
+    }
+
+    fn require_read(&self) -> Result<(), ApiError> {
+        match self {
+            Caller::Owner | Caller::OwnerDevice { .. } => Ok(()),
             Caller::Principal { .. } => Err(ApiError::permission_denied(
-                "only the node's owner can do this",
+                "only the node's owner or a paired device can do this",
             )),
         }
     }
@@ -277,6 +290,8 @@ pub struct Api {
     public_live: public::LiveState,
     /// The backup or check under way.
     backup_job: backup::Job,
+    /// Short-lived QR pairings, in the serving process only.
+    device_pairings: devices::Pairings,
 }
 
 impl std::fmt::Debug for Api {
@@ -392,6 +407,7 @@ impl Api {
             registry: registry::Endpoints::default(),
             public_live: public::LiveState::default(),
             backup_job: backup::Job::default(),
+            device_pairings: devices::Pairings::default(),
         }
     }
 
@@ -492,19 +508,22 @@ impl Api {
 
     /// This node: its DID, name, version, data directory and Flight address.
     pub async fn node_info(&self, caller: &Caller, _: Empty) -> Result<NodeInfo, ApiError> {
-        let owner = caller.require_owner().is_ok();
-        let settings = if owner {
-            let settings = self.settings()?;
-            // A data center set up before Activity said so says it now.
-            self.log_setup(&settings, true)?;
-            settings
+        let owner = matches!(caller, Caller::Owner);
+        let device = matches!(caller, Caller::OwnerDevice { .. });
+        let settings = if owner || device {
+            self.settings()?
         } else {
             NodeSettings::default()
         };
+        if owner {
+            // A data center set up before Activity said so says it now.
+            self.log_setup(&settings, true)?;
+        }
         Ok(NodeInfo {
             did: self.node_did()?,
             name: settings.name,
             version: env!("CARGO_PKG_VERSION").to_string(),
+            mobile_protocol: oikome_protocol::DEVICE_PROTOCOL_VERSION,
             platform: std::env::consts::OS.to_string(),
             // Only the owner learns where the data lives.
             data_dir: if owner {
@@ -524,12 +543,8 @@ impl Api {
             } else {
                 String::new()
             },
-            home_cards: if owner {
-                settings.home_cards.clone()
-            } else {
-                None
-            },
-            flight_url: self.flight_url.clone(),
+            home_cards: settings.home_cards.clone(),
+            flight_url: if owner { self.flight_url.clone() } else { None },
         })
     }
 
@@ -849,7 +864,7 @@ impl Api {
         caller: &Caller,
         _: Empty,
     ) -> Result<Vec<SpaceSummary>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let examples = self.settings()?.examples;
         let mut shared: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -1092,7 +1107,7 @@ impl Api {
         caller: &Caller,
         _: Empty,
     ) -> Result<Vec<StorageSummary>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let mut counts: BTreeMap<Option<String>, u32> = BTreeMap::new();
         for space in self.catalog.list_spaces() {
@@ -1474,7 +1489,7 @@ impl Api {
         caller: &Caller,
         req: SpaceRef,
     ) -> Result<Vec<TableSummary>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let views: BTreeSet<String> = self
             .catalog
@@ -1522,7 +1537,7 @@ impl Api {
 
     /// A page of a table or view.
     pub async fn read_rows(&self, caller: &Caller, req: ReadRows) -> Result<Rows, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let limit = req
             .limit
@@ -1594,7 +1609,7 @@ impl Api {
 
     /// Every contact, ordered by DID.
     pub async fn list_contacts(&self, caller: &Caller, _: Empty) -> Result<Vec<Contact>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         Ok(self
             .catalog
@@ -1825,7 +1840,7 @@ impl Api {
         caller: &Caller,
         req: ListShares,
     ) -> Result<Vec<Share>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         Ok(self
             .shares()?
@@ -1885,7 +1900,7 @@ impl Api {
         caller: &Caller,
         req: ListAccess,
     ) -> Result<Vec<AccessItem>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         let Some(log) = self.access_log.clone() else {
             return Ok(Vec::new());
         };
@@ -1906,6 +1921,7 @@ impl Api {
         let own = self.node_did()?;
         let plugins: BTreeMap<String, String> = self.plugin_names().into_iter().collect();
         let assistants: BTreeMap<String, String> = self.assistant_names().into_iter().collect();
+        let devices: BTreeMap<String, String> = self.device_names().into_iter().collect();
         // People by the name the owner knows them by: a contact's, else the
         // one they gave in an invite or with a computer they lend.
         let mut people: BTreeMap<String, String> = self
@@ -1934,6 +1950,14 @@ impl Api {
                     }
                     Some(did) if r.method.starts_with(assistants::METHOD_PREFIX) => {
                         (AccessWho::Assistant, named(&assistants, did))
+                    }
+                    // A phone's requests, and its pairing once it paired.
+                    Some(did)
+                        if r.method.starts_with("device:")
+                            || (r.method == oikome_protocol::METHOD_PAIR_DEVICE
+                                && devices.contains_key(did)) =>
+                    {
+                        (AccessWho::Device, named(&devices, did))
                     }
                     Some(did) => match named(&people, did) {
                         Some(name) => (AccessWho::Person, Some(name)),

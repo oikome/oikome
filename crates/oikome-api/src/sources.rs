@@ -293,7 +293,7 @@ impl Api {
         caller: &Caller,
         _: Empty,
     ) -> Result<Vec<SourceSummary>, ApiError> {
-        caller.require_owner()?;
+        caller.require_read()?;
         self.refresh()?;
         let session = self.session(None);
         let mut out = Vec::new();

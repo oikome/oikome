@@ -309,6 +309,10 @@ fn bindings() -> String {
         AccessOutcome,
         AccessWho,
         AccessItem,
+        Device,
+        NewDevicePairing,
+        DevicePairing,
+        DevicePairingRef,
     );
     out.lines()
         .map(str::trim_end)

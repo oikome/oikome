@@ -41,7 +41,7 @@ import {
 } from "../content";
 import type { Item, Shape } from "../content";
 import { FolderCover, collectionTitle, countOf, fromOf, itemDate, sharedNames } from "../covers";
-import { useAction, useClient, useLoad } from "../data";
+import { useAction, useCapabilities, useClient, useLoad } from "../data";
 import { bytes, dateFromSeconds, dayAndTime, homeRelative, listNames, monthAndDay } from "../format";
 import { SORT_KEYS, SortHeader, nextOrder, sortBy, useLayout, useOrder } from "../order";
 import type { Layout, SortKey } from "../order";
@@ -77,6 +77,7 @@ export interface ItemQuery {
 
 export function Collection({ name, item, folder: openFolder = "" }: { name: string; item?: ItemQuery; folder?: string }) {
   const client = useClient();
+  const capabilities = useCapabilities();
   const toast = useToast();
   const spaces = useLoad(() => client.listSpaces(), []);
   const shares = useLoad(() => client.listShares(), []);
@@ -94,7 +95,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
   // page, or a link to it, opens the same one.
   const { path, query } = useLocation();
   const asked = query.get("view");
-  const view: "files" | "knowledge" | "analysis" = asked === "knowledge" || asked === "analysis" ? asked : "files";
+  const view: "files" | "knowledge" | "analysis" = !capabilities.readOnly && (asked === "knowledge" || asked === "analysis") ? asked : "files";
   const setView = (next: "files" | "knowledge" | "analysis") => {
     const to = new URLSearchParams(query);
     if (next === "files") to.delete("view");
@@ -158,7 +159,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
     : place?.encrypted
       ? `${where} · ${strings.settings.encrypted}`
       : where;
-  const keptOn = keptPlace ? <Link to={placePath(keptPlace)}>{keptOnLabel}</Link> : keptOnLabel;
+  const keptOn = keptPlace && !capabilities.readOnly ? <Link to={placePath(keptPlace)}>{keptOnLabel}</Link> : keptOnLabel;
   const readAgain = async () => {
     const done = await sync.run(() => client.refreshSpace({ space: space.name }));
     forgetPreviews(space.name);
@@ -204,29 +205,29 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
             {s.searchIn}
           </Button>
         )}
-        {local ? (
+        {!capabilities.readOnly && (local ? (
           <Button variant="primary" onClick={() => setSharing(true)}>
             {s.share}
           </Button>
         ) : (
           <Button onClick={() => setConfirming(true)}>{s.leave}</Button>
-        )}
-        {source && (
+        ))}
+        {!capabilities.readOnly && source && (
           <Button icon="sync" disabled={sync.busy} spinning={sync.busy} onClick={syncNow}>
             {strings.sources.syncNow}
           </Button>
         )}
-        {folder && !folder.place && (
+        {!capabilities.readOnly && folder && !folder.place && (
           <Button icon="upload" onClick={() => setImporting(true)}>
             {s.addFiles}
           </Button>
         )}
-        {folder && (
+        {!capabilities.readOnly && folder && (
           <Button icon="sync" disabled={sync.busy} spinning={sync.busy} onClick={readAgain}>
             {s.readAgain}
           </Button>
         )}
-        {local && (
+        {!capabilities.readOnly && local && (
           <Menu
             label={strings.common.moreActions(space.name)}
             items={[
@@ -262,7 +263,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
           </div>
           <div>
             <dt className="oik-label">{s.factFrom}</dt>
-            {source ? (
+            {source && !capabilities.readOnly ? (
               <dd className="screen-facts__from">
                 <Link to={`/sources/${encodeURIComponent(source.name)}`} className="oik-link">
                   <Marquee title={source.place}>
@@ -281,7 +282,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
               </dd>
             ) : folder ? (
               <dd className="screen-facts__from">
-                {folder.place ? (
+                {folder.place || capabilities.readOnly ? (
                   <Marquee>
                     <span translate="no">
                       <PathText path={folderWhere ?? ""} />
@@ -322,7 +323,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
             <dd className="screen-facts__who">
               <AvatarStack names={names} label={s.whoSentence(names)} you={strings.common.you} />
               <Marquee>{listNames([strings.common.you, ...names])}</Marquee>
-              <Link to="/sharing">{s.manage}</Link>
+              {!capabilities.readOnly && <Link to="/sharing">{s.manage}</Link>}
             </dd>
           </div>
         </dl>
@@ -350,7 +351,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
         </dl>
       )}
 
-      {sharing && (
+      {!capabilities.readOnly && sharing && (
         <ShareDialog
           collection={space.name}
           spaces={mine}
@@ -362,7 +363,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
           onChange={reload}
         />
       )}
-      {saving && (
+      {!capabilities.readOnly && saving && (
         <SaveDialog
           space={space}
           onClose={() => setSaving(false)}
@@ -372,10 +373,10 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
           }}
         />
       )}
-      {analyzing && preview.data?.table && (
+      {!capabilities.readOnly && analyzing && preview.data?.table && (
         <DatasetAnalysisDialog space={space.name} table={preview.data.table.name} onClose={() => setAnalyzing(false)} />
       )}
-      {confirming && (
+      {!capabilities.readOnly && confirming && (
         <ConfirmDialog
           title={local ? s.removeTitle(space.name) : s.leaveTitle(space.name)}
           body={local ? s.removeBody : s.leaveBody(from)}
@@ -400,7 +401,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
       )}
 
       {searching && <Palette scope={space.name} onClose={() => setSearching(false)} />}
-      {importing && (
+      {!capabilities.readOnly && importing && (
         <AddFiles
           target={{
             space: space.name,
@@ -417,7 +418,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
       )}
 
       {sync.error && <ErrorText>{sync.error}</ErrorText>}
-      {local && folder && (
+      {!capabilities.readOnly && local && folder && (
         <div className="screen-toolbar screen-view-switch">
           <Segmented
             label={strings.knowledge.viewLabel}
@@ -495,6 +496,7 @@ interface Facts {
 
 function Contents({ space, item, facts, onImport }: { space: SpaceSummary; item?: ItemQuery; facts: Facts; onImport: () => void }) {
   const client = useClient();
+  const capabilities = useCapabilities();
   // A shared collection is read from its owner's computer, which can be off
   // or may have stopped sharing; say so instead of the node's message.
   const unreadable = space.kind === "remote" ? () => s.cantRead : undefined;
@@ -610,9 +612,11 @@ function Contents({ space, item, facts, onImport }: { space: SpaceSummary; item?
           title={s.nothingYetTitle}
           body={s.nothingYetBody}
           action={
-            <Button icon="upload" onClick={onImport}>
-              {s.addFiles}
-            </Button>
+            !capabilities.readOnly ? (
+              <Button icon="upload" onClick={onImport}>
+                {s.addFiles}
+              </Button>
+            ) : undefined
           }
         />
       </Card>

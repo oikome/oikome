@@ -6,17 +6,25 @@ license.workspace = true
 authors.workspace = true
 description = "Oikome peer-to-peer layer (libp2p): discovery on the local network, router port mapping, hole punching through contacts, and byte streams for Arrow Flight between nodes"
 
+[features]
+default = ["catalog", "portmap"]
+catalog = ["dep:oikome-catalog"]
+# Asking the home router to open the port (UPnP, PCP, NAT-PMP). Off on a
+# phone, which never opens a port (and netdev doesn't build for iOS).
+portmap = ["dep:rupnp", "dep:crab_nat", "dep:netdev"]
+
 [dependencies]
-oikome-catalog = { path = "../oikome-catalog" }
+oikome-catalog = { path = "../oikome-catalog", optional = true }
 oikome-identity = { path = "../oikome-identity" }
 base64 = { workspace = true }
 futures = { workspace = true }
 libp2p = { workspace = true }
 libp2p-stream = { workspace = true }
 oikome-network = { path = "../oikome-network" }
-rupnp = { workspace = true }
-crab_nat = { workspace = true }
-netdev = { workspace = true }
+oikome-protocol = { path = "../oikome-protocol" }
+rupnp = { workspace = true, optional = true }
+crab_nat = { workspace = true, optional = true }
+netdev = { workspace = true, optional = true }
 tokio-util = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

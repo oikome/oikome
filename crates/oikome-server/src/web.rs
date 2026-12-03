@@ -60,15 +60,15 @@ use oikome_api::{
     AcceptInvite, AddExamples, AddInPlaceFiles, AddInPlaceFolder, AnalysisTableRef, AnalyzeDataset,
     Api, ApiError, AssistantCollections, AssistantRef, BackupPlaceRef, BackupSettings,
     BorrowedJobsOf, BorrowedRef, BuildAnalysis, Caller, ConnectAssistant, ContactInput,
-    ConvertSource, DailyTotalsOf, DefaultStorage, DevicePairingRef, DidRef, Empty, ErrorCode,
-    FolderRef, HomeCards, ImportFiles, InstallAssistant, InstallPlugin, InviteCode, InviteRef,
-    ListAccess, ListShares, NewDevicePairing, NewNotionSource, NewPublicShare, NewSource, NewSpace,
-    NewStorage, NodeName, NotionSearch, PauseSource, PluginCollections, PluginFolder, PluginRead,
-    PluginRef, PublicAuthRequest, PublicAuthVerification, PublicFileRef, PublicQuery,
-    PublicShareRef, ReadFileRows, ReadRow, ReadRows, RegistryPluginRef, RestoreBackup, Rows,
-    RunSql, Search, SetAnalysisField, SetAnalysisType, SetLending, SetSourceEvery, ShareRef,
-    ShareSpace, SourceRef, SpaceRef, SqlResult, StorageRef, UpdateNotionSource, UseBorrowed,
-    PLUGIN_SDK,
+    ConvertSource, CountReadsByOthers, DailyTotalsOf, DefaultStorage, DevicePairingRef, DidRef,
+    Empty, ErrorCode, FolderRef, HomeCards, ImportFiles, InstallAssistant, InstallPlugin,
+    InviteCode, InviteRef, ListAccess, ListShares, NewDevicePairing, NewNotionSource,
+    NewPublicShare, NewSource, NewSpace, NewStorage, NodeName, NotionSearch, PauseSource,
+    PluginCollections, PluginFolder, PluginRead, PluginRef, PublicAuthRequest,
+    PublicAuthVerification, PublicFileRef, PublicQuery, PublicShareRef, ReadFileRows, ReadRow,
+    ReadRows, RegistryPluginRef, RestoreBackup, Rows, RunSql, Search, SetAnalysisField,
+    SetAnalysisType, SetLending, SetSourceEvery, ShareRef, ShareSpace, SourceRef, SpaceRef,
+    SqlResult, StorageRef, UpdateNotionSource, UseBorrowed, PLUGIN_SDK,
 };
 use oikome_api::{
     AnalysisChart, AnalysisValues, AnalysisViewRef, RemoveAnalysisView, SaveAnalysisView,
@@ -612,6 +612,7 @@ impl WebState {
             "list_shares" => json_op!(list_shares, ListShares),
             "revoke_share" => json_op!(revoke_share, ShareRef),
             "list_access" => json_op!(list_access, ListAccess),
+            "count_reads_by_others" => json_op!(count_reads_by_others, CountReadsByOthers),
             _ => error(ApiError::not_found(format!("no operation named '{op}'"))),
         }
     }

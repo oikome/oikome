@@ -124,6 +124,15 @@ pub struct AccessRecord {
     pub detail: Option<String>,
 }
 
+/// Allowed rows since a time, aggregated by caller and method in SQLite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessCount {
+    pub caller: Option<String>,
+    pub method: String,
+    /// Stored rows, not the merged-request `count` column.
+    pub count: u64,
+}
+
 /// Which rows [`AccessLog::list`] returns, newest first.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccessQuery {
@@ -407,6 +416,33 @@ impl AccessLog {
                 })
             },
         )?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Allowed rows after `since_ms`, aggregated by caller and method in
+    /// SQLite. Blocking: call it off the async runtime's worker threads.
+    pub fn count_allowed_by_caller(
+        &self,
+        since_ms: u64,
+    ) -> Result<Vec<AccessCount>, AccessLogError> {
+        let conn = Connection::open_with_flags(
+            &self.path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        let mut stmt = conn.prepare(
+            "SELECT caller, method, COUNT(*)
+             FROM access
+             WHERE at_ms > ?1 AND outcome = 'allowed'
+             GROUP BY caller, method",
+        )?;
+        let rows = stmt.query_map(params![since_ms as i64], |row| {
+            Ok(AccessCount {
+                caller: row.get(0)?,
+                method: row.get(1)?,
+                count: row.get::<_, i64>(2)?.max(0) as u64,
+            })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 

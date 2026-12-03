@@ -16,9 +16,9 @@
 
 use arrow_flight::Action;
 use oikome_api::{
-    AnalysisChart, AnalysisValues, Api, ApiError, Caller as ApiCaller, DailyTotalsOf, Empty,
-    ErrorCode, FileRef, ListAccess, ListFiles, ListShares, PairDeviceRequest, PluginRead,
-    ReadFileRows, ReadRow, ReadRows, Rows, Search, SpaceRef,
+    AnalysisChart, AnalysisValues, Api, ApiError, Caller as ApiCaller, CountReadsByOthers,
+    DailyTotalsOf, Empty, ErrorCode, FileRef, ListAccess, ListFiles, ListShares, PairDeviceRequest,
+    PluginRead, ReadFileRows, ReadRow, ReadRows, Rows, Search, SpaceRef,
 };
 use oikome_identity::ucan::{self, VerifyOptions};
 use oikome_identity::{unix_now, Capability};
@@ -273,6 +273,7 @@ impl OikomeFlightService {
             "list_sources" => json_op!(list_sources, Empty),
             "list_shares" => json_op!(list_shares, ListShares),
             "list_access" => json_op!(list_access, ListAccess),
+            "count_reads_by_others" => json_op!(count_reads_by_others, CountReadsByOthers),
             "list_contacts" => json_op!(list_contacts, Empty),
             "list_plugins" => json_op!(list_plugins, Empty),
             "daily_totals" => {

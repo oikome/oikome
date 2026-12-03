@@ -3340,6 +3340,26 @@ pub struct RevokedShare {
     pub grant_removed: bool,
 }
 
+/// `count_reads_by_others`: allowed reads by people and things other than
+/// the owner and the owner's devices.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct CountReadsByOthers {
+    /// 1 to 90; default 7.
+    #[serde(default)]
+    pub days: Option<u32>,
+}
+
+/// The number of stored Activity rows in the period, and where it starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadsByOthers {
+    pub count: u64,
+    #[ts(type = "number")]
+    pub since_ms: u64,
+}
+
 /// `list_access`: newest first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

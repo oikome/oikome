@@ -110,6 +110,13 @@ async fn a_paired_phone_reads_but_cannot_call_owner_operations() {
         .await
         .unwrap();
     assert_eq!(info.reply.content_type, "application/json");
+    let reads = client
+        .device("count_reads_by_others", serde_json::json!({"days": 7}))
+        .await
+        .unwrap();
+    let reads: serde_json::Value = serde_json::from_slice(&reads.body).unwrap();
+    assert_eq!(reads["count"], 0);
+    assert!(reads["sinceMs"].is_number());
     let tables = client
         .device("list_tables", serde_json::json!({"space":"notes"}))
         .await

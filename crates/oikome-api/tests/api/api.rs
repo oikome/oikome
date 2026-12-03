@@ -2257,6 +2257,132 @@ async fn activity_names_who_it_was() {
     assert_eq!(items.iter().filter(|i| i.who == AccessWho::You).count(), 1);
 }
 
+#[tokio::test]
+async fn reads_by_others_are_counted_on_the_node() {
+    use oikome_node::{AccessEntry, AccessLog, Outcome};
+
+    const DAY: u64 = 24 * 60 * 60 * 1000;
+    let n = logged_node();
+    let log = AccessLog::open(&n.catalog.oikome_dir()).unwrap();
+    let own = n.api.node_info(&OWNER, Empty {}).await.unwrap().did;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let record = |caller: Option<&str>, method: &str, at_ms: u64, outcome: Outcome| {
+        log.record(AccessEntry {
+            at_ms,
+            caller: caller.map(str::to_string),
+            method: method.to_string(),
+            spaces: vec!["notes".into()],
+            token_id: None,
+            outcome,
+            reason: None,
+            detail: None,
+            merge: false,
+        });
+    };
+    let (contact, device, plugin, assistant, stranger) = (did(2), did(3), did(4), did(5), did(6));
+    record(Some(&own), "do_get", now, Outcome::Allowed);
+    record(Some(&stranger), "owner_examples", now, Outcome::Allowed);
+    record(Some(&device), "device:list_spaces", now, Outcome::Allowed);
+    record(Some(&contact), "do_get", now - 8 * DAY, Outcome::Allowed);
+    record(Some(&contact), "do_get", now, Outcome::Denied);
+    record(Some(&contact), "do_get", now, Outcome::Failed);
+    record(Some(&contact), "do_get", now, Outcome::Allowed);
+    record(Some(&plugin), "plugin_read", now, Outcome::Allowed);
+    record(Some(&assistant), "assistant_read", now, Outcome::Allowed);
+    record(Some(&stranger), "do_get", now, Outcome::Allowed);
+
+    let mut reads = ReadsByOthers::default();
+    for _ in 0..300 {
+        reads = n
+            .api
+            .count_reads_by_others(&OWNER, CountReadsByOthers::default())
+            .await
+            .unwrap();
+        if reads.count == 4 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(reads.count, 4);
+    let later = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    assert!(reads.since_ms >= now.saturating_sub(7 * DAY));
+    assert!(reads.since_ms <= later.saturating_sub(7 * DAY));
+
+    let listed = n
+        .api
+        .list_access(
+            &OWNER,
+            ListAccess {
+                limit: Some(500),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .filter(|item| {
+                item.at_ms > reads.since_ms
+                    && item.outcome == AccessOutcome::Allowed
+                    && item.who != AccessWho::You
+                    && item.who != AccessWho::Device
+            })
+            .count() as u64,
+        reads.count
+    );
+    assert_eq!(
+        n.api
+            .count_reads_by_others(&OWNER, CountReadsByOthers { days: Some(90) })
+            .await
+            .unwrap()
+            .count,
+        5
+    );
+    for days in [0, 91] {
+        assert_eq!(
+            n.api
+                .count_reads_by_others(&OWNER, CountReadsByOthers { days: Some(days) })
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::Invalid
+        );
+    }
+    for caller in [
+        Caller::Principal { did: contact },
+        Caller::Principal { did: assistant },
+        Caller::Principal { did: plugin },
+    ] {
+        assert_eq!(
+            n.api
+                .count_reads_by_others(&caller, CountReadsByOthers::default())
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::PermissionDenied
+        );
+    }
+    let device = Caller::OwnerDevice {
+        did: device,
+        token_id: "device-token".into(),
+    };
+    assert_eq!(
+        n.api
+            .count_reads_by_others(&device, CountReadsByOthers::default())
+            .await
+            .unwrap()
+            .count,
+        4
+    );
+}
+
 /// A workbook as Excel writes one: shared strings, a date style, formulas
 /// with the values last calculated, and `sheets` as (name, rows of cells
 /// already in Excel's XML).

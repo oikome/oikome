@@ -38,7 +38,6 @@ import { sentence, who } from "./Activity";
 import { locale } from "../i18n/languages";
 
 const s = strings.home;
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /** Items in Recently Added, and lines of Activity, on Home. */
 const RECENT = 5;
 const LOG = 5;
@@ -72,7 +71,8 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
   const sources = useLoad(() => client.listSources(), []);
   const plugins = useLoad(async () => (await client.listPlugins()).map(inLanguage), []);
   // Home and Activity read the same log, including your own and plugin reads.
-  const log = useLoad(() => client.listAccess({ limit: 100 }), []);
+  const log = useLoad(() => client.listAccess({ limit: LOG }), []);
+  const reads = useLoad(() => client.countReadsByOthers({ days: 7 }), []);
   const [previews, setPreviews] = useState<Map<string, Preview>>();
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -122,11 +122,6 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
   const active = (shares.data ?? []).filter((x) => x.status === "active");
   const people = new Set(active.map((x) => x.did)).size;
   const activeShares = active.length;
-  const now = Date.now();
-  // Others only: the owner's own browser and phone are not "reads by others".
-  const reads = log.data?.filter(
-    (x) => x.outcome === "allowed" && x.who !== "you" && x.who !== "device" && now - x.atMs < WEEK_MS,
-  ).length;
   const places = storages.data ?? [];
   const sourceList = sources.data ?? [];
   const failing = sourceList.filter((x) => x.failedAtMs != null).length;
@@ -504,7 +499,7 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
           icon="person-plus"
           tone="sage"
           label={s.statReads}
-          count={reads}
+          count={reads.data?.count}
           note={shares.data ? s.activeShares(activeShares) : undefined}
         />
         <Figure

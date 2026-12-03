@@ -5,10 +5,10 @@
 // owner's own first steps (setting up, the examples, the recovery key).
 // Each line opens what it means and where to act on it, as the prototype's.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar, Button, Card, Dialog, EmptyState, ErrorText, Segmented, Status } from "@oikome/ui";
 import type { AccessItem } from "@oikome/client";
-import { useAction, useClient } from "../data";
+import { errorMessage, useClient } from "../data";
 import { ago, listNames } from "../format";
 import { ScreenHeader } from "../parts";
 import { navigate } from "../router";
@@ -187,23 +187,64 @@ export function Activity() {
   const [open, setOpen] = useState<AccessItem>();
   const [items, setItems] = useState<AccessItem[]>([]);
   const [more, setMore] = useState(false);
-  const load = useAction();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const sentinel = useRef<HTMLDivElement>(null);
+  const itemsRef = useRef<AccessItem[]>([]);
+  const request = useRef(0);
+  const loading = useRef(false);
+
+  const loadPage = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    setBusy(true);
+    setError(undefined);
+    const ticket = ++request.current;
+    const last = itemsRef.current[itemsRef.current.length - 1];
+    try {
+      const page = await client.listAccess({ limit: PAGE, beforeId: last?.id });
+      if (ticket !== request.current) return;
+      const next = last ? [...itemsRef.current, ...page] : page;
+      itemsRef.current = next;
+      setItems(next);
+      setMore(page.length === PAGE);
+    } catch (e) {
+      if (ticket === request.current) setError(errorMessage(e));
+    } finally {
+      if (ticket === request.current) {
+        loading.current = false;
+        setBusy(false);
+      }
+    }
+  }, [client]);
 
   useEffect(() => {
-    let current = true;
-    load
-      .run(() => client.listAccess({ limit: PAGE }))
-      .then((page) => {
-        if (current && page) {
-          setItems(page);
-          setMore(page.length === PAGE);
-        }
-      });
+    request.current += 1;
+    loading.current = false;
+    itemsRef.current = [];
+    setItems([]);
+    setMore(false);
+    setError(undefined);
+    void loadPage();
     return () => {
-      current = false;
+      request.current += 1;
+      loading.current = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client]);
+  }, [client, filter, loadPage]);
+
+  useEffect(() => {
+    const target = sentinel.current;
+    if (!target || !more || busy || error) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadPage();
+      },
+      { rootMargin: "300px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [busy, error, loadPage, more]);
+
   // Newest first by when it happened: the first steps of a data center set
   // up before Activity kept them are written later, with their own times.
   const shown = items
@@ -229,13 +270,15 @@ export function Activity() {
           />
         )}
       </ScreenHeader>
-      {load.error && <ErrorText>{load.error}</ErrorText>}
+      {error && <ErrorText>{error}</ErrorText>}
       {/* A log with nothing in it at all gets the page's empty state; an empty
           result of a filter stays a row in the list. */}
-      {items.length === 0 && !load.busy ? (
-        <Card>
-          <EmptyState icon="activity" title={s.emptyTitle} body={s.emptyBody} />
-        </Card>
+      {items.length === 0 && !busy ? (
+        error ? null : (
+          <Card>
+            <EmptyState icon="activity" title={s.emptyTitle} body={s.emptyBody} />
+          </Card>
+        )
       ) : (
         <>
           <div className="oik-table-wrap">
@@ -250,7 +293,7 @@ export function Activity() {
                 </tr>
               </thead>
               <tbody>
-                {items.length === 0 && load.busy ? (
+                {items.length === 0 && busy ? (
                   <tr>
                     <td colSpan={5}>
                       <span className="oik-skel oik-skel--line" aria-hidden="true" />
@@ -309,22 +352,13 @@ export function Activity() {
           onClose={() => setOpen(undefined)}
         />
       )}
-      {more && (
-        <Button
-          disabled={load.busy}
-          onClick={async () => {
-            const last = items[items.length - 1];
-            const page = await load.run(() =>
-              client.listAccess({ limit: PAGE, beforeId: last?.id }),
-            );
-            if (page) {
-              setItems([...items, ...page]);
-              setMore(page.length === PAGE);
-            }
-          }}
-        >
-          {s.more}
-        </Button>
+      {(more || error) && (
+        <>
+          <div ref={sentinel} aria-hidden="true" />
+          <Button disabled={busy} onClick={() => void loadPage()}>
+            {error ? strings.common.retry : s.more}
+          </Button>
+        </>
       )}
     </div>
   );

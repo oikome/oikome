@@ -2982,6 +2982,21 @@ export type RevokedShare = { id: string,
 grantRemoved: boolean, };
 
 /**
+ * `count_reads_by_others`: allowed reads by people and things other than
+ * the owner and the owner's devices.
+ */
+export type CountReadsByOthers = {
+/**
+ * 1 to 90; default 7.
+ */
+days?: number, };
+
+/**
+ * The number of stored Activity rows in the period, and where it starts.
+ */
+export type ReadsByOthers = { count: number, sinceMs: number, };
+
+/**
  * `list_access`: newest first.
  */
 export type ListAccess = {

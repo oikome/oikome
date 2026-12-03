@@ -307,6 +307,8 @@ fn bindings() -> String {
         ListShares,
         ShareRef,
         RevokedShare,
+        CountReadsByOthers,
+        ReadsByOthers,
         ListAccess,
         AccessOutcome,
         AccessWho,

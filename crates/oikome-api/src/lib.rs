@@ -387,6 +387,61 @@ fn contact_of(c: oikome_catalog::Contact) -> Contact {
     }
 }
 
+/// The names Activity uses to identify a caller, shared by its list and counts.
+struct AccessNames {
+    own: String,
+    plugins: BTreeMap<String, String>,
+    assistants: BTreeMap<String, String>,
+    devices: BTreeMap<String, String>,
+    people: BTreeMap<String, String>,
+    gone: HashMap<String, String>,
+}
+
+impl AccessNames {
+    fn named(
+        known: &BTreeMap<String, String>,
+        gone: &HashMap<String, String>,
+        did: &str,
+    ) -> Option<String> {
+        known.get(did).or_else(|| gone.get(did)).cloned()
+    }
+
+    fn person_name(&self, did: &str) -> Option<String> {
+        Self::named(&self.people, &self.gone, did)
+    }
+
+    fn who(&self, caller: Option<&str>, method: &str) -> (AccessWho, Option<String>) {
+        match caller {
+            _ if method.starts_with("owner_") => (AccessWho::You, None),
+            Some(did) if did == self.own => (AccessWho::You, None),
+            Some(did) if method == plugins::READ_METHOD => (
+                AccessWho::Plugin,
+                Self::named(&self.plugins, &self.gone, did),
+            ),
+            Some(did) if method.starts_with(assistants::METHOD_PREFIX) => (
+                AccessWho::Assistant,
+                Self::named(&self.assistants, &self.gone, did),
+            ),
+            // A phone's requests, and its pairing once it paired.
+            Some(did)
+                if method.starts_with("device:")
+                    || (method == oikome_protocol::METHOD_PAIR_DEVICE
+                        && self.devices.contains_key(did)) =>
+            {
+                (
+                    AccessWho::Device,
+                    Self::named(&self.devices, &self.gone, did),
+                )
+            }
+            Some(did) => match self.person_name(did) {
+                Some(name) => (AccessWho::Person, Some(name)),
+                None => (AccessWho::Unknown, None),
+            },
+            None => (AccessWho::Unknown, None),
+        }
+    }
+}
+
 impl Api {
     /// The API over the node made of `catalog` and `engines`.
     pub fn new(catalog: Arc<OikomeCatalog>, engines: Arc<EngineRegistry>) -> Self {
@@ -1894,6 +1949,28 @@ impl Api {
         }
     }
 
+    fn access_names(&self, gone: HashMap<String, String>) -> Result<AccessNames, ApiError> {
+        let mut people: BTreeMap<String, String> = self
+            .invite_names()
+            .into_iter()
+            .chain(self.lender_names())
+            .collect();
+        people.extend(
+            self.catalog
+                .list_contacts()
+                .into_iter()
+                .map(|c| (c.did, c.name)),
+        );
+        Ok(AccessNames {
+            own: self.node_did()?,
+            plugins: self.plugin_names().into_iter().collect(),
+            assistants: self.assistant_names().into_iter().collect(),
+            devices: self.device_names().into_iter().collect(),
+            people,
+            gone,
+        })
+    }
+
     /// Requests peers and browsers sent this node, newest first.
     pub async fn list_access(
         &self,
@@ -1918,57 +1995,15 @@ impl Api {
         })
         .await
         .map_err(ApiError::internal)??;
-        let own = self.node_did()?;
-        let plugins: BTreeMap<String, String> = self.plugin_names().into_iter().collect();
-        let assistants: BTreeMap<String, String> = self.assistant_names().into_iter().collect();
-        let devices: BTreeMap<String, String> = self.device_names().into_iter().collect();
-        // People by the name the owner knows them by: a contact's, else the
-        // one they gave in an invite or with a computer they lend.
-        let mut people: BTreeMap<String, String> = self
-            .invite_names()
-            .into_iter()
-            .chain(self.lender_names())
-            .collect();
-        people.extend(
-            self.catalog
-                .list_contacts()
-                .into_iter()
-                .map(|c| (c.did, c.name)),
-        );
+        let names = self.access_names(gone)?;
         Ok(records
             .into_iter()
             .map(|r| {
-                // Someone removed since keeps the name they had.
-                let named = |known: &BTreeMap<String, String>, did: &str| {
-                    known.get(did).or_else(|| gone.get(did)).cloned()
-                };
-                let (who, name) = match r.caller.as_deref() {
-                    _ if r.method.starts_with("owner_") => (AccessWho::You, None),
-                    Some(did) if did == own => (AccessWho::You, None),
-                    Some(did) if r.method == plugins::READ_METHOD => {
-                        (AccessWho::Plugin, named(&plugins, did))
-                    }
-                    Some(did) if r.method.starts_with(assistants::METHOD_PREFIX) => {
-                        (AccessWho::Assistant, named(&assistants, did))
-                    }
-                    // A phone's requests, and its pairing once it paired.
-                    Some(did)
-                        if r.method.starts_with("device:")
-                            || (r.method == oikome_protocol::METHOD_PAIR_DEVICE
-                                && devices.contains_key(did)) =>
-                    {
-                        (AccessWho::Device, named(&devices, did))
-                    }
-                    Some(did) => match named(&people, did) {
-                        Some(name) => (AccessWho::Person, Some(name)),
-                        None => (AccessWho::Unknown, None),
-                    },
-                    None => (AccessWho::Unknown, None),
-                };
+                let (who, name) = names.who(r.caller.as_deref(), &r.method);
                 // A task sent: the computer's owner, by name.
                 let detail = match r.detail {
                     Some(d) if r.method == borrowing::COMPUTED_ON => borrowing::sent_to(&d)
-                        .map(|did| named(&people, did).unwrap_or_else(|| did.to_string())),
+                        .map(|did| names.person_name(did).unwrap_or_else(|| did.to_string())),
                     other => other,
                 };
                 AccessItem {
@@ -1991,6 +2026,40 @@ impl Api {
                 }
             })
             .collect())
+    }
+
+    /// Allowed reads by anyone other than the owner and the owner's devices.
+    pub async fn count_reads_by_others(
+        &self,
+        caller: &Caller,
+        req: CountReadsByOthers,
+    ) -> Result<ReadsByOthers, ApiError> {
+        caller.require_read()?;
+        let days = req.days.unwrap_or(7);
+        if !(1..=90).contains(&days) {
+            return Err(ApiError::invalid("days must be between 1 and 90"));
+        }
+        let since_ms = now_ms().saturating_sub(u64::from(days) * 24 * 60 * 60 * 1000);
+        let Some(log) = self.access_log.clone() else {
+            return Ok(ReadsByOthers { count: 0, since_ms });
+        };
+        let (groups, gone) = tokio::task::spawn_blocking(move || {
+            Ok::<_, AccessLogError>((log.count_allowed_by_caller(since_ms)?, log.names()?))
+        })
+        .await
+        .map_err(ApiError::internal)??;
+        let names = self.access_names(gone)?;
+        let count = groups
+            .into_iter()
+            .filter(|group| {
+                !matches!(
+                    names.who(group.caller.as_deref(), &group.method).0,
+                    AccessWho::You | AccessWho::Device
+                )
+            })
+            .map(|group| group.count)
+            .sum();
+        Ok(ReadsByOthers { count, since_ms })
     }
 }
 

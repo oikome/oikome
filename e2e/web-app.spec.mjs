@@ -2229,6 +2229,19 @@ test("a contact adds the invite in their own Oikome, reads it, and leaves it onc
   await expect(rows.getByRole("cell", { name: "buy milk" })).toBeVisible();
   await expect(rows.getByRole("cell", { name: "call mum" })).toBeVisible();
 
+  // More than one Activity page, every one a real read of Home by Bob.
+  await bob.evaluate(async () => {
+    for (let i = 0; i < 55; i++) {
+      const response = await fetch("/api/run_sql", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sql: "SELECT * FROM notes.memos LIMIT 1" }),
+      });
+      if (!response.ok) throw new Error(`read ${i + 1} failed`);
+      await response.arrayBuffer();
+    }
+  });
+
   // Home stops sharing: Bob can't read it any more, and leaves it.
   await page.getByRole("button", { name: "Stop Sharing: notes, Bob" }).click();
   await expect(page.locator(".oik-toasts")).toContainText("Stopped sharing notes with Bob.");
@@ -2255,7 +2268,12 @@ test("Activity shows the contact's reads and the refusal", async () => {
 
   // The first run is there too, as the owner's own steps on this computer.
   const mine = page.locator("tbody tr", { hasText: "You" });
-  await expect(mine.filter({ hasText: "set up this data center" })).toContainText("This computer");
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(mine.filter({ hasText: "set up this data center" })).toContainText("This computer", {
+      timeout: 1000,
+    });
+  }).toPass({ timeout: 20_000 });
   // In the owner's words, not a stranger's.
   await expect(page.getByRole("button", { name: "set up this data center", exact: true })).toBeVisible();
   await expect(mine.filter({ hasText: "saved the recovery key" })).toHaveCount(1);
@@ -2269,6 +2287,20 @@ test("Activity shows the contact's reads and the refusal", async () => {
   await expect(line).toContainText("plain files in your folder");
   await line.getByRole("button", { name: "Open Collections" }).click();
   await expect(page).toHaveURL(`${base}/collections`);
+});
+
+test("Activity loads more while scrolling and Home uses the node's read count", async () => {
+  await expect.poll(async () => (await api("list_access", { limit: 100 })).length).toBeGreaterThan(50);
+  await page.goto(`${base}/activity`);
+  const rows = page.locator("tbody tr");
+  await expect(rows).toHaveCount(50);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect.poll(async () => rows.count()).toBeGreaterThan(50);
+
+  const expected = await api("count_reads_by_others", { days: 7 });
+  await page.goto(`${base}/`);
+  const figure = page.locator(".screen-figure", { hasText: "Reads by others · 7 days" });
+  await expect(figure.locator(".screen-figure__value")).toHaveText(expected.count.toLocaleString("en-US"));
 });
 
 test("Home lends this computer to Bob, who adds it and sees when lending is paused", async () => {
@@ -2456,6 +2488,8 @@ test("the persistent Network entry shows the real listen address and opens Netwo
   await expect(page).toHaveURL(`${base}/settings?network=1`);
   await expect(page.locator("#network-settings")).toBeInViewport();
   await expect(page.getByRole("region", { name: "Network" })).toContainText("Only on your network");
+  // The Embedding Models group appears once its list has loaded.
+  await expect(page.locator(".oik-group__title", { hasText: "Embedding Models" })).toBeVisible();
   const settingsOrder = await page.locator(".screen-dash--split > div").evaluateAll((columns) =>
     columns.map((column) =>
       Array.from(column.children).map((child) => child.querySelector(".oik-group__title")?.textContent ?? child.id),

@@ -55,7 +55,9 @@ pub mod storage;
 pub mod subscribe;
 mod system_catalog;
 
-pub use access_log::{AccessEntry, AccessLog, AccessLogError, AccessQuery, AccessRecord, Outcome};
+pub use access_log::{
+    AccessCount, AccessEntry, AccessLog, AccessLogError, AccessQuery, AccessRecord, Outcome,
+};
 pub use acl::principal_access;
 pub use capability::{query_spaces, IssuedToken};
 pub use error::SessionError;

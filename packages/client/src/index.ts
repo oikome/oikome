@@ -59,6 +59,8 @@ import type {
   BorrowedRef,
   Contact,
   ContactInput,
+  CountReadsByOthers,
+  ReadsByOthers,
   DidRef,
   Empty,
   ErrorCode,
@@ -356,6 +358,7 @@ export interface NodeClient {
   /** A collection's rows, read as the plugin; refused unless it may read them. */
   pluginRead(request: PluginRead): Promise<RowsResult>;
   listAccess(request?: ListAccess): Promise<AccessItem[]>;
+  countReadsByOthers(request?: CountReadsByOthers): Promise<ReadsByOthers>;
   listAssistants(): Promise<Assistant[]>;
   /** Connect an assistant; the answer holds its token, shown this once. */
   connectAssistant(request: ConnectAssistant): Promise<AssistantConnected>;
@@ -1024,5 +1027,9 @@ export class HttpClient implements NodeClient {
 
   listAccess(request: ListAccess = {}): Promise<AccessItem[]> {
     return this.#json("list_access", request);
+  }
+
+  countReadsByOthers(request: CountReadsByOthers = {}): Promise<ReadsByOthers> {
+    return this.#json("count_reads_by_others", request);
   }
 }

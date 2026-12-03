@@ -27,6 +27,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use oikome_connect::network::{valid_network_domain, NetworkDeclaration};
 use oikome_identity::NodeIdentity;
 use oikome_node::{AccessEntry, OikomeSession, Outcome, QueryResult, SessionConfig};
 use oikome_semantic::rewrite::quote_ident;
@@ -37,8 +38,8 @@ use crate::{
     encode_rows, now_ms, Api, ApiError, Caller, Empty, ErrorCode, InstallPlugin,
     McpClientCapability, McpClientConfig, McpConfigFormat, Plugin, PluginCapabilities,
     PluginCapabilityText, PluginCardCapability, PluginCollections, PluginColumn, PluginFolder,
-    PluginPlatform, PluginRead, PluginRef, PluginShape, PluginSupport, PluginText, Rows,
-    SourceKind,
+    PluginNetwork, PluginNetworkSecret, PluginPlatform, PluginRead, PluginRef, PluginShape,
+    PluginSupport, PluginText, Rows, SetPluginNetwork, SourceKind,
 };
 
 /// The bridge every plugin page loads first (`/plugins/sdk.js`).
@@ -70,10 +71,16 @@ const READ_LOG_EVERY_MS: u64 = 10 * 60 * 1000;
 /// Official plugin packages, embedded as files and installed through exactly
 /// the same manifest parser and lifecycle as packages from a folder.
 const BUILT_IN: [&[(&str, &[u8])]; 9] = [
-    &[(
-        MANIFEST,
-        include_bytes!("../../../plugins/notion/oikome-plugin.json"),
-    )],
+    &[
+        (
+            MANIFEST,
+            include_bytes!("../../../plugins/notion/oikome-plugin.json"),
+        ),
+        (
+            "connector.wasm",
+            include_bytes!(concat!(env!("OUT_DIR"), "/notion-connector.wasm")),
+        ),
+    ],
     &[(
         MANIFEST,
         include_bytes!("../../../plugins/file-import/oikome-plugin.json"),
@@ -217,6 +224,9 @@ struct Manifest {
     entry: String,
     #[serde(default)]
     capabilities: PluginCapabilities,
+    /// HTTPS domains and secret bindings requested by a source component.
+    #[serde(default)]
+    network: Option<NetworkDeclaration>,
     /// Its name and descriptions in other languages (M8).
     #[serde(default)]
     translations: BTreeMap<String, ManifestText>,
@@ -305,6 +315,8 @@ pub(crate) struct Installed {
     installed_at_ms: u64,
     #[serde(default)]
     capabilities: Option<PluginCapabilities>,
+    #[serde(default)]
+    network: Option<PluginNetwork>,
     /// Records from before independent card placement default to their old
     /// behavior only when Home has never been arranged.
     #[serde(default = "legacy_home_by_default")]
@@ -316,6 +328,36 @@ pub(crate) struct Installed {
 
 fn legacy_home_by_default() -> bool {
     true
+}
+
+pub(crate) fn network_declaration(plugin: &Plugin) -> Option<NetworkDeclaration> {
+    plugin.network.as_ref().map(|network| NetworkDeclaration {
+        domains: network.domains.clone(),
+        secrets: network
+            .secrets
+            .iter()
+            .map(|secret| oikome_connect::network::NetworkSecret {
+                id: secret.id.clone(),
+                domains: secret.domains.clone(),
+            })
+            .collect(),
+    })
+}
+
+fn declared_network(declaration: Option<&NetworkDeclaration>) -> Option<PluginNetwork> {
+    declaration.map(|declaration| PluginNetwork {
+        domains: declaration.domains.clone(),
+        secrets: declaration
+            .secrets
+            .iter()
+            .map(|secret| PluginNetworkSecret {
+                id: secret.id.clone(),
+                domains: secret.domains.clone(),
+            })
+            .collect(),
+        allowed: false,
+        required: true,
+    })
 }
 
 impl Installed {
@@ -375,6 +417,10 @@ impl Installed {
             installed: true,
             collections: self.collections.clone(),
             capabilities,
+            network: current
+                .as_ref()
+                .and_then(|plugin| plugin.network.clone())
+                .or_else(|| self.network.clone()),
             home_by_default: self.home_by_default,
             // Official packages take updated translations from their manifest.
             translations: current
@@ -611,6 +657,11 @@ pub(crate) fn read_manifest(bytes: &[u8], built_in: bool) -> Result<Plugin, ApiE
             ));
         }
         source.name = field(&source.name, "source name", 60, true)?;
+        if let Some(entry) = &source.entry {
+            if !safe_path(entry) || !entry.ends_with(".wasm") {
+                return Err(unfit("a source's entry is a .wasm file of the package"));
+            }
+        }
     }
     let mut preview_ids = std::collections::BTreeSet::new();
     for preview in &mut capabilities.preview {
@@ -657,6 +708,43 @@ pub(crate) fn read_manifest(bytes: &[u8], built_in: bool) -> Result<Plugin, ApiE
             (None, Some(config)) => validate_client_config(config)?,
             (None, None) => {
                 return Err(unfit("an MCP client needs a command or a configuration"));
+            }
+        }
+    }
+    if let Some(network) = &m.network {
+        if network.domains.is_empty() || network.domains.len() > 16 || network.secrets.len() > 16 {
+            return Err(unfit(
+                "a plugin declares 1 to 16 network domains and up to 16 secrets",
+            ));
+        }
+        if !capabilities
+            .sources
+            .iter()
+            .any(|source| source.entry.is_some())
+        {
+            return Err(unfit("network access needs a source's WebAssembly entry"));
+        }
+        let mut domains = std::collections::BTreeSet::new();
+        for domain in &network.domains {
+            if !valid_network_domain(domain) || !domains.insert(domain.clone()) {
+                return Err(unfit(format!(
+                    "a network domain must be a unique exact lowercase DNS name: {domain:?}"
+                )));
+            }
+        }
+        let mut secret_ids = std::collections::BTreeSet::new();
+        for secret in &network.secrets {
+            if !valid_id(&secret.id)
+                || !secret_ids.insert(secret.id.clone())
+                || secret.domains.is_empty()
+                || secret
+                    .domains
+                    .iter()
+                    .any(|domain| !domains.contains(domain))
+            {
+                return Err(unfit(
+                    "a network secret needs a unique id and declared domains",
+                ));
             }
         }
     }
@@ -731,6 +819,7 @@ pub(crate) fn read_manifest(bytes: &[u8], built_in: bool) -> Result<Plugin, ApiE
         installed: false,
         collections: Vec::new(),
         capabilities,
+        network: declared_network(m.network.as_ref()),
         home_by_default: false,
         translations,
         id: m.id,
@@ -1057,6 +1146,18 @@ impl Api {
             }
         }
         let mut out: Vec<Plugin> = installed.iter().map(Installed::plugin).collect();
+        for plugin in &mut out {
+            if let Some(declaration) = network_declaration(plugin) {
+                let allowed = self
+                    .engines
+                    .plugin_network()
+                    .allows(&plugin.id, &declaration)?;
+                if let Some(network) = &mut plugin.network {
+                    network.allowed = allowed;
+                    network.required = !allowed;
+                }
+            }
+        }
         out.sort_by(|a, b| a.name.cmp(&b.name));
         for files in BUILT_IN {
             let Some((_, bytes)) = files.iter().find(|(name, _)| *name == MANIFEST) else {
@@ -1219,6 +1320,20 @@ impl Api {
                 .ok_or_else(|| unfit(format!("the package has no {entry}")))?;
             crate::previews::load(wasm).map_err(|e| unfit(e.to_string()))?;
         }
+        for source in &plugin.capabilities.sources {
+            let Some(entry) = &source.entry else {
+                continue;
+            };
+            let wasm = files
+                .iter()
+                .find(|(name, _)| name == entry)
+                .map(|(_, bytes)| bytes)
+                .ok_or_else(|| unfit(format!("the package has no {entry}")))?;
+            oikome_sandbox::Sandbox::shared()
+                .map_err(|e| unfit(e.to_string()))?
+                .source_plugin(wasm)
+                .map_err(|e| unfit(e.to_string()))?;
+        }
         self.put_files(&plugin.id, files)?;
         let did = match &existing {
             Some(p) => p.did.clone(),
@@ -1269,6 +1384,7 @@ impl Api {
             },
             installed_at_ms: now_ms(),
             capabilities: Some(plugin.capabilities),
+            network: plugin.network,
             home_by_default: existing.map(|p| p.home_by_default).unwrap_or(false),
             translations: plugin.translations,
         };
@@ -1279,6 +1395,33 @@ impl Api {
             })?;
         }
         Ok(installed.plugin())
+    }
+
+    /// Allow or revoke a plugin's current network declaration. Revoking also
+    /// interrupts every active call made by that plugin.
+    pub async fn set_plugin_network(
+        &self,
+        caller: &Caller,
+        req: SetPluginNetwork,
+    ) -> Result<Plugin, ApiError> {
+        caller.require_owner()?;
+        self.refresh()?;
+        let installed = self.installed_plugin(&req.id)?;
+        let plugin = installed.plugin();
+        let declaration = network_declaration(&plugin)
+            .ok_or_else(|| ApiError::invalid("this plugin declares no network access"))?;
+        if req.allowed {
+            self.engines
+                .plugin_network()
+                .grant(&req.id, &installed.did, &declaration)?;
+        } else {
+            self.engines.plugin_network().revoke(&req.id)?;
+        }
+        self.list_plugins(caller, Empty {})
+            .await?
+            .into_iter()
+            .find(|plugin| plugin.id == req.id)
+            .ok_or_else(|| ApiError::not_found("there is no such plugin"))
     }
 
     /// Change what an installed plugin may read.
@@ -1315,6 +1458,7 @@ impl Api {
                 session.revoke_space(space, std::slice::from_ref(&installed.did))?;
             }
         }
+        self.engines.plugin_network().revoke(&req.id)?;
         self.change_private(&self.plugins_path(), |all: &mut Vec<Installed>| {
             all.retain(|p| p.id != req.id)
         })?;

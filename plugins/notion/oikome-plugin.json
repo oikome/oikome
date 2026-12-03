@@ -12,12 +12,19 @@
   "description": "Keep selected Notion pages and databases in a local collection as Markdown, attachments and CSV files.",
   "category": "notes",
   "tags": ["notion", "documents", "sync"],
+  "network": {
+    "domains": ["api.notion.com", "prod-files-secure.s3.us-west-2.amazonaws.com"],
+    "secrets": [
+      { "id": "token", "domains": ["api.notion.com"] }
+    ]
+  },
   "capabilities": {
     "sources": [
       {
         "id": "notion",
         "name": "Notion",
-        "kind": "notion"
+        "kind": "notion",
+        "entry": "connector.wasm"
       }
     ]
   },

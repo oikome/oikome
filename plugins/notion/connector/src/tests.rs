@@ -130,6 +130,7 @@ async fn notion_tags_become_portable_markdown() {
     let child = "1".repeat(32);
     let paths = HashMap::from([(child.clone(), "Root/Child.md".to_string())]);
     let titles = HashMap::from([(child.clone(), "Child".to_string())]);
+    let mut output = CollectOutput::default();
     let mut converter = MarkdownConverter {
         client: &client,
         paths: &paths,
@@ -137,7 +138,7 @@ async fn notion_tags_become_portable_markdown() {
         page_path: &page,
         previous: None,
         reuse_assets: false,
-        files: Vec::new(),
+        output: &mut output,
         moves: Vec::new(),
         links: BTreeSet::new(),
         asset_names: HashSet::new(),
@@ -159,6 +160,7 @@ async fn notion_tags_become_portable_markdown() {
 async fn inline_formatting_citations_and_container_tags_survive() {
     let client = NotionClient::new(Zeroizing::new("unused".into())).unwrap();
     let paths = HashMap::new();
+    let mut output = CollectOutput::default();
     let mut converter = MarkdownConverter {
         client: &client,
         paths: &paths,
@@ -166,7 +168,7 @@ async fn inline_formatting_citations_and_container_tags_survive() {
         page_path: "Root.md",
         previous: None,
         reuse_assets: false,
-        files: Vec::new(),
+        output: &mut output,
         moves: Vec::new(),
         links: BTreeSet::new(),
         asset_names: HashSet::new(),
@@ -559,6 +561,7 @@ async fn cached_markdown_moves_assets_and_rewrites_links_without_downloading() {
         ..Default::default()
     };
     let page_path = "Root/Moved/Renamed.md".to_string();
+    let mut output = CollectOutput::default();
     let mut converter = MarkdownConverter {
         client: &client,
         paths: &paths,
@@ -566,20 +569,20 @@ async fn cached_markdown_moves_assets_and_rewrites_links_without_downloading() {
         page_path: &page_path,
         previous: Some(&previous),
         reuse_assets: true,
-        files: Vec::new(),
+        output: &mut output,
         moves: Vec::new(),
         links: BTreeSet::new(),
         asset_names: HashSet::new(),
     };
     let markdown = converter
         .convert(&format!(
-            "<page url=\"https://www.notion.so/{child}\">Child</page>\n\n<image source=\"https://example.com/picture.png\">Picture</image>"
+            "<page url=\"https://www.notion.so/{child}\">Child</page>\n\n<image source=\"https://prod-files-secure.s3.us-west-2.amazonaws.com/picture.png\">Picture</image>"
         ))
         .await
         .unwrap();
     assert!(markdown.contains("[Child](Child.md)"));
     assert!(markdown.contains("Renamed.assets/picture.png"));
-    assert!(converter.files.is_empty());
+    assert!(converter.output.drain().is_empty());
     assert_eq!(
         converter.moves,
         vec![FileMove {

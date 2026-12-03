@@ -1782,6 +1782,9 @@ pub struct SourceSummary {
     pub every_secs: Option<u64>,
     /// Paused by the owner: not read on its schedule.
     pub paused: bool,
+    /// This source cannot sync until its plugin's network declaration is allowed.
+    #[serde(default)]
+    pub network_required: bool,
     /// When it was last read.
     pub pulled_at_ms: Option<u64>,
     /// The last read failed: when, and why.
@@ -2929,14 +2932,36 @@ pub struct PluginCardCapability {
     pub entry: String,
 }
 
-/// A source configuration a plugin offers through an existing connector.
-/// This does not load native or node-side code from the package.
+/// A secret id and the domains to which a plugin may send it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginNetworkSecret {
+    pub id: String,
+    pub domains: Vec<String>,
+}
+
+/// A package's declared network access and the owner's current decision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginNetwork {
+    pub domains: Vec<String>,
+    pub secrets: Vec<PluginNetworkSecret>,
+    pub allowed: bool,
+    pub required: bool,
+}
+
+/// A source configuration a plugin offers through an existing connector or
+/// its WebAssembly component.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(optional_fields)]
 pub struct PluginSourceCapability {
     pub id: String,
     pub name: String,
     pub kind: SourceKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub entry: Option<String>,
 }
 
 /// A content preview: the formats a plugin makes an image of. With `entry`
@@ -3057,6 +3082,10 @@ pub struct Plugin {
     /// All capabilities in the package. The legacy card fields above mirror
     /// its first card, or hold empty/default values when it has no card.
     pub capabilities: PluginCapabilities,
+    /// Declared network access and the owner's current decision, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub network: Option<PluginNetwork>,
     /// Existing unarranged Home layouts keep cards installed before PR 24;
     /// newly installed packages never add a card implicitly.
     pub home_by_default: bool,
@@ -3272,6 +3301,14 @@ pub struct ReadableTable {
 #[serde(rename_all = "camelCase")]
 pub struct PluginRef {
     pub id: String,
+}
+
+/// `set_plugin_network`: allow or revoke the current declaration of a plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetPluginNetwork {
+    pub id: String,
+    pub allowed: bool,
 }
 
 /// `plugin_read`: the rows of a collection, read as the plugin `plugin`;

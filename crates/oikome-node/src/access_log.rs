@@ -260,14 +260,21 @@ fn prune(conn: &Connection) -> Result<(), rusqlite::Error> {
 
 /// The writer thread: insert entries until every sender is gone.
 fn write_loop(conn: Connection, rx: Receiver<AccessEntry>) {
-    // Failed authentications of the current minute by method, and merged
-    // requests by caller, method and Spaces -> (row, minute).
+    // Failed authentications merge per minute. Plugin network requests merge
+    // for ten minutes by domain, outcome and reason; other requests keep the
+    // existing caller, method and Spaces key.
     let mut merged: std::collections::HashMap<String, (i64, u64)> = Default::default();
     let mut writes = 0u64;
     for entry in rx {
         let result = (|| -> Result<(), rusqlite::Error> {
+            let network = entry.method == "plugin_network";
+            let window_ms = if network { 600_000 } else { 60_000 };
             let key = match (&entry.caller, entry.merge) {
                 (None, _) => Some(entry.method.clone()),
+                (Some(caller), true) if network => Some(format!(
+                    "{}\u{0}{caller}\u{0}{:?}\u{0}{:?}\u{0}{:?}",
+                    entry.method, entry.outcome, entry.reason, entry.detail
+                )),
                 (Some(caller), true) => Some(format!(
                     "{}\u{0}{caller}\u{0}{}",
                     entry.method,
@@ -276,9 +283,9 @@ fn write_loop(conn: Connection, rx: Receiver<AccessEntry>) {
                 (Some(_), false) => None,
             };
             if let Some(key) = &key {
-                let minute = entry.at_ms / 60_000;
-                if let Some(&(id, m)) = merged.get(key) {
-                    if m == minute {
+                let window = entry.at_ms / window_ms;
+                if let Some(&(id, w)) = merged.get(key) {
+                    if w == window {
                         let changed = conn.execute(
                             "UPDATE access SET count = count + 1 WHERE id = ?1",
                             params![id],
@@ -304,7 +311,7 @@ fn write_loop(conn: Connection, rx: Receiver<AccessEntry>) {
                 ],
             )?;
             if let Some(key) = key {
-                merged.insert(key, (conn.last_insert_rowid(), entry.at_ms / 60_000));
+                merged.insert(key, (conn.last_insert_rowid(), entry.at_ms / window_ms));
             }
             writes += 1;
             if writes.is_multiple_of(PRUNE_EVERY) {
@@ -617,6 +624,50 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("an assistant's reads were not merged per collection and minute");
+    }
+
+    #[test]
+    fn plugin_network_entries_merge_for_ten_minutes_by_domain_outcome_and_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = AccessLog::open(dir.path()).unwrap();
+        let at_ms = 600_000 * 1_000;
+        let entry = |outcome, reason: Option<&str>, domain: &str| AccessEntry {
+            at_ms,
+            caller: Some("did:key:plugin".into()),
+            method: "plugin_network".into(),
+            outcome,
+            reason: reason.map(str::to_string),
+            detail: Some(domain.into()),
+            merge: true,
+            ..entry_now("plugin_network")
+        };
+        for _ in 0..3 {
+            log.record(entry(Outcome::Allowed, None, "api.notion.com"));
+            log.record(entry(
+                Outcome::Denied,
+                Some("port_not_allowed"),
+                "api.notion.com",
+            ));
+        }
+        log.record(entry(
+            Outcome::Denied,
+            Some("local_address"),
+            "api.notion.com",
+        ));
+        log.record(entry(Outcome::Allowed, None, "files.example.com"));
+        let rows = wait_for(&log, 4);
+        assert!(rows.iter().any(|row| row.outcome == Outcome::Allowed
+            && row.detail.as_deref() == Some("api.notion.com")
+            && row.count == 3));
+        assert!(rows
+            .iter()
+            .any(|row| row.reason.as_deref() == Some("port_not_allowed") && row.count == 3));
+        assert!(rows
+            .iter()
+            .any(|row| row.reason.as_deref() == Some("local_address") && row.count == 1));
+        assert!(rows
+            .iter()
+            .any(|row| row.detail.as_deref() == Some("files.example.com") && row.count == 1));
     }
 
     #[test]

@@ -27,9 +27,9 @@ use std::time::Duration;
 
 use oikome_catalog::{LocationFormat, SourceTarget};
 use oikome_connect::files::{FileConnector, FileMove, FileProgress, FilePull};
+use oikome_connect::notion::NotionRoot;
 use oikome_connect::SourceConfig;
 use oikome_identity::unix_now_ms;
-use oikome_plugin_notion::{NotionRoot, NotionSource, NotionSyncSummary};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -47,23 +47,25 @@ const MAX_RUNS: usize = 50;
 const MAX_FAILURE_CHARS: usize = 300;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct FileState {
+pub(crate) struct FileState {
     #[serde(default)]
-    cursor: Option<String>,
+    pub(crate) cursor: Option<String>,
     #[serde(default)]
-    paths: BTreeSet<String>,
+    pub(crate) paths: BTreeSet<String>,
     #[serde(default)]
-    pulled_at_ms: Option<u64>,
+    pub(crate) pulled_at_ms: Option<u64>,
     #[serde(default)]
-    upserted: u64,
+    pub(crate) upserted: u64,
     #[serde(default)]
-    deleted: u64,
+    pub(crate) deleted: u64,
     #[serde(default)]
-    runs: Vec<SourceRun>,
+    pub(crate) runs: Vec<SourceRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) summary: Option<crate::wasm_sources::NotionSummary>,
 }
 
 impl FileState {
-    fn record(&mut self, added: u64, updated: u64, deleted: u64, failure: Option<&str>) {
+    pub(crate) fn record(&mut self, added: u64, updated: u64, deleted: u64, failure: Option<&str>) {
         let now = unix_now_ms();
         let upserted = added + updated;
         let failure = failure.map(|failure| failure.chars().take(MAX_FAILURE_CHARS).collect());
@@ -120,14 +122,14 @@ impl Drop for FileProgressGuard {
     }
 }
 
-struct FileChanges {
-    paths: BTreeSet<String>,
-    added: u64,
-    updated: u64,
-    deleted: u64,
+pub(crate) struct FileChanges {
+    pub(crate) paths: BTreeSet<String>,
+    pub(crate) added: u64,
+    pub(crate) updated: u64,
+    pub(crate) deleted: u64,
 }
 
-fn file_changes(previous: &FileState, pull: &FilePull) -> FileChanges {
+pub(crate) fn file_changes(previous: &FileState, pull: &FilePull) -> FileChanges {
     let current: BTreeSet<String> = pull.paths.iter().cloned().collect();
     let moved_from: BTreeSet<&str> = pull.moves.iter().map(|item| item.from.as_str()).collect();
     let moved_to: BTreeSet<&str> = pull.moves.iter().map(|item| item.to.as_str()).collect();
@@ -171,7 +173,7 @@ fn file_changes(previous: &FileState, pull: &FilePull) -> FileChanges {
     }
 }
 
-fn read_state(path: &Path) -> Result<FileState, SessionError> {
+pub(crate) fn read_state(path: &Path) -> Result<FileState, SessionError> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map_err(|e| SessionError::Metadata(format!("file source state: {e}"))),
@@ -212,7 +214,7 @@ fn atomic_bytes(target: &Path, bytes: &[u8]) -> Result<(), SessionError> {
     write
 }
 
-fn write_state(path: &Path, state: &FileState) -> Result<(), SessionError> {
+pub(crate) fn write_state(path: &Path, state: &FileState) -> Result<(), SessionError> {
     let bytes = serde_json::to_vec(state).map_err(|e| SessionError::Metadata(e.to_string()))?;
     atomic_bytes(path, &bytes)
 }
@@ -221,7 +223,7 @@ fn internal(error: impl std::fmt::Display) -> SessionError {
     SessionError::Metadata(error.to_string())
 }
 
-fn checked_relative(path: &str) -> Result<PathBuf, SessionError> {
+pub(crate) fn checked_relative(path: &str) -> Result<PathBuf, SessionError> {
     let relative = Path::new(path);
     if path.is_empty()
         || path.contains('\\')
@@ -238,7 +240,7 @@ fn checked_relative(path: &str) -> Result<PathBuf, SessionError> {
     Ok(relative.to_path_buf())
 }
 
-fn safe_target(root: &Path, path: &str) -> Result<PathBuf, SessionError> {
+pub(crate) fn safe_target(root: &Path, path: &str) -> Result<PathBuf, SessionError> {
     let relative = checked_relative(path)?;
     let target = root.join(relative);
     let parent = target
@@ -289,7 +291,7 @@ fn owned_file(root: &Path, path: &str) -> Result<Option<PathBuf>, SessionError> 
     Ok(Some(target))
 }
 
-fn remove_owned(root: &Path, path: &str) -> Result<(), SessionError> {
+pub(crate) fn remove_owned(root: &Path, path: &str) -> Result<(), SessionError> {
     let Some(target) = owned_file(root, path)? else {
         return Ok(());
     };
@@ -317,7 +319,7 @@ fn clean_empty_parents(root: &Path, mut parent: Option<&Path>) -> Result<(), Ses
     Ok(())
 }
 
-fn move_owned(root: &Path, moves: &[FileMove]) -> Result<(), SessionError> {
+pub(crate) fn move_owned(root: &Path, moves: &[FileMove]) -> Result<(), SessionError> {
     let plans = moves
         .iter()
         .enumerate()
@@ -366,7 +368,7 @@ fn move_owned(root: &Path, moves: &[FileMove]) -> Result<(), SessionError> {
 }
 
 impl OikomeSession {
-    fn state_path(&self, name: &str) -> PathBuf {
+    pub(crate) fn state_path(&self, name: &str) -> PathBuf {
         self.catalog
             .oikome_dir()
             .join(STATE_DIR)
@@ -381,25 +383,6 @@ impl OikomeSession {
         let config: SourceConfig = serde_json::from_value(def.config.clone())
             .map_err(|e| SessionError::Metadata(format!("file source settings: {e}")))?;
         Ok((def, config))
-    }
-
-    fn file_connector(
-        &self,
-        name: &str,
-        config: &SourceConfig,
-    ) -> Result<Box<dyn FileConnector>, SessionError> {
-        let SourceConfig::Notion { roots, .. } = config else {
-            return Err(SessionError::Unsupported("not a file source".into()));
-        };
-        let token = self
-            .engines()
-            .secret(&token_env(name), &token_account(name))?
-            .ok_or_else(|| {
-                SessionError::Unsupported("Notion needs an internal connection API token".into())
-            })?;
-        Ok(Box::new(
-            NotionSource::new(token, roots.clone()).map_err(|error| connect_error(name, error))?,
-        ))
     }
 
     fn file_root(
@@ -483,8 +466,13 @@ impl OikomeSession {
     ) -> Result<PullReport, SessionError> {
         let (def, config) = self.file_config(name)?;
         let root = self.file_root(&def, &config)?;
-        let connector = self.file_connector(name, &config)?;
-        self.pull_files_at(name, &root, connector.as_ref()).await?;
+        if self.has_wasm_source(&def) {
+            self.pull_wasm_at(name, &root).await?;
+        } else {
+            return Err(SessionError::Unsupported(
+                "the file source's plugin has no WebAssembly entry".into(),
+            ));
+        }
         let report = self
             .last_file_pull(name)?
             .map(|last| PullReport {
@@ -546,6 +534,7 @@ impl OikomeSession {
             upserted: changes.added + changes.updated,
             deleted: changes.deleted,
             runs: previous.runs,
+            summary: previous.summary,
         };
         next.record(changes.added, changes.updated, changes.deleted, None);
         write_state(&state_path, &next)
@@ -685,16 +674,18 @@ impl OikomeSession {
         Ok(())
     }
 
-    pub fn notion_sync_summary(
+    pub async fn notion_sync_summary(
         &self,
         name: &str,
-    ) -> Result<Option<NotionSyncSummary>, SessionError> {
-        read_state(&self.state_path(name))?
-            .cursor
-            .as_deref()
-            .map(NotionSource::sync_summary)
-            .transpose()
-            .map_err(|error| connect_error(name, error))
+    ) -> Result<Option<crate::wasm_sources::NotionSummary>, SessionError> {
+        let state = read_state(&self.state_path(name))?;
+        if let Some(summary) = state.summary {
+            return Ok(Some(summary));
+        }
+        if let Some(cursor) = state.cursor {
+            return self.summarize_notion(&cursor).await.map(Some);
+        }
+        Ok(None)
     }
 
     pub(crate) fn last_file_pull(&self, name: &str) -> Result<Option<LastPull>, SessionError> {

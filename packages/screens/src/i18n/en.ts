@@ -168,6 +168,25 @@ export const en = {
     category: "Category",
     allCategories: "All categories",
     beta: "Beta",
+    network: {
+      title: (name: string) => `Allow ${name} to connect to these sites?`,
+      body: "The plugin reaches these sites through Oikome. It cannot open connections itself.",
+      api: "api.notion.com (the Notion API)",
+      files: "Notion file storage (images and attachments)",
+      token: (domain: string) => `Your token is sent only to ${domain}.`,
+      sites: "Sites it can connect to",
+      allow: "Allow",
+      deny: "Deny",
+      allowAction: "Allow…",
+      allowed: "Network access allowed",
+      required: "Network access needs your approval",
+      stop: "Stop Network Access",
+      stopTitle: (name: string) => `Stop ${name} from connecting?`,
+      stopBody:
+        "All its data sources pause. Existing files stay. An active sync stops and its unfinished batch is discarded.",
+      stopped: (name: string) => `Stopped ${name} from connecting to the network.`,
+      sourceRequired: (name: string) => `Allow ${name} to connect to the network before this source can sync again.`,
+    },
   },
 
   common: {
@@ -1261,6 +1280,13 @@ export const en = {
     detailAssistantRefused: (who: string, what: string) =>
       `${who} asked for ${what}, which you haven't let it read, so it was told there is no such collection and nothing was sent.`,
     pluginRefused: (who: string, what: string) => `${who} was refused ${what}`,
+    pluginConnected: (who: string, domain: string) => `${who} connected to ${domain}`,
+    pluginNetworkRefused: (who: string, domain: string, reason: string) =>
+      `${who} was refused a connection to ${domain} (${reason})`,
+    pluginNetworkFailed: (who: string, domain: string, reason: string) =>
+      `${who} couldn't connect to ${domain} (${reason})`,
+    detailPluginNetwork: (who: string, domain: string) =>
+      `${who} asked Oikome to connect to ${domain}. Only declared and allowed sites can be reached. Full URLs, query strings and credentials are not shown here.`,
     ranTask: (who: string) => `${who} ran a task on this computer`,
     checkedLending: (who: string) => `${who} checked whether this computer lends to them`,
     turnedAwayCompute: (who: string) => `${who} was turned away from this computer`,

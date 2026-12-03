@@ -26,6 +26,7 @@ import { asSentence, useAction, useClient, useLoad } from "../data";
 import type { Describe } from "../data";
 import { ScreenHeader } from "../parts";
 import { FolderBrowser } from "../storage";
+import { NetworkSiteList, PluginNetworkConsent } from "./NotionSource";
 import { strings } from "../strings";
 import { bytes, listNames } from "../format";
 import { language } from "../i18n/languages";
@@ -403,6 +404,61 @@ function NoInternet() {
   );
 }
 
+function NetworkSites({ plugin }: { plugin: Plugin }) {
+  const network = strings.plugins.network;
+  return (
+    <div className="screen-lend-field">
+      <span className="oik-field__label">{network.sites}</span>
+      <NetworkSiteList plugin={plugin} />
+    </div>
+  );
+}
+
+function NetworkSettings({ plugin, onChanged }: { plugin: Plugin; onChanged: () => void }) {
+  const client = useClient();
+  const toast = useToast();
+  const action = useAction();
+  const [allowing, setAllowing] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const network = strings.plugins.network;
+  if (stopping) {
+    return (
+      <ConfirmDialog
+        title={network.stopTitle(plugin.name)}
+        body={network.stopBody}
+        confirmLabel={network.stop}
+        cancelLabel={strings.common.cancel}
+        busy={action.busy}
+        error={action.error}
+        onConfirm={async () => {
+          const stopped = await action.run(() => client.setPluginNetwork({ id: plugin.id, allowed: false }), asSentence);
+          if (stopped) {
+            toast(network.stopped(plugin.name));
+            onChanged();
+          }
+        }}
+        onCancel={() => setStopping(false)}
+      />
+    );
+  }
+  return (
+    <>
+      <NetworkSites plugin={plugin} />
+      <div className="screen-source-settings__row">
+        <span>{plugin.network?.allowed ? network.allowed : network.required}</span>
+        {plugin.network?.allowed ? (
+          <Button variant="destructive" onClick={() => setStopping(true)}>{network.stop}</Button>
+        ) : (
+          <Button onClick={() => setAllowing(true)}>{network.allowAction}</Button>
+        )}
+      </div>
+      {allowing && (
+        <PluginNetworkConsent plugin={plugin} onClose={() => setAllowing(false)} onAllowed={onChanged} />
+      )}
+    </>
+  );
+}
+
 function Heading({ plugin }: { plugin: Plugin }) {
   return (
     <>
@@ -468,7 +524,7 @@ function AddPlugin({
     >
       <Heading plugin={plugin} />
       <p className="screen-help">{s.installHint}</p>
-      <NoInternet />
+      {plugin.network ? <NetworkSites plugin={plugin} /> : <NoInternet />}
       {add.error && <ErrorText>{add.error}</ErrorText>}
     </Dialog>
   );
@@ -551,7 +607,7 @@ function PluginSettings({
     >
       <Heading plugin={plugin} />
       {hasCards && <Collections plugin={plugin} mine={mine} views={views} chosen={chosen} onChange={setChosen} />}
-      <NoInternet />
+      {plugin.network ? <NetworkSettings plugin={plugin} onChanged={onChanged} /> : <NoInternet />}
       {save.error && <ErrorText>{save.error}</ErrorText>}
     </Dialog>
   );

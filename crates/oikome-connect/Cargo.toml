@@ -6,32 +6,51 @@ license.workspace = true
 authors.workspace = true
 description = "Oikome connectors: bring an app's data into a transactional Space (CSV files, flomo)"
 
+[features]
+default = ["native"]
+native = [
+    "dep:oikome-engine",
+    "dep:arrow-array",
+    "dep:arrow-csv",
+    "dep:arrow-json",
+    "dep:arrow-schema",
+    "dep:parquet",
+    "dep:blake3",
+    "dep:bytes",
+    "dep:chrono",
+    "dep:reqwest",
+    "dep:tokio",
+    "dep:zeroize",
+    "dep:calamine",
+    "dep:zip",
+]
+
 [dependencies]
-oikome-engine = { path = "../oikome-engine" }
-arrow-array = { workspace = true }
-arrow-csv = "58"
-arrow-json = "58"
-arrow-schema = { workspace = true }
-parquet = { workspace = true }
+oikome-engine = { path = "../oikome-engine", optional = true }
+arrow-array = { workspace = true, optional = true }
+arrow-csv = { version = "58", optional = true }
+arrow-json = { version = "58", optional = true }
+arrow-schema = { workspace = true, optional = true }
+parquet = { workspace = true, optional = true }
 async-trait = { workspace = true }
-blake3 = { workspace = true }
-bytes = { workspace = true }
+blake3 = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
 # A file's time on this computer's clock; already in the tree (arrow).
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"], optional = true }
 # The same reqwest and TLS stack as oikome-vfs (and iceberg): ring.
-reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"], optional = true }
 futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["fs"] }
-zeroize = { workspace = true }
+tokio = { workspace = true, features = ["fs"], optional = true }
+zeroize = { workspace = true, optional = true }
 # Excel (xlsx, xlsm, xls, xlsb) and OpenDocument (ods) spreadsheets, read
 # for analysis tables: pure Rust, MIT, checked on crates.io (0.38.0,
 # 2026-11-02). `dates` gives cells formatted as dates their date.
-calamine = { version = "0.38", features = ["dates"] }
+calamine = { version = "0.38", features = ["dates"], optional = true }
 # flomo_backup.zip; only reading deflated entries.
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -110,7 +110,7 @@ pub(crate) fn child_references(markdown: &str) -> Vec<ChildReference> {
 }
 
 pub(crate) async fn child_blocks(
-    client: &NotionClient,
+    client: &dyn NotionTransport,
     id: &str,
 ) -> Result<(Vec<ChildReference>, bool), ConnectError> {
     let mut cursor: Option<String> = None;
@@ -156,7 +156,7 @@ pub(crate) async fn child_blocks(
 }
 
 pub(crate) async fn readable_ancestors(
-    client: &NotionClient,
+    client: &dyn NotionTransport,
     item: &Item,
 ) -> Result<Vec<Item>, ConnectError> {
     let mut ancestors = Vec::new();
@@ -196,7 +196,7 @@ pub(crate) async fn readable_ancestors(
     Ok(ancestors)
 }
 
-impl NotionSource {
+impl<T: NotionTransport> NotionSource<T> {
     pub(crate) async fn discover(
         &self,
         previous: &Cursor,

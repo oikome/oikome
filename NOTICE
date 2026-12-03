@@ -349,11 +349,11 @@ Wasmtime (wasmtime, with Cranelift; the sandbox plugin code runs in, crates/oiko
   https://wasmtime.dev/  -  Apache License 2.0 WITH LLVM-exception
   Copyright The Bytecode Alliance
 
-wit-bindgen and wasm-tools (wit-bindgen in the code of the tests' own plugins,
-  crates/oikome-sandbox/tests/guests; wit-component when the tests build them;
-  development only for the node)
+wit-bindgen and wasm-tools (wit-bindgen in the test plugins and the Notion
+  source guest; wit-component encodes source components during build and test)
   https://github.com/bytecodealliance/wit-bindgen, https://github.com/bytecodealliance/wasm-tools
-  Apache License 2.0 WITH LLVM-exception  -  Copyright The Bytecode Alliance
+  Apache License 2.0 WITH LLVM-exception OR Apache License 2.0 OR MIT
+  Copyright The Bytecode Alliance
 
 Tauri (tauri, tauri-build, @tauri-apps/cli; the desktop application shell)
   https://github.com/tauri-apps/tauri  -  MIT License or Apache License 2.0

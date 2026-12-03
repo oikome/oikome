@@ -28,7 +28,7 @@ import { dayAndTime, homeRelative, listNames, sameDayTime } from "../format";
 import { ScreenHeader } from "../parts";
 import { Link, navigate } from "../router";
 import { strings } from "../strings";
-import { EditNotionPages, UpdateNotionToken } from "./NotionSource";
+import { AllowNotionNetwork, EditNotionPages, UpdateNotionToken } from "./NotionSource";
 import { Holds, SyncProgress, lastText, nextText, notionRootsText, placeName, statusOf } from "./Sources";
 
 const s = strings.sources;
@@ -192,7 +192,7 @@ export function SourceDetail({ name }: { name: string }) {
         <Button
           variant="primary"
           icon="sync"
-          disabled={sync.busy || running}
+          disabled={sync.busy || running || source.networkRequired}
           spinning={sync.busy}
           onClick={async () => {
             const done = await sync.run(() => client.pullSource({ source: source.name }));
@@ -206,6 +206,14 @@ export function SourceDetail({ name }: { name: string }) {
         {source.kind === "csv" && <Button onClick={() => setConverting(true)}>{s.convert}</Button>}
       </ScreenHeader>
       {sync.error && <ErrorText>{sync.error}</ErrorText>}
+
+      {source.networkRequired && (
+        <Banner
+          title={strings.plugins.network.sourceRequired("Notion")}
+          body={strings.plugins.network.stopBody}
+          action={<AllowNotionNetwork source={source.name} onAllowed={reload} />}
+        />
+      )}
 
       {status.kind === "bad" && source.failure && (
         <Banner

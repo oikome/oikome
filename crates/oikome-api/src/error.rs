@@ -136,6 +136,9 @@ impl From<SessionError> for ApiError {
         match e {
             SessionError::Catalog(e) => e.into(),
             SessionError::PermissionDenied(_) => Self::permission_denied(e.to_string()),
+            SessionError::PluginNetworkRequired(ref plugin) => Self::invalid(e.to_string())
+                .because("plugin_network_required")
+                .with("plugin", plugin),
             SessionError::AlreadyExists(_) | SessionError::SyncInProgress(_) => {
                 Self::new(ErrorCode::Conflict, e.to_string())
             }

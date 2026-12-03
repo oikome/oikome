@@ -7,8 +7,9 @@
 
 import { useState } from "react";
 import { Button, Checkbox, ConfirmDialog, Dialog, ErrorText, Segmented, Select, TextField } from "@oikome/ui";
-import type { NotionSearchItem, SourceSummary } from "@oikome/client";
+import type { NotionSearchItem, Plugin, SourceSummary } from "@oikome/client";
 import { asSentence, useAction, useClient, useLoad } from "../data";
+import { listNames } from "../format";
 import { strings } from "../strings";
 
 const s = strings.sources.notion;
@@ -58,6 +59,106 @@ function NotionChoices({
   );
 }
 
+/** Plain names for the built-in Notion plugin's sites. Any other plugin, or
+ *  any other site, is shown exactly as declared. */
+const NOTION_SITES: Record<string, "api" | "files"> = {
+  "api.notion.com": "api",
+  "prod-files-secure.s3.us-west-2.amazonaws.com": "files",
+};
+
+/** The sites a plugin may reach, and where its secrets are sent. */
+export function NetworkSiteList({ plugin }: { plugin: Plugin }) {
+  const network = strings.plugins.network;
+  const named = plugin.builtIn && plugin.id === "notion";
+  const secretSites = [...new Set((plugin.network?.secrets ?? []).flatMap((secret) => secret.domains))];
+  return (
+    <>
+      <ul className="screen-lend-people">
+        {(plugin.network?.domains ?? []).map((domain) => {
+          const site = named ? NOTION_SITES[domain] : undefined;
+          return (
+            <li key={domain} translate={site ? undefined : "no"}>
+              {site ? network[site] : domain}
+            </li>
+          );
+        })}
+      </ul>
+      {secretSites.length > 0 && <p className="screen-help">{network.token(listNames(secretSites))}</p>}
+    </>
+  );
+}
+
+export function PluginNetworkConsent({
+  plugin,
+  source,
+  onClose,
+  onAllowed,
+}: {
+  plugin: Plugin;
+  source?: string;
+  onClose: () => void;
+  onAllowed: () => void;
+}) {
+  const client = useClient();
+  const action = useAction();
+  const network = strings.plugins.network;
+  const allow = async () => {
+    const done = await action.run(async () => {
+      await client.setPluginNetwork({ id: plugin.id, allowed: true });
+      if (source) await client.pullSource({ source });
+      return true;
+    }, asSentence);
+    if (done) onAllowed();
+  };
+  return (
+    <Dialog
+      title={network.title(plugin.name)}
+      closeLabel={strings.common.close}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>{network.deny}</Button>
+          <Button variant="primary" disabled={action.busy} onClick={() => void allow()}>
+            {network.allow}
+          </Button>
+        </>
+      }
+    >
+      <p>{network.body}</p>
+      <NetworkSiteList plugin={plugin} />
+      {action.error && <ErrorText>{action.error}</ErrorText>}
+    </Dialog>
+  );
+}
+
+export function AllowNotionNetwork({
+  source,
+  onAllowed,
+}: {
+  source: string;
+  onAllowed: () => void;
+}) {
+  const client = useClient();
+  const plugin = useLoad(async () => (await client.listPlugins()).find((item) => item.id === "notion"), []);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>{strings.plugins.network.allowAction}</Button>
+      {open && plugin.data && (
+        <PluginNetworkConsent
+          plugin={plugin.data}
+          source={source}
+          onClose={() => setOpen(false)}
+          onAllowed={() => {
+            setOpen(false);
+            onAllowed();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 export function AddNotionSource({
   onClose,
   onAdded,
@@ -69,6 +170,8 @@ export function AddNotionSource({
   const spaces = useLoad(() => client.listSpaces(), []);
   const search = useAction();
   const add = useAction();
+  const plugin = useLoad(async () => (await client.listPlugins()).find((item) => item.id === "notion"), []);
+  const [networkAllowed, setNetworkAllowed] = useState(false);
   const [token, setToken] = useState("");
   const [items, setItems] = useState<NotionSearchItem[]>();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -102,6 +205,19 @@ export function AddNotionSource({
     );
     if (added) onAdded(added);
   };
+
+  // Without the plugin (removed, or the list failed to load) the usual form
+  // opens, and adding reports why it cannot continue.
+  if (plugin.loading) return null;
+  if (plugin.data?.network?.required && !networkAllowed) {
+    return (
+      <PluginNetworkConsent
+        plugin={plugin.data}
+        onClose={onClose}
+        onAllowed={() => setNetworkAllowed(true)}
+      />
+    );
+  }
 
   return (
     <Dialog

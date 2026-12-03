@@ -451,6 +451,10 @@ everySecs: number | null,
  */
 paused: boolean,
 /**
+ * This source cannot sync until its plugin's network declaration is allowed.
+ */
+networkRequired: boolean,
+/**
  * When it was last read.
  */
 pulledAtMs: number | null,
@@ -2669,15 +2673,25 @@ export type PluginCapabilities = { cards: Array<PluginCardCapability>, sources: 
 preview: Array<PluginPreviewCapability>, mcpClients: Array<McpClientCapability>, };
 
 /**
+ * A secret id and the domains to which a plugin may send it.
+ */
+export type PluginNetworkSecret = { id: string, domains: Array<string>, };
+
+/**
+ * A package's declared network access and the owner's current decision.
+ */
+export type PluginNetwork = { domains: Array<string>, secrets: Array<PluginNetworkSecret>, allowed: boolean, required: boolean, };
+
+/**
  * One dashboard card in a plugin package.
  */
 export type PluginCardCapability = { id: string, name: string, reads: string, shape: PluginShape, columns: Array<PluginColumn>, width: number, height: number, entry: string, };
 
 /**
- * A source configuration a plugin offers through an existing connector.
- * This does not load native or node-side code from the package.
+ * A source configuration a plugin offers through an existing connector or
+ * its WebAssembly component.
  */
-export type PluginSourceCapability = { id: string, name: string, kind: SourceKind, };
+export type PluginSourceCapability = { id: string, name: string, kind: SourceKind, entry?: string, };
 
 /**
  * A content preview: the formats a plugin makes an image of. With `entry`
@@ -2792,6 +2806,10 @@ collections: Array<string>,
  */
 capabilities: PluginCapabilities,
 /**
+ * Declared network access and the owner's current decision, if any.
+ */
+network?: PluginNetwork,
+/**
  * Existing unarranged Home layouts keep cards installed before PR 24;
  * newly installed packages never add a card implicitly.
  */
@@ -2854,6 +2872,11 @@ export type PluginCollections = { id: string, collections: Array<string>, };
  * `remove_plugin`: an installed plugin, by id.
  */
 export type PluginRef = { id: string, };
+
+/**
+ * `set_plugin_network`: allow or revoke the current declaration of a plugin.
+ */
+export type SetPluginNetwork = { id: string, allowed: boolean, };
 
 /**
  * `plugin_read`: the rows of a collection, read as the plugin `plugin`;

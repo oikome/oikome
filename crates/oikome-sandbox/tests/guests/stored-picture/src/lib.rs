@@ -6,7 +6,7 @@
 //! is a little-endian TIFF whose first directory (at byte 8) starts with
 //! the orientation, that orientation is given with it.
 
-wit_bindgen::generate!({ world: "preview", path: "../../../wit" });
+wit_bindgen::generate!({ world: "preview", path: "../../../wit/preview.wit" });
 
 use oikome::preview::source;
 use oikome::preview::types::Origin;

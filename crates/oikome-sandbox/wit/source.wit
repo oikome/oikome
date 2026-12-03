@@ -1,0 +1,87 @@
+// What a data-source plugin is given and what it gives back (#42).
+//
+// The node owns networking, waiting and every staged file. The component
+// sees only handles and plain data, never credentials or host paths.
+package oikome:source@1.0.0;
+
+interface types {
+  record header {
+    name: string,
+    value: string,
+  }
+
+  record http-request {
+    method: string,
+    url: string,
+    headers: list<header>,
+    body: option<list<u8>>,
+    secret-id: option<string>,
+  }
+
+  record http-response {
+    id: u32,
+    status: u16,
+    headers: list<header>,
+  }
+
+  record progress {
+    discovered: u64,
+    processed: u64,
+    total: option<u64>,
+    stage: string,
+    current: option<string>,
+  }
+
+  record file-write {
+    id: u32,
+    path: string,
+  }
+
+  record file-move {
+    old-path: string,
+    new-path: string,
+  }
+
+  record pull-result {
+    writes: list<file-write>,
+    moves: list<file-move>,
+    paths: list<string>,
+    cursor: option<string>,
+    complete: bool,
+    summary: option<string>,
+  }
+}
+
+interface network {
+  use types.{http-request, http-response, header};
+
+  request: func(request: http-request) -> result<http-response, string>;
+  http-read: func(id: u32, max-len: u32) -> result<option<list<u8>>, string>;
+  http-close: func(id: u32);
+}
+
+interface output {
+  use types.{file-write, progress};
+
+  report-progress: func(update: progress);
+  begin-file: func(path: string) -> result<u32, string>;
+  append-file: func(id: u32, bytes: list<u8>) -> result<_, string>;
+  finish-file: func(id: u32) -> result<_, string>;
+  abort-file: func(id: u32);
+}
+
+interface runtime {
+  sleep: func(ms: u64) -> result<_, string>;
+}
+
+world source {
+  import network;
+  import output;
+  import runtime;
+  use types.{pull-result};
+
+  export discover: func(config: string) -> result<string, string>;
+  export check: func(config: string) -> result<string, string>;
+  export pull: func(config: string, cursor: option<string>) -> result<pull-result, string>;
+  export summarize: func(cursor: string) -> result<string, string>;
+}

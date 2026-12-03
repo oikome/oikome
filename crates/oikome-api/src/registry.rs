@@ -45,17 +45,28 @@ impl Default for Endpoints {
     }
 }
 
+/// The index is read leniently around its entries: fields this Oikome does
+/// not know are ignored, and an entry or category it cannot read is skipped,
+/// so a catalog published for newer versions does not break older ones.
+/// Each manifest is still checked as strictly as at installation.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct Index {
     schema_version: u32,
     #[serde(default)]
-    categories: Vec<PluginCategory>,
-    plugins: Vec<IndexEntry>,
+    categories: Vec<Value>,
+    plugins: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IndexCategory {
+    id: String,
+    names: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct IndexEntry {
     manifest: Value,
     download: String,
@@ -126,7 +137,12 @@ impl Api {
             ));
         }
         let mut category_ids = BTreeSet::new();
-        for category in &index.categories {
+        let mut categories = Vec::new();
+        for value in index.categories {
+            let Ok(category) = serde_json::from_value::<IndexCategory>(value) else {
+                tracing::warn!("skipping an official plugin category this Oikome cannot read");
+                continue;
+            };
             let names_valid = category.names.contains_key("en")
                 && category.names.len() <= 40
                 && category.names.iter().all(|(language, name)| {
@@ -141,15 +157,36 @@ impl Api {
                     .id
                     .chars()
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-                || !category_ids.insert(category.id.clone())
                 || !names_valid
+                || !category_ids.insert(category.id.clone())
             {
-                return Err(invalid("an official plugin category is not valid"));
+                tracing::warn!(
+                    category = %category.id,
+                    "skipping an official plugin category that is not valid or repeated"
+                );
+                continue;
             }
+            categories.push(PluginCategory {
+                id: category.id,
+                names: category.names,
+            });
         }
         let mut ids = BTreeSet::new();
         let mut out = Vec::new();
-        for entry in index.plugins {
+        for value in index.plugins {
+            let entry = match serde_json::from_value::<IndexEntry>(value) {
+                Ok(entry) => entry,
+                Err(error) => {
+                    tracing::warn!(%error, "skipping an official plugin entry this Oikome cannot read");
+                    continue;
+                }
+            };
+            let named = entry
+                .manifest
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_string();
             if !entry.download.starts_with(&self.registry.download_prefix)
                 || entry.sha256.len() != 64
                 || !entry
@@ -159,12 +196,25 @@ impl Api {
                 || entry.bytes == 0
                 || entry.bytes > MAX_PACKAGE_BYTES
             {
-                return Err(invalid("an official plugin index entry is not valid"));
+                tracing::warn!(plugin = %named, "skipping an official plugin entry that is not valid");
+                continue;
             }
             let manifest = serde_json::to_vec(&entry.manifest).map_err(ApiError::internal)?;
-            let plugin = read_manifest(&manifest, false)?;
+            let plugin = match read_manifest(&manifest, false) {
+                Ok(plugin) => plugin,
+                Err(error) => {
+                    // Most likely a manifest written for a newer Oikome.
+                    tracing::warn!(
+                        plugin = %named,
+                        reason = error.reason.as_deref().unwrap_or(""),
+                        "skipping an official plugin whose manifest this Oikome cannot read"
+                    );
+                    continue;
+                }
+            };
             if !ids.insert(plugin.id.clone()) {
-                return Err(invalid("an official plugin id appears twice in the index"));
+                tracing::warn!(plugin = %plugin.id, "skipping a repeated official plugin id");
+                continue;
             }
             out.push(Entry {
                 plugin,
@@ -173,7 +223,7 @@ impl Api {
                 bytes: entry.bytes,
             });
         }
-        Ok((index.categories, out))
+        Ok((categories, out))
     }
 
     /// The independent official repository's packages, with local state.

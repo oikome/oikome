@@ -6791,6 +6791,101 @@ async fn official_registry_packages_are_verified_before_installation() {
 }
 
 #[tokio::test]
+async fn the_official_registry_skips_what_this_oikome_cannot_read() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let readable: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../../../plugins/spending-by-category/oikome-plugin.json"
+    ))
+    .unwrap();
+    // Written for a later Oikome: a manifest field this one does not know.
+    let mut later = readable.clone();
+    later["id"] = "later-card".into();
+    later["laterField"] = serde_json::json!({ "anything": true });
+    let entry = |manifest: &serde_json::Value| {
+        serde_json::json!({
+            "manifest": manifest,
+            "download": format!("http://{address}/package.zip"),
+            "sha256": "0".repeat(64),
+            "bytes": 1
+        })
+    };
+    // An entry field this Oikome does not know is ignored, not refused.
+    let mut with_later_field = entry(&readable);
+    with_later_field["signature"] = "for a later Oikome".into();
+    let mut off_prefix = entry(&readable);
+    off_prefix["download"] = "https://example.com/elsewhere.zip".into();
+    let index = serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 1,
+        "generatedAt": "2026-12-03T00:00:00Z",
+        "categories": [
+            { "id": "finance", "names": { "en": "Finance" }, "icon": "chart" },
+            { "id": "Not Valid", "names": { "en": "Broken" } },
+            { "names": { "en": "No id" } }
+        ],
+        "plugins": [
+            with_later_field,
+            entry(&later),
+            off_prefix,
+            entry(&readable),
+            "not an entry"
+        ]
+    }))
+    .unwrap();
+    let server = tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let index = index.clone();
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let Ok(n) = socket.read(&mut buffer).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&buffer[..n]);
+                }
+                if !request.starts_with(b"GET /index.json ") {
+                    let response =
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = socket.write_all(response).await;
+                    return;
+                }
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    index.len()
+                );
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(&index).await;
+            });
+        }
+    });
+
+    let mut n = node();
+    n.api = n.api.clone().with_registry_endpoints(
+        format!("http://{address}/index.json"),
+        format!("http://{address}/"),
+    );
+    let offered = n.api.list_registry_plugins(&OWNER, Empty {}).await.unwrap();
+    let ids: Vec<&str> = offered
+        .plugins
+        .iter()
+        .map(|p| p.plugin.id.as_str())
+        .collect();
+    assert_eq!(ids, ["spending-by-category"]);
+    let categories: Vec<&str> = offered.categories.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(categories, ["finance"]);
+    server.abort();
+}
+
+#[tokio::test]
 async fn a_new_node_has_its_official_packages_whatever_is_installed_first() {
     let n = node();
     // A package of one's own installed before anything lists the plugins,

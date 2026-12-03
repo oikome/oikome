@@ -28,6 +28,7 @@ const SAME = new Set([
   "NAS",
   "Ink",
   "Bold",
+  "Beta",
   "WebDAV",
   "RustFS",
   "Google Drive",

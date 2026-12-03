@@ -167,6 +167,7 @@ export const en = {
     builtIn: "Oikome",
     category: "Category",
     allCategories: "All categories",
+    beta: "Beta",
   },
 
   common: {
@@ -267,6 +268,8 @@ export const en = {
     invite_added_space: (p: { name: string }) => `You added this invite already: it's ${p.name}, under Shared With You.`,
     invite_added_compute: "You added this invite already: it's under Compute, on Sharing.",
     /** A plugin's folder that breaks a rule for plugins; `detail` is for its maker, in English. */
+    plugin_unsupported_platform: "This plugin does not support this computer's operating system.",
+    plugin_needs_newer_app: (p: { version: string }) => `This plugin needs Oikome ${p.version} or newer.`,
     plugin_invalid: (p: { detail: string }) => sentence(p.detail),
     plugin_folder: "Choose a folder on this computer.",
     plugin_not_there: (p: { path: string }) => `${p.path} is not there.`,

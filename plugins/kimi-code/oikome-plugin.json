@@ -2,7 +2,13 @@
   "id": "kimi-code",
   "name": "Kimi Code",
   "by": "Oikome",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "minAppVersion": "0.1.0",
+  "platforms": {
+    "macos": "stable",
+    "windows": "beta",
+    "linux": "stable"
+  },
   "description": "Connect Kimi Code CLI to Oikome over MCP, with only the collections you choose.",
   "category": "other",
   "tags": ["ai", "mcp", "cli"],

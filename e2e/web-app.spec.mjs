@@ -164,7 +164,7 @@ async function serveRegistry() {
   const source = fileURLToPath(new URL("../plugins/spending-by-category", import.meta.url));
   for (const name of readdirSync(source)) copyFileSync(join(source, name), join(packageDir, name));
   const manifest = JSON.parse(readFileSync(join(packageDir, "oikome-plugin.json"), "utf8"));
-  const archive = join(registryRoot, "spending-by-category-1.0.0.zip");
+  const archive = join(registryRoot, `spending-by-category-${manifest.version}.zip`);
   execFileSync("python3", [
     "-c",
     "import pathlib,sys,zipfile\nwith zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as z:\n  for p in pathlib.Path(sys.argv[1]).iterdir(): z.write(p, p.name)",
@@ -180,12 +180,12 @@ async function serveRegistry() {
         categories: [{ id: "finance", names: { en: "Finance" } }],
         plugins: [{
           manifest,
-          download: `${registryBase}/spending-by-category-1.0.0.zip`,
+          download: `${registryBase}/spending-by-category-${manifest.version}.zip`,
           sha256: createHash("sha256").update(bytes).digest("hex"),
           bytes: bytes.length,
         }],
       }));
-    } else if (request.url === "/spending-by-category-1.0.0.zip") {
+    } else if (request.url === `/spending-by-category-${manifest.version}.zip`) {
       response.end(bytes);
     } else {
       response.statusCode = 404;

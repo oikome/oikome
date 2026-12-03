@@ -2,7 +2,13 @@
   "id": "notion",
   "name": "Notion",
   "by": "Oikome",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "minAppVersion": "0.1.0",
+  "platforms": {
+    "macos": "stable",
+    "windows": "beta",
+    "linux": "stable"
+  },
   "description": "Keep selected Notion pages and databases in a local collection as Markdown, attachments and CSV files.",
   "category": "notes",
   "tags": ["notion", "documents", "sync"],

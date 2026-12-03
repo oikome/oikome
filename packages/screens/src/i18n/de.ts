@@ -175,6 +175,7 @@ export const de: Strings = {
     builtIn: "Oikome",
     category: "Kategorie",
     allCategories: "Alle Kategorien",
+    beta: "Beta",
   },
 
   common: {
@@ -266,6 +267,8 @@ export const de: Strings = {
     invite_added_space: (p: { name: string }) =>
       `Du hast diese Einladung schon hinzugefügt: Es ist ${p.name}, unter „Mit dir geteilt“.`,
     invite_added_compute: "Du hast diese Einladung schon hinzugefügt: Sie steht unter Freigaben bei Rechenleistung.",
+    plugin_unsupported_platform: "Dieses Plugin unterstützt das Betriebssystem dieses Computers nicht.",
+    plugin_needs_newer_app: (p: { version: string }) => `Dieses Plugin benötigt Oikome ${p.version} oder neuer.`,
     plugin_invalid: (p: { detail: string }) => `Dieses Plugin kann nicht hinzugefügt werden: ${sentence(p.detail)}`,
     plugin_folder: "Wähle einen Ordner auf diesem Computer.",
     plugin_not_there: (p: { path: string }) => `${p.path} gibt es nicht.`,

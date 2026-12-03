@@ -6,7 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { OikomeError } from "@oikome/client";
-import type { NodeClient } from "@oikome/client";
+import type { NodeClient, PluginPlatform } from "@oikome/client";
 import { strings } from "./strings";
 import { sentence } from "./i18n/en";
 
@@ -24,6 +24,9 @@ export function useClient(): NodeClient {
 
 export interface Capabilities {
   readOnly: boolean;
+  /** The system of the device showing the screens, when it is not the data
+   * center's own (the iPhone app); cards follow it. */
+  platform?: PluginPlatform;
   pluginUrl?: (id: string, entry: string) => string;
 }
 

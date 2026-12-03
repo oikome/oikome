@@ -2,7 +2,13 @@
   "id": "rustfs",
   "name": "RustFS",
   "by": "Oikome",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "minAppVersion": "0.1.0",
+  "platforms": {
+    "macos": "stable",
+    "windows": "beta",
+    "linux": "stable"
+  },
   "description": "Add a folder or files from a RustFS bucket to a collection, the same way as File Import.",
   "category": "other",
   "tags": ["files", "storage", "rustfs"],

@@ -46,6 +46,7 @@ export function App({ client, phone }: { client: NodeClient; phone?: PhonePlatfo
     <ClientProvider client={client}>
       <CapabilitiesProvider value={phone ? {
         readOnly: true,
+        platform: "ios",
         pluginUrl: (id, entry) => `oikome-plugin://localhost/plugins/${encodeURIComponent(id)}/${entry}`,
       } : { readOnly: false }}>
         <ToastProvider>

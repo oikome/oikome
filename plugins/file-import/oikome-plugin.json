@@ -2,7 +2,13 @@
   "id": "file-import",
   "name": "File Import",
   "by": "Oikome",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "minAppVersion": "0.1.0",
+  "platforms": {
+    "macos": "stable",
+    "windows": "beta",
+    "linux": "stable"
+  },
   "description": "Add a folder or files to a collection. A folder can become a collection of its own.",
   "category": "notes",
   "tags": ["files", "import"],

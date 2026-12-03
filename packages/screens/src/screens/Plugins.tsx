@@ -18,7 +18,7 @@ import {
   Tile,
   useToast,
 } from "@oikome/ui";
-import type { Plugin, SpaceSummary } from "@oikome/client";
+import type { Plugin, PluginPlatform, SpaceSummary } from "@oikome/client";
 import { loadPreview } from "../content";
 import type { View } from "../content";
 import { inLanguage, previewColumnTypes } from "../plugins";
@@ -74,8 +74,19 @@ function fits(plugin: Plugin, holds: Holds | undefined): boolean {
   return (plugin.shape === "any" || plugin.shape === holds.view) && plugin.columns.every((c) => holds.columns.has(c));
 }
 
+function PluginName({ plugin, platform }: { plugin: Plugin; platform?: PluginPlatform }) {
+  return (
+    <span className="screen-plugin-name__name">
+      {plugin.name}
+      {platform && plugin.platforms[platform] === "beta" && <span className="oik-tag screen-tag-inline">{s.beta}</span>}
+    </span>
+  );
+}
+
 export function Plugins() {
   const client = useClient();
+  const node = useLoad(() => client.nodeInfo(), []);
+  const platform = node.data?.platform as PluginPlatform | undefined;
   const plugins = useLoad(async () => (await client.listPlugins()).map(inLanguage), []);
   const registry = useLoad(async () => {
     const catalog = await client.listRegistryPlugins();
@@ -171,7 +182,7 @@ export function Plugins() {
                       <span className="screen-plugin-name">
                         <Tile icon={group.icon} tone="stone" />
                         <span className="screen-plugin-name__text">
-                          <span className="screen-plugin-name__name">{plugin.name}</span>
+                          <PluginName plugin={plugin} platform={platform} />
                           <span className="screen-plugin-name__by">
                             {s.by(plugin.by)}{plugin.category ? ` · ${categoryName(plugin.category)}` : ""}
                           </span>
@@ -220,7 +231,7 @@ export function Plugins() {
                 <span className="screen-plugin-name">
                   <Tile icon="plugin" tone="sage" />
                   <span className="screen-plugin-name__text">
-                    <span className="screen-plugin-name__name">{plugin.name}</span>
+                    <PluginName plugin={plugin} platform={platform} />
                     <span className="screen-plugin-name__by">{s.by(plugin.by)}</span>
                   </span>
                 </span>
@@ -263,7 +274,7 @@ export function Plugins() {
                 <span className="screen-plugin-name">
                   <Tile icon="plugin" tone="sage" />
                   <span className="screen-plugin-name__text">
-                    <span className="screen-plugin-name__name">{entry.plugin.name}</span>
+                    <PluginName plugin={entry.plugin} platform={platform} />
                     <span className="screen-plugin-name__by">{s.by(entry.plugin.by)}</span>
                   </span>
                 </span>

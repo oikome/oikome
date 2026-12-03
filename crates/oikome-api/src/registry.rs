@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::Digest;
 
-use crate::plugins::{read_manifest, safe_path, Files};
+use crate::plugins::{compatible_here, read_manifest, safe_path, Files};
 use crate::{
     Api, ApiError, Caller, Empty, Plugin, PluginCatalog, PluginCategory, RegistryPlugin,
     RegistryPluginRef,
@@ -188,16 +188,21 @@ impl Api {
         let mut out = Vec::new();
         for entry in entries {
             let mut plugin = entry.plugin;
-            if let Ok(installed) = self.installed_plugin(&plugin.id) {
+            let compatible = compatible_here(&plugin);
+            let mut installed = false;
+            if let Ok(record) = self.installed_plugin(&plugin.id) {
+                installed = true;
                 plugin.installed = true;
-                plugin.collections = installed.plugin().collections;
+                plugin.collections = record.plugin().collections;
             }
-            out.push(RegistryPlugin {
-                plugin,
-                download: entry.download,
-                sha256: entry.sha256,
-                bytes: entry.bytes,
-            });
+            if installed || compatible {
+                out.push(RegistryPlugin {
+                    plugin,
+                    download: entry.download,
+                    sha256: entry.sha256,
+                    bytes: entry.bytes,
+                });
+            }
         }
         Ok(PluginCatalog {
             plugins: out,

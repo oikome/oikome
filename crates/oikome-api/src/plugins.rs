@@ -37,7 +37,8 @@ use crate::{
     encode_rows, now_ms, Api, ApiError, Caller, Empty, ErrorCode, InstallPlugin,
     McpClientCapability, McpClientConfig, McpConfigFormat, Plugin, PluginCapabilities,
     PluginCapabilityText, PluginCardCapability, PluginCollections, PluginColumn, PluginFolder,
-    PluginRead, PluginRef, PluginShape, PluginText, Rows, SourceKind,
+    PluginPlatform, PluginRead, PluginRef, PluginShape, PluginSupport, PluginText, Rows,
+    SourceKind,
 };
 
 /// The bridge every plugin page loads first (`/plugins/sdk.js`).
@@ -146,13 +147,61 @@ const BUILT_IN: [&[(&str, &[u8])]; 9] = [
     )],
 ];
 
+struct ManifestPlatforms(BTreeMap<PluginPlatform, PluginSupport>);
+
+impl<'de> Deserialize<'de> for ManifestPlatforms {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use serde::de::Error as _;
+
+        let values = BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?;
+        let mut platforms = BTreeMap::new();
+        for (name, value) in values {
+            let platform = serde_json::from_value(serde_json::Value::String(name.clone()))
+                .map_err(|_| {
+                    D::Error::custom(format!(
+                        "platforms.{name}: unsupported system {name}; expected macos, windows, linux, ios, android or harmonyos"
+                    ))
+                })?;
+            let support = serde_json::from_value(value.clone()).map_err(|_| {
+                D::Error::custom(format!(
+                    "platforms.{name}: unsupported value {value}; expected stable or beta"
+                ))
+            })?;
+            platforms.insert(platform, support);
+        }
+        Ok(Self(platforms))
+    }
+}
+
+fn desktop_platforms() -> BTreeMap<PluginPlatform, PluginSupport> {
+    [
+        PluginPlatform::Macos,
+        PluginPlatform::Windows,
+        PluginPlatform::Linux,
+    ]
+    .into_iter()
+    .map(|platform| (platform, PluginSupport::Stable))
+    .collect()
+}
+
+fn default_manifest_platforms() -> ManifestPlatforms {
+    ManifestPlatforms(desktop_platforms())
+}
+
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Manifest {
     id: String,
     name: String,
     by: String,
     version: String,
+    #[serde(default)]
+    min_app_version: Option<String>,
+    #[serde(default = "default_manifest_platforms")]
+    platforms: ManifestPlatforms,
     #[serde(default)]
     description: String,
     #[serde(default)]
@@ -231,6 +280,10 @@ pub(crate) struct Installed {
     name: String,
     by: String,
     version: String,
+    #[serde(default)]
+    min_app_version: Option<String>,
+    #[serde(default = "desktop_platforms")]
+    platforms: BTreeMap<PluginPlatform, PluginSupport>,
     description: String,
     #[serde(default)]
     category: Option<String>,
@@ -295,6 +348,14 @@ impl Installed {
             name: self.name.clone(),
             by: self.by.clone(),
             version: self.version.clone(),
+            min_app_version: current
+                .as_ref()
+                .map(|plugin| plugin.min_app_version.clone())
+                .unwrap_or_else(|| self.min_app_version.clone()),
+            platforms: current
+                .as_ref()
+                .map(|plugin| plugin.platforms.clone())
+                .unwrap_or_else(|| self.platforms.clone()),
             description: self.description.clone(),
             category: current
                 .as_ref()
@@ -344,6 +405,22 @@ fn valid_id(id: &str) -> bool {
         && id
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn version_parts(value: &str) -> Option<[u64; 3]> {
+    let parts: Vec<&str> = value.split('.').collect();
+    if parts.len() != 3
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || !part.chars().all(|c| c.is_ascii_digit()))
+    {
+        return None;
+    }
+    let mut version = [0; 3];
+    for (into, part) in version.iter_mut().zip(parts) {
+        *into = part.parse().ok()?;
+    }
+    Some(version)
 }
 
 /// A path inside a plugin: plain names (letters, digits, `.`, `_`, `-`), not
@@ -432,6 +509,26 @@ pub(crate) fn read_manifest(bytes: &[u8], built_in: bool) -> Result<Plugin, ApiE
             "the plugin's id must be lowercase letters, digits and -, starting with a letter, up to 40",
         ));
     }
+    if m.platforms.0.is_empty() {
+        return Err(unfit(
+            "the plugin's platforms must name at least one supported system",
+        ));
+    }
+    let min_app_version = m
+        .min_app_version
+        .as_deref()
+        .map(|version| field(version, "minAppVersion", 20, true))
+        .transpose()?;
+    if min_app_version
+        .as_deref()
+        .is_some_and(|version| version_parts(version).is_none())
+    {
+        return Err(unfit(format!(
+            "the plugin's minAppVersion must be three numeric parts, such as 0.3.0; got {:?}",
+            min_app_version.as_deref().unwrap_or_default()
+        )));
+    }
+    let platforms = m.platforms.0;
     let name = field(&m.name, "name", 60, true)?;
     let category = m
         .category
@@ -616,6 +713,8 @@ pub(crate) fn read_manifest(bytes: &[u8], built_in: bool) -> Result<Plugin, ApiE
         name,
         by: field(&m.by, "maker", 60, true)?,
         version,
+        min_app_version,
+        platforms,
         description: field(&m.description, "description", 300, false)?,
         category,
         tags,
@@ -645,6 +744,40 @@ fn unfit(detail: impl Into<String>) -> ApiError {
     ApiError::invalid(detail.clone())
         .because("plugin_invalid")
         .with("detail", detail)
+}
+
+fn node_platform() -> Option<PluginPlatform> {
+    match std::env::consts::OS {
+        "macos" => Some(PluginPlatform::Macos),
+        "windows" => Some(PluginPlatform::Windows),
+        "linux" => Some(PluginPlatform::Linux),
+        _ => None,
+    }
+}
+
+fn ensure_compatible(plugin: &Plugin) -> Result<(), ApiError> {
+    if !node_platform().is_some_and(|platform| plugin.platforms.contains_key(&platform)) {
+        return Err(ApiError::invalid(
+            "this plugin does not support this data center's operating system",
+        )
+        .because("plugin_unsupported_platform"));
+    }
+    if let Some(required) = &plugin.min_app_version {
+        let current = version_parts(env!("CARGO_PKG_VERSION"))
+            .expect("the application's own version is major.minor.patch");
+        if version_parts(required).is_some_and(|required| required > current) {
+            return Err(
+                ApiError::invalid(format!("this plugin needs Oikome {required} or newer"))
+                    .because("plugin_needs_newer_app")
+                    .with("version", required),
+            );
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn compatible_here(plugin: &Plugin) -> bool {
+    ensure_compatible(plugin).is_ok()
 }
 
 /// The files of a plugin folder on this computer, checked: no links, no
@@ -750,6 +883,9 @@ impl Api {
         self.ensure_built_ins()?;
         for installed in self.installed()? {
             let package = installed.plugin();
+            if !compatible_here(&package) {
+                continue;
+            }
             if let Some(source) = package
                 .capabilities
                 .sources
@@ -867,7 +1003,10 @@ impl Api {
                 continue;
             };
             let plugin = read_manifest(bytes, true)?;
-            if removed.contains(&plugin.id) || self.installed_plugin(&plugin.id).is_ok() {
+            if !compatible_here(&plugin)
+                || removed.contains(&plugin.id)
+                || self.installed_plugin(&plugin.id).is_ok()
+            {
                 continue;
             }
             let files = files
@@ -924,7 +1063,7 @@ impl Api {
                 continue;
             };
             let plugin = read_manifest(bytes, true)?;
-            if !installed.iter().any(|p| p.id == plugin.id) {
+            if compatible_here(&plugin) && !installed.iter().any(|p| p.id == plugin.id) {
                 out.push(plugin);
             }
         }
@@ -1058,6 +1197,7 @@ impl Api {
 
     /// Install already validated package files through the common lifecycle.
     pub(crate) fn install_package(&self, plugin: Plugin, files: Files) -> Result<Plugin, ApiError> {
+        ensure_compatible(&plugin)?;
         let existing = self.installed_plugin(&plugin.id).ok();
         if existing.is_none() && self.installed()?.len() >= MAX_INSTALLED {
             return Err(ApiError::invalid(format!(
@@ -1101,6 +1241,8 @@ impl Api {
             name: plugin.name,
             by: plugin.by,
             version: plugin.version,
+            min_app_version: plugin.min_app_version,
+            platforms: plugin.platforms,
             description: plugin.description,
             category: plugin.category,
             tags: plugin.tags,
@@ -1313,6 +1455,9 @@ impl Api {
         self.ensure_built_ins()?;
         let mut formats = crate::in_place::PreviewFormats::new();
         for plugin in self.installed()? {
+            if !compatible_here(&plugin.plugin()) {
+                continue;
+            }
             for preview in plugin.capabilities().preview {
                 if preview.entry.is_none() {
                     continue;
@@ -1333,6 +1478,9 @@ impl Api {
     ) -> Result<Option<crate::previews::Previewer>, ApiError> {
         self.ensure_built_ins()?;
         for plugin in self.installed()? {
+            if !compatible_here(&plugin.plugin()) {
+                continue;
+            }
             for preview in plugin.capabilities().preview {
                 let Some(entry) = preview.entry else {
                     continue;
@@ -1584,6 +1732,44 @@ mod tests {
             html.starts_with("<!doctype html><HTML lang=en><Head><script src=\"/plugins/sdk.js\">")
         );
         assert!(with_sdk("<p>no head</p>").starts_with("<script src=\"/plugins/sdk.js\"></script>"));
+    }
+
+    fn manifest(fields: &str) -> Vec<u8> {
+        format!(
+            r#"{{"id":"test","name":"Test","by":"Sam","version":"1.0.0",
+                "capabilities":{{"mcpClients":[{{"id":"example","name":"Example","command":"example {{url}} {{token}}"}}]}}{fields}}}"#
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn old_manifests_support_the_desktop_systems() {
+        let plugin = read_manifest(&manifest(""), false).unwrap();
+        assert_eq!(plugin.min_app_version, None);
+        assert_eq!(plugin.platforms, desktop_platforms());
+        assert!(plugin
+            .platforms
+            .values()
+            .all(|support| *support == PluginSupport::Stable));
+    }
+
+    #[test]
+    fn invalid_platforms_and_minimum_versions_are_refused() {
+        for (fields, detail) in [
+            (
+                r#", "platforms": {"freebsd":"stable"}"#,
+                "platforms.freebsd",
+            ),
+            (r#", "platforms": {"macos":"preview"}"#, "platforms.macos"),
+            (r#", "platforms": {}"#, "platforms"),
+            (r#", "minAppVersion": "1.2""#, "minAppVersion"),
+            (r#", "minAppVersion": "1.2.x""#, "minAppVersion"),
+            (r#", "minAppVersion": "1.2.3.4""#, "minAppVersion"),
+        ] {
+            let error = read_manifest(&manifest(fields), false).unwrap_err();
+            assert_eq!(error.reason.as_deref(), Some("plugin_invalid"));
+            assert!(error.message.contains(detail), "{}: {error}", error.message);
+        }
     }
 
     #[test]

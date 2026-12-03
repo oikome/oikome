@@ -2017,6 +2017,70 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
 }
 
 #[tokio::test]
+async fn plugin_platform_and_minimum_version_are_enforced() {
+    let n = node();
+    let (current, unsupported) = match std::env::consts::OS {
+        "macos" => ("macos", "windows"),
+        "windows" => ("windows", "macos"),
+        "linux" => ("linux", "macos"),
+        other => panic!("this test needs a supported desktop system, not {other}"),
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().to_string_lossy().into_owned();
+    std::fs::write(folder.path().join("index.html"), "<html></html>").unwrap();
+    let mut manifest = serde_json::json!({
+        "id": "compatibility-card",
+        "name": "Compatibility card",
+        "by": "Sam",
+        "version": "1.0.0",
+        "reads": {"what": "Anything", "shape": "any"}
+    });
+    std::fs::write(
+        folder.path().join("oikome-plugin.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let install = || InstallPlugin {
+        built_in: None,
+        path: Some(path.clone()),
+    };
+    let installed = n.api.install_plugin(&OWNER, install()).await.unwrap();
+    assert_eq!(installed.platforms.len(), 3);
+    assert!(installed
+        .platforms
+        .values()
+        .all(|support| *support == PluginSupport::Stable));
+
+    manifest["platforms"] =
+        serde_json::from_str(&format!(r#"{{"{unsupported}":"beta"}}"#)).unwrap();
+    std::fs::write(
+        folder.path().join("oikome-plugin.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let error = n.api.install_plugin(&OWNER, install()).await.unwrap_err();
+    assert_eq!(error.reason.as_deref(), Some("plugin_unsupported_platform"));
+    let listed = n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
+    assert!(listed
+        .iter()
+        .any(|plugin| plugin.id == "compatibility-card" && plugin.installed));
+
+    manifest["platforms"] = serde_json::from_str(&format!(r#"{{"{current}":"stable"}}"#)).unwrap();
+    manifest["minAppVersion"] = serde_json::Value::String("999.0.0".into());
+    std::fs::write(
+        folder.path().join("oikome-plugin.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let error = n.api.install_plugin(&OWNER, install()).await.unwrap_err();
+    assert_eq!(error.reason.as_deref(), Some("plugin_needs_newer_app"));
+    assert_eq!(
+        error.params.get("version").map(String::as_str),
+        Some("999.0.0")
+    );
+}
+
+#[tokio::test]
 async fn a_saved_plugin_card_recovers_its_collection_grant() {
     let n = node();
     notes(&n).await;
@@ -6596,6 +6660,18 @@ async fn official_registry_packages_are_verified_before_installation() {
         "../../../../plugins/photo-memories/oikome-plugin.json"
     ))
     .unwrap();
+    let unsupported = match std::env::consts::OS {
+        "macos" => "windows",
+        "windows" | "linux" => "macos",
+        other => panic!("this test needs a supported desktop system, not {other}"),
+    };
+    let mut unsupported_manifest = manifest.clone();
+    unsupported_manifest["id"] = serde_json::Value::String("unsupported-card".into());
+    unsupported_manifest["platforms"] =
+        serde_json::from_str(&format!(r#"{{"{unsupported}":"stable"}}"#)).unwrap();
+    let mut future_manifest = manifest.clone();
+    future_manifest["id"] = serde_json::Value::String("future-card".into());
+    future_manifest["minAppVersion"] = serde_json::Value::String("999.0.0".into());
     let index = serde_json::to_vec(&serde_json::json!({
         "schemaVersion": 1,
         "categories": [{"id": "finance", "names": {"en": "Finance", "zh-Hans": "财务"}}],
@@ -6608,6 +6684,18 @@ async fn official_registry_packages_are_verified_before_installation() {
             },
             {
                 "manifest": bad_manifest,
+                "download": format!("http://{address}/spending-by-category.zip"),
+                "sha256": "0".repeat(64),
+                "bytes": package.len()
+            },
+            {
+                "manifest": unsupported_manifest,
+                "download": format!("http://{address}/spending-by-category.zip"),
+                "sha256": "0".repeat(64),
+                "bytes": package.len()
+            },
+            {
+                "manifest": future_manifest,
                 "download": format!("http://{address}/spending-by-category.zip"),
                 "sha256": "0".repeat(64),
                 "bytes": package.len()
@@ -6669,7 +6757,7 @@ async fn official_registry_packages_are_verified_before_installation() {
             &OWNER,
             RegistryPluginRef {
                 id: "spending-by-category".into(),
-                version: "1.0.0".into(),
+                version: "1.0.1".into(),
             },
         )
         .await
@@ -6689,7 +6777,7 @@ async fn official_registry_packages_are_verified_before_installation() {
             &OWNER,
             RegistryPluginRef {
                 id: "photo-memories".into(),
-                version: "1.0.0".into(),
+                version: "1.0.1".into(),
             },
         )
         .await

@@ -3494,8 +3494,8 @@ test("Notion network access is confirmed, paused and revoked through the app", a
   await expect(settings).toContainText("api.notion.com");
   await expect(settings).toContainText("Notion file storage");
   await capture("plugin-settings");
-  await settings.getByRole("button", { name: "Stop Network Access" }).click();
-  await page.getByRole("dialog", { name: "Stop Notion from connecting?" }).getByRole("button", { name: "Stop Network Access" }).click();
+  await settings.getByRole("button", { name: "Revoke Network Access" }).click();
+  await page.getByRole("dialog", { name: "Revoke network access for Notion?" }).getByRole("button", { name: "Revoke Network Access" }).click();
 
   await page.goto(`${base}/sources`);
   const row = page.locator("tbody tr", { hasText: "notion-network-test" });

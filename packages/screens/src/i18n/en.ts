@@ -180,12 +180,12 @@ export const en = {
       allowAction: "Allow…",
       allowed: "Network access allowed",
       required: "Network access needs your approval",
-      stop: "Stop Network Access",
-      stopTitle: (name: string) => `Stop ${name} from connecting?`,
-      stopBody:
-        "All its data sources pause. Existing files stay. An active sync stops and its unfinished batch is discarded.",
-      stopped: (name: string) => `Stopped ${name} from connecting to the network.`,
+      stop: "Revoke Network Access",
+      stopTitle: (name: string) => `Revoke network access for ${name}?`,
+      stopBody: "Its data sources pause, and a sync in progress stops. Files already synced stay.",
+      stopped: (name: string) => `Revoked network access for ${name}.`,
       sourceRequired: (name: string) => `Allow ${name} to connect to the network before this source can sync again.`,
+      sourceRequiredBody: "Files already synced stay where they are.",
     },
   },
 

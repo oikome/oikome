@@ -210,7 +210,7 @@ export function SourceDetail({ name }: { name: string }) {
       {source.networkRequired && (
         <Banner
           title={strings.plugins.network.sourceRequired("Notion")}
-          body={strings.plugins.network.stopBody}
+          body={strings.plugins.network.sourceRequiredBody}
           action={<AllowNotionNetwork source={source.name} onAllowed={reload} />}
         />
       )}

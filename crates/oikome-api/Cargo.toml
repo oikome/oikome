@@ -15,7 +15,6 @@ oikome-engine = { path = "../oikome-engine" }
 oikome-identity = { path = "../oikome-identity" }
 oikome-network = { path = "../oikome-network" }
 oikome-node = { path = "../oikome-node" }
-oikome-plugin-notion = { path = "../../plugins/notion/connector" }
 oikome-protocol = { path = "../oikome-protocol" }
 oikome-sandbox = { path = "../oikome-sandbox" }
 oikome-semantic = { path = "../oikome-semantic" }
@@ -58,7 +57,11 @@ ts-rs = { workspace = true }
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", default-features = false, features = ["fs", "std", "system"] }
 
+[build-dependencies]
+wit-component = "0.263"
+
 [dev-dependencies]
+oikome-plugin-notion = { path = "../../plugins/notion/connector" }
 image = { workspace = true }
 # DuckDB's settings for a test node that loads extensions (datasets, PR 31).
 oikome-engine-duckdb = { path = "../oikome-engine-duckdb" }

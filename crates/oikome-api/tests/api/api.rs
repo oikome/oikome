@@ -10291,3 +10291,188 @@ async fn an_owner_device_reads_but_every_owner_method_refuses_it() {
     let spaces = n.api.list_spaces(&OWNER, Empty {}).await.unwrap();
     assert!(!spaces.iter().any(|s| s.name == "more"));
 }
+
+#[tokio::test]
+async fn plugin_network_consent_covers_upgrades_secret_bindings_and_source_pauses() {
+    let n = node();
+    let notion = n
+        .api
+        .list_plugins(&OWNER, Empty {})
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|plugin| plugin.id == "notion")
+        .unwrap();
+    assert!(!notion.network.as_ref().unwrap().allowed);
+    assert!(notion.network.as_ref().unwrap().required);
+    let allowed = n
+        .api
+        .set_plugin_network(
+            &OWNER,
+            SetPluginNetwork {
+                id: "notion".into(),
+                allowed: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(allowed.network.as_ref().unwrap().allowed);
+
+    notes(&n).await;
+    n.catalog
+        .add_source_to_target(
+            "notion-consent",
+            "notes",
+            oikome_catalog::SourceTarget {
+                table: None,
+                plugin: Some("notion".into()),
+                capability: Some("notion".into()),
+            },
+            serde_json::json!({"kind": "notion", "roots": [], "folder": ""}),
+            None,
+        )
+        .unwrap();
+    n.catalog.set_source_paused("notion-consent", true).unwrap();
+    let source = n
+        .api
+        .list_sources(&OWNER, Empty {})
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|source| source.name == "notion-consent")
+        .unwrap();
+    assert!(source.paused);
+    assert!(!source.network_required);
+    n.engines.plugin_network().revoke("notion").unwrap();
+    let source = n
+        .api
+        .list_sources(&OWNER, Empty {})
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|source| source.name == "notion-consent")
+        .unwrap();
+    assert!(source.paused);
+    assert!(source.network_required);
+    let refused = n
+        .api
+        .pull_source(
+            &OWNER,
+            SourceRef {
+                source: "notion-consent".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.reason.as_deref(), Some("plugin_network_required"));
+
+    let folder = tempfile::tempdir().unwrap();
+    let wasm = std::fs::read(n.catalog.oikome_dir().join("plugins/notion/connector.wasm")).unwrap();
+    std::fs::write(folder.path().join("connector.wasm"), wasm).unwrap();
+    let manifest = |version: &str, domains: &str, secret: &str| {
+        format!(
+            r#"{{"id":"test-net","name":"Test Net","by":"Sam","version":"{version}",
+            "network":{{"domains":[{domains}],"secrets":[{{"id":"token","domains":[{secret}]}}]}},
+            "capabilities":{{"sources":[{{"id":"notion","name":"Test","kind":"notion","entry":"connector.wasm"}}]}}}}"#
+        )
+    };
+    std::fs::write(
+        folder.path().join("oikome-plugin.json"),
+        manifest("1.0.0", "\"api.test\"", "\"api.test\""),
+    )
+    .unwrap();
+    let path = folder.path().to_string_lossy().into_owned();
+    n.api
+        .install_plugin(
+            &OWNER,
+            InstallPlugin {
+                built_in: None,
+                path: Some(path.clone()),
+            },
+        )
+        .await
+        .unwrap();
+    n.api
+        .set_plugin_network(
+            &OWNER,
+            SetPluginNetwork {
+                id: "test-net".into(),
+                allowed: true,
+            },
+        )
+        .await
+        .unwrap();
+    std::fs::write(
+        folder.path().join("oikome-plugin.json"),
+        manifest("1.0.1", "\"api.test\"", "\"api.test\""),
+    )
+    .unwrap();
+    n.api
+        .install_plugin(
+            &OWNER,
+            InstallPlugin {
+                built_in: None,
+                path: Some(path.clone()),
+            },
+        )
+        .await
+        .unwrap();
+    std::fs::write(
+        folder.path().join("oikome-plugin.json"),
+        manifest("1.1.0", "\"api.test\",\"files.test\"", "\"api.test\""),
+    )
+    .unwrap();
+    n.api
+        .install_plugin(
+            &OWNER,
+            InstallPlugin {
+                built_in: None,
+                path: Some(path.clone()),
+            },
+        )
+        .await
+        .unwrap();
+    let plugin = n
+        .api
+        .list_plugins(&OWNER, Empty {})
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|plugin| plugin.id == "test-net")
+        .unwrap();
+    assert!(plugin.network.as_ref().unwrap().required);
+    n.api
+        .set_plugin_network(
+            &OWNER,
+            SetPluginNetwork {
+                id: "test-net".into(),
+                allowed: true,
+            },
+        )
+        .await
+        .unwrap();
+    std::fs::write(
+        folder.path().join("oikome-plugin.json"),
+        manifest("1.1.1", "\"api.test\",\"files.test\"", "\"files.test\""),
+    )
+    .unwrap();
+    n.api
+        .install_plugin(
+            &OWNER,
+            InstallPlugin {
+                built_in: None,
+                path: Some(path),
+            },
+        )
+        .await
+        .unwrap();
+    let plugin = n
+        .api
+        .list_plugins(&OWNER, Empty {})
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|plugin| plugin.id == "test-net")
+        .unwrap();
+    assert!(plugin.network.as_ref().unwrap().required);
+}

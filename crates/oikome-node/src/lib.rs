@@ -42,6 +42,7 @@ pub mod inplace;
 pub mod knowledge;
 mod lance;
 pub mod metadata;
+pub mod plugin_network;
 pub mod publish;
 pub mod registry;
 pub mod result;
@@ -54,6 +55,7 @@ pub mod sources;
 pub mod storage;
 pub mod subscribe;
 mod system_catalog;
+mod wasm_sources;
 
 pub use access_log::{
     AccessCount, AccessEntry, AccessLog, AccessLogError, AccessQuery, AccessRecord, Outcome,
@@ -62,6 +64,7 @@ pub use acl::principal_access;
 pub use capability::{query_spaces, IssuedToken};
 pub use error::SessionError;
 pub use metadata::{CollectionMetadata, ColumnMetadata, TableDetail, TableMetadata};
+pub use plugin_network::{PluginCancellation, PluginNetwork, PluginSecrets};
 pub use publish::{spawn_publisher, PublishReport, PublishedTable};
 pub use registry::{EngineRegistry, NodeConfig};
 pub use result::QueryResult;

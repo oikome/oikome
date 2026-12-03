@@ -14,7 +14,6 @@ knowledge = [
     "engine-duckdb",
     "dep:pdf-extract",
     "dep:sha2",
-    "dep:reqwest",
     "dep:flate2",
 ]
 # Meaning search: a local embedding model, downloaded only when the owner asks.
@@ -38,13 +37,14 @@ oikome-federation = { path = "../oikome-federation" }
 oikome-identity = { path = "../oikome-identity" }
 oikome-network = { path = "../oikome-network" }
 oikome-plugin-flomo = { path = "../../plugins/flomo/connector" }
-oikome-plugin-notion = { path = "../../plugins/notion/connector" }
 oikome-semantic = { path = "../oikome-semantic" }
+oikome-sandbox = { path = "../oikome-sandbox" }
 oikome-storage = { path = "../oikome-storage" }
 oikome-vfs = { path = "../oikome-vfs" }
 # Iceberg manifest lists and manifests of datasets in folders (PR 31); the
 # version Iceberg already brings (Apache-2.0), as in oikome-backup.
 apache-avro = { version = "0.21", features = ["snappy", "zstandard"] }
+async-trait = { workspace = true }
 arrow-array = { workspace = true }
 arrow-cast = { workspace = true }
 arrow-schema = { workspace = true }
@@ -73,7 +73,7 @@ candle-transformers = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
 # Downloads the owner asks for (a model, the lance extension); the same
 # reqwest and TLS stack as oikome-vfs.
-reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
 sha2 = { workspace = true, optional = true }
 # Unpacking the lance extension; the pure-Rust back end zip already uses.
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"], optional = true }
@@ -89,6 +89,8 @@ candle-transformers = { workspace = true, optional = true, features = ["metal"] 
 windows-native-keyring-store = { version = "=1.1.0", default-features = false }
 
 [dev-dependencies]
+oikome-api = { path = "../oikome-api" }
+oikome-plugin-notion = { path = "../../plugins/notion/connector" }
 async-trait = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 base64 = { workspace = true }
@@ -101,4 +103,7 @@ reqwest = { version = "0.12", default-features = false }
 sha2 = { workspace = true }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+rcgen = { workspace = true }
+rustls = { workspace = true }
+tokio-rustls = "0.26"
 tempfile = { workspace = true }

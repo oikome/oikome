@@ -29,6 +29,7 @@ use zeroize::Zeroizing;
 
 use crate::compute::ComputeScheduler;
 use crate::error::SessionError;
+use crate::plugin_network::PluginNetwork;
 use crate::secrets::{default_backend, SecretBackend, SecretKind};
 use crate::snapshot::HashCache;
 use crate::storage::StorageSecrets;
@@ -92,6 +93,8 @@ pub struct EngineRegistry {
     storage_secrets: StorageSecrets,
     secret_backend: OnceLock<Arc<dyn SecretBackend>>,
     file_progress: Mutex<HashMap<String, FileProgress>>,
+    /// The network boundary shared by every source plugin on this node.
+    plugin_network: Arc<PluginNetwork>,
     /// Peers' compute tasks on this node (§12).
     compute: ComputeScheduler,
     /// Where downloaded AI models are kept.
@@ -140,7 +143,7 @@ impl EngineRegistry {
             let _ = identity.set(id);
         }
         Ok(Self {
-            catalog,
+            catalog: catalog.clone(),
             duckdb,
             #[cfg(feature = "engine-duckdb")]
             duckdb_config: config.duckdb.clone(),
@@ -158,9 +161,15 @@ impl EngineRegistry {
                 .map(OnceLock::from)
                 .unwrap_or_default(),
             file_progress: Mutex::new(HashMap::new()),
+            plugin_network: PluginNetwork::new(&catalog.oikome_dir()),
             compute: ComputeScheduler::default(),
             models_dir,
         })
+    }
+
+    /// The network policy, consent store and cancellation registry.
+    pub fn plugin_network(&self) -> Arc<PluginNetwork> {
+        self.plugin_network.clone()
     }
 
     pub fn file_progress(&self, name: &str) -> Option<FileProgress> {

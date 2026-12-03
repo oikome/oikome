@@ -28,9 +28,11 @@ use std::time::Duration;
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
 
+pub mod source;
+
 mod bindings {
     wasmtime::component::bindgen!({
-        path: "wit",
+        path: "wit/preview.wit",
         world: "preview",
     });
 }

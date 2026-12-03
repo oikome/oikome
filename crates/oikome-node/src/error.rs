@@ -80,6 +80,9 @@ pub enum SessionError {
     #[error("{0}")]
     NotionTokenRejected(String),
 
+    #[error("plugin network access is required: {0}")]
+    PluginNetworkRequired(String),
+
     #[error("space '{0}' is read-only (ACCESS = 'readonly'); write through the space that owns its location")]
     ReadOnlySpace(String),
 

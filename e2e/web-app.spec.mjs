@@ -3447,3 +3447,63 @@ test("the style picked in Settings applies at once and is kept", async () => {
   await page.getByRole("radio", { name: "Ink" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "ink");
 });
+
+
+test("Notion network access is confirmed, paused and revoked through the app", async () => {
+  if (!(await page.context().cookies()).length) await page.goto(loginLink());
+  const screenshots = join("test-results", "plugin-network");
+  mkdirSync(screenshots, { recursive: true });
+  const capture = async (name) => {
+    for (const theme of ["ink", "bold"]) {
+      for (const [width, height, device] of [[1280, 900, "desktop"], [390, 844, "mobile"]]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate((theme) => {
+          localStorage.setItem("oikome.theme", theme);
+          document.documentElement.dataset.theme = theme;
+        }, theme);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(screenshots, `${name}-${theme}-${device}.png`) });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+  };
+  await page.goto(`${base}/sources`);
+  await page.locator(".screen-source-kind").filter({ hasText: "Notion" }).click();
+  let consent = page.getByRole("dialog", { name: "Allow Notion to connect to these sites?" });
+  await expect(consent).toBeVisible();
+  await expect(consent).toContainText("api.notion.com");
+  await expect(consent).toContainText("Notion file storage");
+  await expect(consent).toContainText("Your token is sent only to api.notion.com");
+  await capture("confirmation");
+  await consent.getByRole("button", { name: "Deny" }).click();
+  expect((await api("list_sources")).some((source) => source.kind === "notion")).toBe(false);
+
+  await page.locator(".screen-source-kind").filter({ hasText: "Notion" }).click();
+  consent = page.getByRole("dialog", { name: "Allow Notion to connect to these sites?" });
+  await consent.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(page.getByLabel("Internal connection API token")).toBeVisible();
+  const added = await api("add_notion_source", {
+    token: "synthetic-test-token",
+    roots: [{ id: "a".repeat(32), kind: "page" }],
+    newSpace: "notion-network-test",
+  });
+  await page.goto(`${base}/plugins`);
+  await page.getByRole("button", { name: "Settings: Notion" }).click();
+  let settings = page.getByRole("dialog", { name: "Notion" });
+  await expect(settings).toContainText("Sites it can connect to");
+  await expect(settings).toContainText("api.notion.com");
+  await expect(settings).toContainText("Notion file storage");
+  await capture("plugin-settings");
+  await settings.getByRole("button", { name: "Revoke Network Access" }).click();
+  await page.getByRole("dialog", { name: "Revoke network access for Notion?" }).getByRole("button", { name: "Revoke Network Access" }).click();
+
+  await page.goto(`${base}/sources`);
+  const row = page.locator("tbody tr", { hasText: "notion-network-test" });
+  await expect(row).toContainText("Allow Notion to connect to the network before this source can sync again.");
+  await capture("source-paused");
+  await page.goto(`${base}/sources/${added.name}`);
+  await expect(page.getByText("Allow Notion to connect to the network before this source can sync again.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sync Now" })).toBeDisabled();
+  await api("remove_source", { source: added.name });
+  await api("drop_space", { space: "notion-network-test" }).catch(() => {});
+});

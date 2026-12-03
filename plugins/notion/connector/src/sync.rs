@@ -18,8 +18,18 @@ use crate::discovery::*;
 use crate::markdown::*;
 use crate::paths::*;
 
+/// One pull before the native or component adapter chooses its file handles.
+pub struct PullOutput {
+    pub writes: Vec<ProducedFile>,
+    pub moves: Vec<FileMove>,
+    pub paths: Vec<String>,
+    pub cursor: Option<String>,
+    pub complete: bool,
+}
+
+#[cfg(feature = "native")]
 #[async_trait]
-impl FileConnector for NotionSource {
+impl FileConnector for NotionSource<NotionClient> {
     fn kind(&self) -> &'static str {
         KIND
     }
@@ -33,6 +43,34 @@ impl FileConnector for NotionSource {
         cursor: Option<&str>,
         progress: &(dyn Fn(FileProgress) + Send + Sync),
     ) -> Result<FilePull, ConnectError> {
+        let mut output = CollectOutput::default();
+        let pulled = self
+            .pull_output_with_progress(cursor, progress, &mut output)
+            .await?;
+        Ok(FilePull {
+            writes: pulled
+                .writes
+                .into_iter()
+                .map(|file| FileWrite {
+                    path: file.path,
+                    bytes: file.bytes,
+                })
+                .collect(),
+            moves: pulled.moves,
+            paths: pulled.paths,
+            cursor: pulled.cursor,
+            complete: pulled.complete,
+        })
+    }
+}
+
+impl<T: NotionTransport> NotionSource<T> {
+    pub async fn pull_output_with_progress(
+        &self,
+        cursor: Option<&str>,
+        progress: &(dyn Fn(FileProgress) + Send + Sync),
+        output: &mut dyn FileOutput,
+    ) -> Result<PullOutput, ConnectError> {
         let progress = Some(progress);
         if self.roots.is_empty() {
             return Err(ConnectError::Config("choose Notion content to sync".into()));
@@ -153,7 +191,7 @@ impl FileConnector for NotionSource {
                         page_path: &path,
                         previous: if reuse_assets { old } else { None },
                         reuse_assets,
-                        files: Vec::new(),
+                        output,
                         moves: Vec::new(),
                         links: BTreeSet::new(),
                         asset_names: HashSet::new(),
@@ -183,11 +221,9 @@ impl FileConnector for NotionSource {
                         .map(|movement| movement.to.clone())
                         .collect();
                     moves.extend(converter.moves);
-                    let mut files = vec![FileWrite {
-                        path: path.clone(),
-                        bytes: contents.into_bytes(),
-                    }];
-                    files.extend(converter.files);
+                    let links = converter.links;
+                    let mut files = vec![output.write(&path, contents.into_bytes())?];
+                    files.extend(output.drain());
                     writes.extend(files.iter().cloned());
                     next.items.insert(
                         id.clone(),
@@ -200,7 +236,7 @@ impl FileConnector for NotionSource {
                                 .chain(moved_assets)
                                 .collect(),
                             markdown: Some(markdown),
-                            links: converter.links,
+                            links,
                             number: numbers.get(id).copied(),
                         },
                     );
@@ -239,10 +275,10 @@ impl FileConnector for NotionSource {
                         if changed {
                             let mut rows: Vec<&Item> = export.rows.iter().collect();
                             rows.sort_by(|a, b| a.root.id.cmp(&b.root.id));
-                            writes.push(FileWrite {
-                                path: export.path.clone(),
-                                bytes: database_csv(&export.properties, &rows).into_bytes(),
-                            });
+                            writes.push(output.write(
+                                &export.path,
+                                database_csv(&export.properties, &rows).into_bytes(),
+                            )?);
                         }
                     }
                     next.items.insert(
@@ -282,7 +318,7 @@ impl FileConnector for NotionSource {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        Ok(FilePull {
+        Ok(PullOutput {
             writes,
             moves,
             paths,
@@ -295,7 +331,7 @@ impl FileConnector for NotionSource {
 }
 
 pub(crate) async fn query_rows(
-    client: &NotionClient,
+    client: &dyn NotionTransport,
     source: &str,
 ) -> Result<Vec<Value>, ConnectError> {
     let mut cursor: Option<String> = None;

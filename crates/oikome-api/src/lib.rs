@@ -414,7 +414,7 @@ impl AccessNames {
         match caller {
             _ if method.starts_with("owner_") => (AccessWho::You, None),
             Some(did) if did == self.own => (AccessWho::You, None),
-            Some(did) if method == plugins::READ_METHOD => (
+            Some(did) if method == plugins::READ_METHOD || method == "plugin_network" => (
                 AccessWho::Plugin,
                 Self::named(&self.plugins, &self.gone, did),
             ),
@@ -485,6 +485,7 @@ impl Api {
 
     /// Read access history from `log`; without one, `list_access` is empty.
     pub fn with_access_log(mut self, log: AccessLog) -> Self {
+        self.engines.plugin_network().set_access_log(log.clone());
         self.access_log = Some(log);
         self
     }

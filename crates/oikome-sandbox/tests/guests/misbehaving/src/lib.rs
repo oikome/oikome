@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #[cfg(not(feature = "reaches-out"))]
-wit_bindgen::generate!({ world: "preview", path: "../../../wit" });
+wit_bindgen::generate!({ world: "preview", path: "../../../wit/preview.wit" });
 #[cfg(feature = "reaches-out")]
-wit_bindgen::generate!({ world: "oikome:reaching/reaching", path: ["../../../wit", "wit"], generate_all });
+wit_bindgen::generate!({ world: "oikome:reaching/reaching", path: ["../../../wit/preview.wit", "wit"], generate_all });
 
 use oikome::preview::source;
 use oikome::preview::types::Origin;

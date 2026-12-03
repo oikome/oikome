@@ -648,6 +648,11 @@ impl OikomeSession {
         self.deny_principal("pulling a source")?;
         let pulled = async {
             let (def, config) = self.source_config(name)?;
+            if self.network_required(&def)? {
+                return Err(SessionError::PluginNetworkRequired(
+                    def.target.plugin.unwrap_or_default(),
+                ));
+            }
             if matches!(config, SourceConfig::Notion { .. }) {
                 match reserved {
                     Some(progress) => self.pull_file_source_reserved(name, progress).await,
@@ -665,8 +670,13 @@ impl OikomeSession {
         let failure = pulled.as_ref().err().map(|e| SourceFailure {
             at_ms: unix_now_ms(),
             message: e.to_string(),
-            reason: matches!(e, SessionError::NotionTokenRejected(_))
-                .then(|| "notion_token_rejected".to_string()),
+            reason: match e {
+                SessionError::NotionTokenRejected(_) => Some("notion_token_rejected".to_string()),
+                SessionError::PluginNetworkRequired(_) => {
+                    Some("plugin_network_required".to_string())
+                }
+                _ => None,
+            },
         });
         let had = self
             .catalog
@@ -913,6 +923,9 @@ impl OikomeSession {
             let Some(every) = def.every_secs.filter(|_| !def.paused) else {
                 continue;
             };
+            if self.network_required(&def).unwrap_or(true) {
+                continue;
+            }
             let due = match self.last_pull(&def.name).await {
                 Ok(Some(last)) => now.saturating_sub(last.pulled_at_ms) >= every * 1000,
                 Ok(None) => true,

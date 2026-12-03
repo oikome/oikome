@@ -67,8 +67,8 @@ use oikome_api::{
     PluginCollections, PluginFolder, PluginRead, PluginRef, PublicAuthRequest,
     PublicAuthVerification, PublicFileRef, PublicQuery, PublicShareRef, ReadFileRows, ReadRow,
     ReadRows, RegistryPluginRef, RestoreBackup, Rows, RunSql, Search, SetAnalysisField,
-    SetAnalysisType, SetLending, SetSourceEvery, ShareRef, ShareSpace, SourceRef, SpaceRef,
-    SqlResult, StorageRef, UpdateNotionSource, UseBorrowed, PLUGIN_SDK,
+    SetAnalysisType, SetLending, SetPluginNetwork, SetSourceEvery, ShareRef, ShareSpace, SourceRef,
+    SpaceRef, SqlResult, StorageRef, UpdateNotionSource, UseBorrowed, PLUGIN_SDK,
 };
 use oikome_api::{
     AnalysisChart, AnalysisValues, AnalysisViewRef, RemoveAnalysisView, SaveAnalysisView,
@@ -583,6 +583,7 @@ impl WebState {
             "list_registry_plugins" => json_op!(list_registry_plugins, Empty),
             "install_registry_plugin" => json_op!(install_registry_plugin, RegistryPluginRef),
             "set_plugin_collections" => json_op!(set_plugin_collections, PluginCollections),
+            "set_plugin_network" => json_op!(set_plugin_network, SetPluginNetwork),
             "remove_plugin" => json_op!(remove_plugin, PluginRef),
             "list_assistants" => json_op!(list_assistants, Empty),
             // Its answer holds the assistant's token, shown this once.

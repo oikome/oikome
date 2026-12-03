@@ -215,14 +215,18 @@ pub(crate) fn plain_title(text: &str) -> String {
         .replace(['*', '\\'], "")
 }
 
+fn notion_hosted(source: &str) -> bool {
+    source.starts_with("https://prod-files-secure.s3.us-west-2.amazonaws.com/")
+}
+
 pub(crate) struct MarkdownConverter<'a> {
-    pub(crate) client: &'a NotionClient,
+    pub(crate) client: &'a dyn NotionTransport,
     pub(crate) paths: &'a HashMap<String, String>,
     pub(crate) titles: &'a HashMap<String, String>,
     pub(crate) page_path: &'a str,
     pub(crate) previous: Option<&'a CursorItem>,
     pub(crate) reuse_assets: bool,
-    pub(crate) files: Vec<FileWrite>,
+    pub(crate) output: &'a mut dyn FileOutput,
     pub(crate) moves: Vec<FileMove>,
     pub(crate) links: BTreeSet<String>,
     pub(crate) asset_names: HashSet<String>,
@@ -264,6 +268,14 @@ impl<'a> MarkdownConverter<'a> {
         caption: &str,
         image: bool,
     ) -> Result<String, ConnectError> {
+        if !notion_hosted(source) && self.client.preserve_external() {
+            let label = markdown_text(if caption.is_empty() { source } else { caption });
+            return Ok(if image {
+                format!("![{label}]({source})")
+            } else {
+                format!("[{label}]({source})")
+            });
+        }
         let fallback = if image { "image" } else { "attachment" };
         let name = source
             .split('?')
@@ -301,11 +313,7 @@ impl<'a> MarkdownConverter<'a> {
                 });
             }
         } else {
-            let bytes = self.client.download(source).await?;
-            self.files.push(FileWrite {
-                path: path.clone(),
-                bytes,
-            });
+            self.client.download(source, &path, self.output).await?;
         }
         let label = markdown_text(if caption.is_empty() {
             &candidate

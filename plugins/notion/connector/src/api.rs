@@ -16,8 +16,10 @@ use super::*;
 
 /// The current public API version, kept in one place for every request.
 pub const NOTION_VERSION: &str = "2026-12-01";
-pub(crate) const API: &str = "https://api.notion.com/v1";
+pub const API: &str = "https://api.notion.com/v1";
+#[cfg(feature = "native")]
 pub(crate) const MAX_ATTACHMENT_BYTES: usize = 64 << 20;
+#[cfg(feature = "native")]
 pub(crate) const MAX_ERROR_CHARS: usize = 300;
 
 pub(crate) type Progress<'a> = Option<&'a (dyn Fn(FileProgress) + Send + Sync)>;
@@ -29,11 +31,23 @@ pub(crate) fn report_progress(progress: Progress<'_>, update: FileProgress) {
 }
 
 /// The selected roots and actual content counts from a completed sync.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NotionSyncSummary {
     pub roots: Vec<NotionRoot>,
     pub pages: u64,
     pub databases: u64,
+}
+
+/// Read the summary stored in a cursor, without constructing a client.
+pub fn sync_summary(cursor: &str) -> Result<NotionSyncSummary, ConnectError> {
+    let cursor: Cursor = serde_json::from_str(cursor)
+        .map_err(|e| ConnectError::Format(format!("the Notion cursor is unreadable: {e}")))?;
+    Ok(NotionSyncSummary {
+        roots: cursor.roots,
+        pages: cursor.pages,
+        databases: cursor.databases,
+    })
 }
 
 /// One page or database the connection can see.
@@ -113,13 +127,48 @@ impl CursorItem {
     }
 }
 
-pub(crate) struct NotionClient {
+#[async_trait]
+pub trait NotionTransport: Send + Sync {
+    /// Make an API request and decode its JSON response.
+    async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, ConnectError>;
+    /// Read one API endpoint.
+    async fn get(&self, path: &str) -> Result<Value, ConnectError> {
+        self.request("GET", path, None).await
+    }
+    /// Post a JSON body to one API endpoint.
+    async fn post(&self, path: &str, body: &Value) -> Result<Value, ConnectError> {
+        self.request("POST", path, Some(body)).await
+    }
+    /// Stream an attachment into host-owned output.
+    async fn download(
+        &self,
+        url: &str,
+        path: &str,
+        output: &mut dyn FileOutput,
+    ) -> Result<(), ConnectError>;
+    /// Wait between retries, using the host's clock where appropriate.
+    async fn sleep(&self, duration: Duration) -> Result<(), ConnectError>;
+    /// Whether external images stay as links. The native comparison adapter
+    /// keeps the old download behavior; the component preserves them.
+    fn preserve_external(&self) -> bool {
+        true
+    }
+}
+
+#[cfg(feature = "native")]
+pub struct NotionClient {
     pub(crate) http: reqwest::Client,
     pub(crate) token: Zeroizing<String>,
     pub(crate) base: String,
     pub(crate) next_request: tokio::sync::Mutex<Instant>,
 }
 
+#[cfg(feature = "native")]
 impl NotionClient {
     pub(crate) fn new(token: Zeroizing<String>) -> Result<Self, ConnectError> {
         if token.trim().is_empty() {
@@ -217,11 +266,14 @@ impl NotionClient {
         self.request(reqwest::Method::GET, path, None).await
     }
 
-    pub(crate) async fn post(&self, path: &str, body: &Value) -> Result<Value, ConnectError> {
+    pub async fn post(&self, path: &str, body: &Value) -> Result<Value, ConnectError> {
         self.request(reqwest::Method::POST, path, Some(body)).await
     }
 
-    pub(crate) async fn download(&self, url: &str) -> Result<Vec<u8>, ConnectError> {
+    pub(crate) async fn download_response(
+        &self,
+        url: &str,
+    ) -> Result<reqwest::Response, ConnectError> {
         if !url.starts_with("https://") {
             return Err(ConnectError::Remote(
                 "a Notion attachment did not have an HTTPS address".into(),
@@ -244,33 +296,77 @@ impl NotionClient {
                 "a Notion attachment is larger than 64 MiB".into(),
             ));
         }
-        let mut bytes = Vec::new();
+        Ok(response)
+    }
+}
+
+#[cfg(feature = "native")]
+#[async_trait]
+impl NotionTransport for NotionClient {
+    async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, ConnectError> {
+        let method = match method {
+            "GET" => reqwest::Method::GET,
+            "POST" => reqwest::Method::POST,
+            "PATCH" => reqwest::Method::PATCH,
+            "DELETE" => reqwest::Method::DELETE,
+            "PUT" => reqwest::Method::PUT,
+            _ => return Err(ConnectError::Config("unsupported Notion method".into())),
+        };
+        NotionClient::request(self, method, path, body).await
+    }
+
+    async fn download(
+        &self,
+        url: &str,
+        path: &str,
+        output: &mut dyn FileOutput,
+    ) -> Result<(), ConnectError> {
+        let id = output.begin(path)?;
+        let response = self.download_response(url).await?;
         let mut stream = response.bytes_stream();
+        let mut total = 0usize;
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(remote)?;
-            if bytes.len().saturating_add(chunk.len()) > MAX_ATTACHMENT_BYTES {
+            total = total.saturating_add(chunk.len());
+            if total > MAX_ATTACHMENT_BYTES {
                 return Err(ConnectError::Format(
                     "a Notion attachment is larger than 64 MiB".into(),
                 ));
             }
-            bytes.extend_from_slice(&chunk);
+            output.append(id, &chunk)?;
         }
-        Ok(bytes)
+        output.finish(id)
+    }
+
+    async fn sleep(&self, duration: Duration) -> Result<(), ConnectError> {
+        tokio::time::sleep(duration).await;
+        Ok(())
+    }
+
+    fn preserve_external(&self) -> bool {
+        false
     }
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn remote(error: reqwest::Error) -> ConnectError {
     ConnectError::Remote(format!("Notion could not be reached: {error}"))
 }
 
 /// A configured Notion source. The token is never part of its cursor or
 /// configuration record.
-pub struct NotionSource {
-    pub(crate) client: NotionClient,
+pub struct NotionSource<T: NotionTransport> {
+    pub(crate) client: T,
     pub(crate) roots: Vec<NotionRoot>,
 }
 
-impl NotionSource {
+#[cfg(feature = "native")]
+impl NotionSource<NotionClient> {
     pub fn new(token: Zeroizing<String>, roots: Vec<NotionRoot>) -> Result<Self, ConnectError> {
         Ok(Self {
             client: NotionClient::new(token)?,
@@ -328,13 +424,50 @@ impl NotionSource {
     }
 
     pub fn sync_summary(cursor: &str) -> Result<NotionSyncSummary, ConnectError> {
-        let cursor: Cursor = serde_json::from_str(cursor)
-            .map_err(|e| ConnectError::Format(format!("the Notion cursor is unreadable: {e}")))?;
-        Ok(NotionSyncSummary {
-            roots: cursor.roots,
-            pages: cursor.pages,
-            databases: cursor.databases,
-        })
+        sync_summary(cursor)
+    }
+}
+
+impl<T: NotionTransport> NotionSource<T> {
+    /// Construct a source with shared logic and a host-specific transport.
+    pub fn with_transport(client: T, roots: Vec<NotionRoot>) -> Self {
+        Self { client, roots }
+    }
+
+    /// List pages and databases through the same discovery code on native and WASM.
+    pub async fn search_client(client: T) -> Result<Vec<NotionSearchItem>, ConnectError> {
+        let items = inventory(&client).await?;
+        Ok(items.into_iter().map(|item| item.search_item()).collect())
+    }
+
+    /// Check every selected root with a candidate transport before saving it.
+    pub async fn unreadable_roots_client(
+        client: T,
+        roots: &[NotionRoot],
+    ) -> Result<Vec<String>, ConnectError> {
+        let titles = || {
+            roots
+                .iter()
+                .map(|root| root.title.clone().unwrap_or_else(|| "Untitled".into()))
+                .collect::<Vec<_>>()
+        };
+        let mut unreadable = Vec::new();
+        for root in roots {
+            let id = normalize_id(&root.id);
+            let endpoint = match root.kind {
+                NotionRootKind::Page => format!("/pages/{id}"),
+                NotionRootKind::Database => format!("/databases/{id}"),
+            };
+            match client.get(&endpoint).await {
+                Ok(_) => {}
+                Err(ConnectError::TokenRejected(_)) => return Ok(titles()),
+                Err(error) if is_not_found(&error) => {
+                    unreadable.push(root.title.clone().unwrap_or_else(|| "Untitled".into()));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(unreadable)
     }
 
     pub(crate) async fn markdown(&self, id: &str) -> Result<String, ConnectError> {
@@ -471,7 +604,7 @@ pub(crate) fn data_sources(raw: &Value) -> Vec<DataSource> {
 }
 
 pub(crate) async fn item_from_raw(
-    client: &NotionClient,
+    client: &dyn NotionTransport,
     raw: &Value,
 ) -> Result<Option<Item>, ConnectError> {
     if in_trash(raw) {
@@ -544,7 +677,7 @@ pub(crate) async fn item_from_raw(
     }
 }
 
-pub(crate) async fn inventory(client: &NotionClient) -> Result<Vec<Item>, ConnectError> {
+pub(crate) async fn inventory(client: &dyn NotionTransport) -> Result<Vec<Item>, ConnectError> {
     let mut cursor: Option<String> = None;
     let mut items = HashMap::new();
     loop {
@@ -582,7 +715,7 @@ pub(crate) fn is_not_found(error: &ConnectError) -> bool {
 }
 
 pub(crate) async fn confirm_missing(
-    client: &NotionClient,
+    client: &dyn NotionTransport,
     previous: &Cursor,
     by_id: &HashMap<String, Item>,
 ) -> Result<(), ConnectError> {

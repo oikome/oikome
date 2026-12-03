@@ -23,10 +23,21 @@ use std::time::Duration;
 
 use oikome_catalog::{SourceDef, SourceTarget};
 use oikome_connect::csv::CsvSource;
-use oikome_connect::{Connector, SourceConfig, Value};
-use oikome_plugin_notion::{
-    NotionRoot as ConnectNotionRoot, NotionRootKind as ConnectNotionKind, NotionSource,
+use oikome_connect::notion::{
+    NotionRoot as ConnectNotionRoot, NotionRootKind as ConnectNotionKind,
 };
+use oikome_connect::{Connector, SourceConfig, Value};
+use oikome_node::SessionError;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConnectSearchItem {
+    root: ConnectNotionRoot,
+    title: String,
+    #[serde(default)]
+    parent: Option<String>,
+    last_edited_time: String,
+}
 
 use crate::{
     Api, ApiError, Caller, ConvertSource, ConvertedSource, Empty, ErrorCode, NewNotionSource,
@@ -79,6 +90,7 @@ fn summary(
         place,
         every_secs: def.every_secs,
         paused: def.paused,
+        network_required: false,
         pulled_at_ms,
         failed_at_ms: def.failure.as_ref().map(|f| f.at_ms),
         failure: def.failure.as_ref().map(|f| f.message.clone()),
@@ -261,6 +273,19 @@ fn api_root(root: ConnectNotionRoot) -> NotionRoot {
     }
 }
 
+fn notion_items(text: &str) -> Result<Vec<NotionSearchItem>, ApiError> {
+    let items: Vec<ConnectSearchItem> = serde_json::from_str(text).map_err(ApiError::internal)?;
+    Ok(items
+        .into_iter()
+        .map(|item| NotionSearchItem {
+            root: api_root(item.root),
+            title: item.title,
+            parent: item.parent,
+            last_edited_time: item.last_edited_time,
+        })
+        .collect())
+}
+
 impl Api {
     fn spawn_source_pull(&self, name: &str) {
         let session = self.session(None);
@@ -317,7 +342,7 @@ impl Api {
                     current: progress.current,
                 });
             let notion = if let SourceConfig::Notion { roots, .. } = &config {
-                let completed = session.notion_sync_summary(&def.name).ok().flatten();
+                let completed = session.notion_sync_summary(&def.name).await.ok().flatten();
                 let completed_roots = completed
                     .as_ref()
                     .map(|done| done.roots.clone())
@@ -342,9 +367,13 @@ impl Api {
             } else {
                 None
             };
+            let network_required = session.network_required(&def).unwrap_or(true);
+            let mut summary = summary(&def, &config, pulled, notion);
+            summary.network_required = network_required;
+            summary.paused |= network_required;
             out.push(SourceSummary {
                 progress,
-                ..summary(&def, &config, pulled, notion)
+                ..summary
             });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -359,18 +388,11 @@ impl Api {
         req: NotionSearch,
     ) -> Result<Vec<NotionSearchItem>, ApiError> {
         caller.require_owner()?;
-        let items = NotionSource::search(zeroize::Zeroizing::new(req.token))
-            .await
-            .map_err(|e| ApiError::invalid(e.to_string()))?;
-        Ok(items
-            .into_iter()
-            .map(|item| NotionSearchItem {
-                root: api_root(item.root),
-                title: item.title,
-                parent: item.parent,
-                last_edited_time: item.last_edited_time,
-            })
-            .collect())
+        let items = self
+            .session(None)
+            .discover_notion("notion-search", Some(zeroize::Zeroizing::new(req.token)))
+            .await?;
+        notion_items(&items)
     }
 
     /// Search with the token already kept by the node for this source.
@@ -381,19 +403,11 @@ impl Api {
     ) -> Result<Vec<NotionSearchItem>, ApiError> {
         caller.require_owner()?;
         self.refresh()?;
-        let token = self.session(None).notion_token(&req.source)?;
-        let items = NotionSource::search(token)
-            .await
-            .map_err(|e| ApiError::invalid(e.to_string()))?;
-        Ok(items
-            .into_iter()
-            .map(|item| NotionSearchItem {
-                root: api_root(item.root),
-                title: item.title,
-                parent: item.parent,
-                last_edited_time: item.last_edited_time,
-            })
-            .collect())
+        let items = self
+            .session(None)
+            .discover_notion(&req.source, None)
+            .await?;
+        notion_items(&items)
     }
 
     /// Keep selected Notion pages and databases in a source-owned local
@@ -419,6 +433,16 @@ impl Api {
         let (plugin, capability) = self
             .source_plugin(SourceKind::Notion)?
             .ok_or_else(|| ApiError::invalid("install the Notion plugin first"))?;
+        let package = self.installed_plugin(&plugin)?.plugin();
+        let declaration = crate::plugins::network_declaration(&package)
+            .ok_or_else(|| ApiError::invalid("the Notion plugin declares no network access"))?;
+        if !self
+            .engines
+            .plugin_network()
+            .allows(&plugin, &declaration)?
+        {
+            return Err(SessionError::PluginNetworkRequired(plugin).into());
+        }
         let base = req
             .name
             .as_deref()
@@ -769,12 +793,17 @@ impl Api {
             else {
                 return Err(ApiError::invalid("not a Notion source"));
             };
-            let unreadable = NotionSource::unreadable_roots(
-                zeroize::Zeroizing::new(token.clone()),
-                roots.as_deref().unwrap_or(&current),
+            let unreadable: Vec<String> = serde_json::from_str(
+                &self
+                    .session(None)
+                    .check_notion(
+                        &req.source,
+                        roots.as_deref().unwrap_or(&current),
+                        Some(zeroize::Zeroizing::new(token.clone())),
+                    )
+                    .await?,
             )
-            .await
-            .map_err(|error| ApiError::invalid(error.to_string()))?;
+            .map_err(ApiError::internal)?;
             if !unreadable.is_empty() {
                 let titles = unreadable.join(", ");
                 return Err(ApiError::invalid(format!(
@@ -805,6 +834,12 @@ impl Api {
         caller.require_owner()?;
         self.refresh()?;
         let def = self.catalog.get_source(&req.source)?;
+        if self.session(None).network_required(&def)? {
+            return Err(SessionError::PluginNetworkRequired(
+                def.target.plugin.clone().unwrap_or_default(),
+            )
+            .into());
+        }
         if matches!(
             serde_json::from_value::<SourceConfig>(def.config),
             Ok(SourceConfig::Notion { .. })

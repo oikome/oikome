@@ -16,26 +16,38 @@
 //! attachments, and one CSV per data source.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(feature = "native")]
+use std::time::Instant;
 
 use async_trait::async_trait;
 use futures::future::BoxFuture;
+#[cfg(feature = "native")]
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+#[cfg(feature = "native")]
 use zeroize::Zeroizing;
 
-use oikome_connect::files::{FileConnector, FileMove, FileProgress, FilePull, FileWrite};
+#[cfg(feature = "native")]
+use oikome_connect::files::{FileConnector, FilePull, FileWrite};
+use oikome_connect::files::{FileMove, FileProgress};
 use oikome_connect::ConnectError;
 
 mod api;
 mod discovery;
 mod markdown;
+mod output;
 mod paths;
 mod sync;
 
-pub use api::{NotionSearchItem, NotionSource, NotionSyncSummary};
+pub use api::{
+    sync_summary as notion_sync_summary, NotionSearchItem, NotionSource, NotionSyncSummary,
+    NotionTransport, API, NOTION_VERSION,
+};
 pub use oikome_connect::notion::{NotionRoot, NotionRootKind, KIND};
+pub use output::{CollectOutput, FileOutput, ProducedFile};
+pub use sync::PullOutput;
 
 #[cfg(test)]
 mod real_tests;

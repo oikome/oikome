@@ -527,15 +527,13 @@ async fn real_notion_sync_reconciles_pages_databases_and_attachments() {
             )
             .await;
     }
-    if result.is_err() {
-        let _ = client
-            .request(
-                reqwest::Method::PATCH,
-                &format!("/pages/{root}"),
-                Some(&json!({"in_trash": true})),
-            )
-            .await;
-    }
+    let _ = client
+        .request(
+            reqwest::Method::PATCH,
+            &format!("/pages/{root}"),
+            Some(&json!({"in_trash": true})),
+        )
+        .await;
     result.unwrap();
 }
 

@@ -85,6 +85,12 @@ export function sentence(item: AccessItem): string {
   if (item.method === "owner_examples") return s.addedExamples(name, what);
   if (item.method === "owner_key") return s.savedKey(name);
   if (item.method === "owner_computed_on") return s.workedOut(name, what, item.detail ?? "");
+  if (item.method === "plugin_network") {
+    const domain = item.detail ?? "";
+    if (item.outcome === "allowed") return s.pluginConnected(name, domain);
+    if (item.outcome === "denied") return s.pluginNetworkRefused(name, domain, item.reason ?? "refused");
+    return s.pluginNetworkFailed(name, domain, item.reason ?? "failed");
+  }
   // A plugin on Home, reading as itself.
   if (item.method === "plugin_read") {
     return item.outcome === "allowed" ? s.readForCard(name, what) : s.pluginRefused(name, what);
@@ -117,6 +123,11 @@ function detail(item: AccessItem): { body: string; go?: { to: string; label: str
       return { body: s.detailKey, go: { to: "/settings", label: s.goSettings } };
     case "owner_computed_on":
       return { body: s.detailWorkedOut(what, item.detail ?? ""), go: { to: "/sharing", label: s.goSharing } };
+    case "plugin_network":
+      return {
+        body: s.detailPluginNetwork(name, item.detail ?? ""),
+        go: { to: "/plugins", label: s.goPlugins },
+      };
     case "plugin_read":
       return {
         body: item.outcome === "allowed" ? s.detailPlugin(name, what) : s.detailPluginRefused(name, what),

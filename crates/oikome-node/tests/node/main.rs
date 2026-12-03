@@ -23,6 +23,8 @@ mod graph;
 mod inplace;
 mod lance;
 mod metadata;
+mod notion_real;
+mod plugin_network;
 mod publish;
 mod semantic;
 mod session;

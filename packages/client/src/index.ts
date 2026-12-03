@@ -91,6 +91,7 @@ import type {
   PluginFolder,
   PluginRead,
   PluginRef,
+  SetPluginNetwork,
   PluginCatalog,
   RegistryPluginRef,
   ReadFileRows,
@@ -354,6 +355,7 @@ export interface NodeClient {
   listRegistryPlugins(): Promise<PluginCatalog>;
   installRegistryPlugin(request: RegistryPluginRef): Promise<Plugin>;
   setPluginCollections(request: PluginCollections): Promise<Plugin>;
+  setPluginNetwork(request: SetPluginNetwork): Promise<Plugin>;
   removePlugin(request: PluginRef): Promise<Plugin[]>;
   /** A collection's rows, read as the plugin; refused unless it may read them. */
   pluginRead(request: PluginRead): Promise<RowsResult>;
@@ -991,6 +993,10 @@ export class HttpClient implements NodeClient {
 
   setPluginCollections(request: PluginCollections): Promise<Plugin> {
     return this.#json("set_plugin_collections", request);
+  }
+
+  setPluginNetwork(request: SetPluginNetwork): Promise<Plugin> {
+    return this.#json("set_plugin_network", request);
   }
 
   removePlugin(request: PluginRef): Promise<Plugin[]> {

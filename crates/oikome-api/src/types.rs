@@ -2992,6 +2992,26 @@ pub struct McpClientCapability {
     pub config: Option<McpClientConfig>,
 }
 
+/// An operating system a plugin may support.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum PluginPlatform {
+    Macos,
+    Windows,
+    Linux,
+    Ios,
+    Android,
+    Harmonyos,
+}
+
+/// How ready a plugin is on an operating system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum PluginSupport {
+    Stable,
+    Beta,
+}
+
 /// A plugin package: installed, or an official package available in this build.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -3002,6 +3022,13 @@ pub struct Plugin {
     /// Who made it.
     pub by: String,
     pub version: String,
+    /// The oldest Oikome version that can install this package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub min_app_version: Option<String>,
+    /// Support by operating system; an omitted system is unsupported.
+    #[ts(type = "Partial<Record<PluginPlatform, PluginSupport>>")]
+    pub platforms: std::collections::BTreeMap<PluginPlatform, PluginSupport>,
     pub description: String,
     /// What the plugin is about, chosen from the catalog's categories.
     #[serde(default, skip_serializing_if = "Option::is_none")]

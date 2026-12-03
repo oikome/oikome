@@ -23,6 +23,7 @@
 - Activity is persisted in `.oikome/access_log.sqlite`. Home previously filtered out owner and plugin events, which could make it empty while Activity had rows. That filter is removed in PR 19.
 - Series presentation currently comes from generic time-and-number schema inference. It is not a Smart Home special case, but connectors still need an explicit semantic contract so inference is only a fallback.
 - PR 25 adds a persistent Network entry beside the desktop node identity and in the phone top bar. Its popover reads the existing owner API on open and every 30 seconds, shows the real reachability state, active reasons for opening the port and current peer-to-peer listen address, and deep-links to Settings → Network. It keeps no duplicate configuration state and shows no online indicator for local-only or unavailable networking.
+- Plugin manifests now declare per-system `stable`/`beta` support and `minAppVersion`. Incompatible uninstalled offers are hidden and refused, while installed packages stay removable and their incompatible sources and previews stop. Beta is shown only on Plugins cards. iPhone Home filters out packages without iOS support, and its three official card packages are bundled with the app rather than downloaded; phones cannot add plugins.
 
 ## PR 19: content, file targets and navigation consistency
 
@@ -172,10 +173,10 @@ From the Notion data source on, stages are not numbered ahead: a stage is named,
 |---|---|---|
 | P0 | Prepare DuckDB 2.0 before 1.5's support ends (March 2027) | #39 |
 | P0 | Charts on Home: saved charts as Home cards | |
-| P0 | Desktop app: install and run Oikome without a command line | Apple-silicon Mac first: a thin Tauri shell and bundled background service over loopback HTTP, single app and data-directory locks, menu-bar background running, login launch, CLI installation, signed updates and terminal installation. Windows and Linux remain later |
+| Done | Desktop app: install and run Oikome without a command line. Apple-silicon Mac delivered: a thin Tauri shell and bundled background service over loopback HTTP, single app and data-directory locks, menu-bar background running, login launch, CLI installation, signed updates and terminal installation. Windows and Linux remain later | #46 |
 | P1 | Plugins may reach the network, as the owner allows (declared HTTPS domains, requests made by the node, no local network, secrets kept by the node) | #42 |
 | P1 | Notion and flomo as true plugins: their connectors run in the plugin sandbox and live in the plugin repository; the main repository takes bundled plugins from the plugin repository's releases, pinned by version and SHA-256, instead of copies kept by hand (after #42) | #42 |
-| P1 | Phone app and device pairing: iPhone first, paired by QR on the same Wi-Fi, then Home, collections, files and search read-only from anywhere; Android later | #40 |
+| Done | Phone app and device pairing: iPhone delivered with same-Wi-Fi QR pairing and read-only Home, collections, files and search; official iOS card plugins bundled with the app. Android later | #40, #47 |
 | P1 | Table semantics, then tables as knowledge (K3) | |
 | P1 | Share invites delivered to contacts directly | #37 |
 | P1 | docker-e2e: router-a does not route home-a (fixed alongside the next stage) | |
@@ -229,7 +230,7 @@ Issues are opened only for stages decided but not started that have decisions or
 
 ## Later phases
 
-Priorities are in the table above (2026-12-01): the desktop app is now P0, ahead of the phone app (P1); payments, plugins from others and teams are P2. Security mode (3.7), serving over WebDAV (3.13) and family (M9) are not planned (below).
+Priorities are in the table above (2026-12-01), with the desktop app (#46) and iPhone app (#47) delivered on 2026-12-03; payments, plugins from others and teams are P2. Security mode (3.7), serving over WebDAV (3.13) and family (M9) are not planned (below).
 
 ## Review gates
 

@@ -8,7 +8,7 @@
 // The frame can ask for one thing back: to open one of its collections.
 
 import { useEffect, useRef, useState } from "react";
-import type { Plugin, PluginCardCapability } from "@oikome/client";
+import type { Plugin, PluginCardCapability, PluginPlatform } from "@oikome/client";
 import type { Table } from "apache-arrow";
 import { DataType } from "apache-arrow";
 import { imageSrc } from "./content";
@@ -173,6 +173,14 @@ export function inLanguage(plugin: Plugin): Plugin {
       })),
     },
   };
+}
+
+/** Whether a package declares support on the device showing its cards. */
+export function pluginSupportsPlatform(
+  plugin: Pick<Plugin, "platforms">,
+  platform: PluginPlatform,
+): boolean {
+  return plugin.platforms[platform] !== undefined;
 }
 
 /** The stable Home id of one card in a package; legacy cards keep their id. */

@@ -193,6 +193,7 @@ export const ru: Strings = {
     builtIn: "Oikome",
     category: "Категория",
     allCategories: "Все категории",
+    beta: "Beta",
   },
 
   common: {
@@ -284,6 +285,8 @@ export const ru: Strings = {
     invite_added_space: (p: { name: string }) =>
       `Вы уже добавили это приглашение: это коллекция ${p.name} в разделе «Доступные вам».`,
     invite_added_compute: "Вы уже добавили это приглашение: оно в разделе «Вычисления» на странице «Общий доступ».",
+    plugin_unsupported_platform: "Этот плагин не поддерживает операционную систему этого компьютера.",
+    plugin_needs_newer_app: (p: { version: string }) => `Для этого плагина нужен Oikome ${p.version} или новее.`,
     plugin_invalid: (p: { detail: string }) =>
       `Этот плагин нельзя добавить: ${p.detail.trim()}${/[.!?]$/.test(p.detail.trim()) ? "" : "."}`,
     plugin_folder: "Выберите папку на этом компьютере.",

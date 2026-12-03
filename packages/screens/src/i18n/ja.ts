@@ -167,6 +167,7 @@ export const ja: Strings = {
     builtIn: "Oikome",
     category: "カテゴリ",
     allCategories: "すべてのカテゴリ",
+    beta: "Beta",
   },
 
   common: {
@@ -258,6 +259,8 @@ export const ja: Strings = {
     invite_added_space: (p: { name: string }) => `この招待はすでに追加済みです。「あなたと共有」の ${p.name} にあります。`,
     invite_added_compute: "この招待はすでに追加済みです。「共有」の「処理能力」にあります。",
     // The detail stays English: it is for the plugin's maker.
+    plugin_unsupported_platform: "このプラグインはこのコンピューターの OS に対応していません。",
+    plugin_needs_newer_app: (p: { version: string }) => `このプラグインには Oikome ${p.version} 以降が必要です。`,
     plugin_invalid: (p: { detail: string }) => `このプラグインは追加できません: ${sentence(p.detail)}`,
     plugin_folder: "このコンピュータ上のフォルダを選んでください。",
     plugin_not_there: (p: { path: string }) => `${p.path} が見つかりません。`,

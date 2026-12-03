@@ -2,7 +2,14 @@
   "id": "photo-memories",
   "name": "Photo memories",
   "by": "Oikome",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "minAppVersion": "0.1.0",
+  "platforms": {
+    "macos": "stable",
+    "windows": "beta",
+    "linux": "stable",
+    "ios": "beta"
+  },
   "description": "Add this card on Home and choose a photo collection with taken dates. It picks a real photo near this day from an earlier year and opens its collection when selected.",
   "category": "photos",
   "tags": ["memories", "photos"],

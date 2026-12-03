@@ -280,6 +280,8 @@ fn bindings() -> String {
         McpConfigFormat,
         McpClientConfig,
         McpClientCapability,
+        PluginPlatform,
+        PluginSupport,
         Plugin,
         PluginText,
         PluginCapabilityText,

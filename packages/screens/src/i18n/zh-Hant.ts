@@ -166,6 +166,7 @@ export const zhHant: Strings = {
     builtIn: "Oikome",
     category: "類別",
     allCategories: "全部類別",
+    beta: "Beta",
   },
 
   common: {
@@ -256,6 +257,8 @@ export const zhHant: Strings = {
     invite_not_waiting: "這個邀請已不在等待中，它已經被接受或拒絕了。",
     invite_added_space: (p: { name: string }) => `你已經加入過這個邀請：它是「分享給你的」中的 ${p.name}。`,
     invite_added_compute: "你已經加入過這個邀請：它在「分享」頁面的「運算資源」中。",
+    plugin_unsupported_platform: "這個外掛程式不支援這台電腦的作業系統。",
+    plugin_needs_newer_app: (p: { version: string }) => `這個外掛程式需要 Oikome ${p.version} 或更新版本。`,
     plugin_invalid: (p: { detail: string }) => `無法新增這個外掛程式：${p.detail}`,
     plugin_folder: "請選擇這台電腦上的資料夾。",
     plugin_not_there: (p: { path: string }) => `${p.path} 不存在。`,

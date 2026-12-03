@@ -27,7 +27,7 @@ import type { CardChoice } from "../arrange";
 import { LatestCard, TotalsCard, hasLatest, hasTotals } from "../cards";
 import { asSentence, useAction, useCapabilities, useClient, useLoad } from "../data";
 import { reducedMotion, useCountUp } from "../motion";
-import { inLanguage, PluginCard, pluginCardKey, previewColumnTypes } from "../plugins";
+import { inLanguage, PluginCard, pluginCardKey, pluginSupportsPlatform, previewColumnTypes } from "../plugins";
 import { ago, bytes, shortId } from "../format";
 import { ScreenHeader } from "../parts";
 import { HomeChartCard, homeChartWidth } from "./HomeChartCard";
@@ -150,7 +150,11 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
 
   // Home's cards: the owner's arrangement, or a first one made from what is
   // kept. Widths are columns of twelve; each row of the first one fills.
-  const installed = (plugins.data ?? []).filter((plugin) => plugin.installed);
+  // On a phone, only cards of packages that support its system.
+  const shownOn = capabilities.platform;
+  const installed = (plugins.data ?? []).filter(
+    (plugin) => plugin.installed && (!shownOn || pluginSupportsPlatform(plugin, shownOn)),
+  );
   const pluginCards = installed.flatMap((plugin) =>
     plugin.capabilities.cards.map((card) => ({
       plugin,
@@ -199,7 +203,10 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     "places",
     ...pluginCards.filter(({ plugin }) => plugin.homeByDefault).map(({ choice }) => choice.id),
   ].map((id): HomeCard => ({ id, width: null }));
-  const order: HomeCard[] = placed ?? info.homeCards ?? first;
+  const arranged: HomeCard[] = placed ?? info.homeCards ?? first;
+  const order = shownOn
+    ? arranged.filter((card) => !card.id.startsWith("plugin:") || pluginCards.some(({ choice }) => choice.id === card.id))
+    : arranged;
   const chartCards = order.filter((card): card is HomeCard & { chart: HomeChart } => Boolean(card.chart));
   const chartSpaces = [...new Set(chartCards.map((card) => card.chart.space))].sort();
   const chartSpaceKey = chartSpaces.join("\u0000");

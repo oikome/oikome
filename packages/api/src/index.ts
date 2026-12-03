@@ -2723,6 +2723,16 @@ headers: string, };
 export type McpClientCapability = { id: string, name: string, command?: string, config?: McpClientConfig, };
 
 /**
+ * An operating system a plugin may support.
+ */
+export type PluginPlatform = "macos" | "windows" | "linux" | "ios" | "android" | "harmonyos";
+
+/**
+ * How ready a plugin is on an operating system.
+ */
+export type PluginSupport = "stable" | "beta";
+
+/**
  * A plugin package: installed, or an official package available in this build.
  */
 export type Plugin = {
@@ -2733,7 +2743,15 @@ id: string, name: string,
 /**
  * Who made it.
  */
-by: string, version: string, description: string,
+by: string, version: string,
+/**
+ * The oldest Oikome version that can install this package.
+ */
+minAppVersion?: string,
+/**
+ * Support by operating system; an omitted system is unsupported.
+ */
+platforms: Partial<Record<PluginPlatform, PluginSupport>>, description: string,
 /**
  * What the plugin is about, chosen from the catalog's categories.
  */

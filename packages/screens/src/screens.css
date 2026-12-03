@@ -4689,6 +4689,9 @@ tr.screen-source {
 }
 .screen-plugin-name__name {
   font-weight: 600;
+  /* Names wrap between words, never inside one, in a narrow column. */
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .screen-plugin-name__by {
   font: 400 11px/14px var(--mono);

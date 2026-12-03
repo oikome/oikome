@@ -177,6 +177,7 @@ export const fr: Strings = {
     builtIn: "Oikome",
     category: "Catégorie",
     allCategories: "Toutes les catégories",
+    beta: "Beta",
   },
 
   common: {
@@ -268,6 +269,8 @@ export const fr: Strings = {
     invite_added_space: (p: { name: string }) =>
       `Vous avez déjà ajouté cette invitation : c’est ${p.name}, dans « Partagées avec vous ».`,
     invite_added_compute: "Vous avez déjà ajouté cette invitation : elle se trouve dans Puissance de calcul, sur la page Partage.",
+    plugin_unsupported_platform: "Ce plugin ne prend pas en charge le système d’exploitation de cet ordinateur.",
+    plugin_needs_newer_app: (p: { version: string }) => `Ce plugin nécessite Oikome ${p.version} ou une version plus récente.`,
     plugin_invalid: (p: { detail: string }) => `Impossible d’ajouter ce plugin : ${p.detail}`,
     plugin_folder: "Choisissez un dossier sur cet ordinateur.",
     plugin_not_there: (p: { path: string }) => `${p.path} est introuvable.`,

@@ -2,7 +2,14 @@
   "id": "flomo",
   "name": "flomo",
   "by": "Oikome",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "minAppVersion": "0.1.0",
+  "platforms": {
+    "macos": "stable",
+    "windows": "beta",
+    "linux": "stable",
+    "ios": "beta"
+  },
   "description": "Import a flomo HTML export into a collection you choose, and optionally show recent notes on Home.",
   "category": "notes",
   "tags": ["flomo", "notes", "import"],

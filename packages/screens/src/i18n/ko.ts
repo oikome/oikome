@@ -195,6 +195,7 @@ export const ko: Strings = {
     builtIn: "Oikome",
     category: "카테고리",
     allCategories: "모든 카테고리",
+    beta: "Beta",
   },
 
   common: {
@@ -285,6 +286,8 @@ export const ko: Strings = {
     invite_not_waiting: "이 초대는 더 이상 대기 중이 아니에요. 이미 수락했거나 거절했어요.",
     invite_added_space: (p: { name: string }) => `이미 추가한 초대예요. ‘나와 공유됨’에 있는 ${p.name} 컬렉션이에요.`,
     invite_added_compute: "이미 추가한 초대예요. 공유 화면의 처리 능력에 있어요.",
+    plugin_unsupported_platform: "이 플러그인은 이 컴퓨터의 운영 체제를 지원하지 않아요.",
+    plugin_needs_newer_app: (p: { version: string }) => `이 플러그인에는 Oikome ${p.version} 이상이 필요해요.`,
     plugin_invalid: (p: { detail: string }) => `이 플러그인은 추가할 수 없어요: ${sentence(p.detail)}`,
     plugin_folder: "이 컴퓨터에 있는 폴더를 고르세요.",
     plugin_not_there: (p: { path: string }) => `${p.path} 경로가 없어요.`,

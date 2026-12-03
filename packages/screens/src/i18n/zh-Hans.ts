@@ -169,6 +169,7 @@ export const zhHans: Strings = {
     builtIn: "Oikome",
     category: "类别",
     allCategories: "全部类别",
+    beta: "Beta",
   },
 
   common: {
@@ -259,6 +260,8 @@ export const zhHans: Strings = {
     invite_not_waiting: "这个邀请已经不在等待中，它已被接受或拒绝。",
     invite_added_space: (p: { name: string }) => `你已经添加过这个邀请：它就是“分享给你的”里的 ${p.name}。`,
     invite_added_compute: "你已经添加过这个邀请：它在“分享”页的“算力”下。",
+    plugin_unsupported_platform: "此插件不支持这台电脑的系统。",
+    plugin_needs_newer_app: (p: { version: string }) => `此插件需要 Oikome ${p.version} 或更新版本。`,
     plugin_invalid: (p: { detail: string }) => `无法添加这个插件：${p.detail}`,
     plugin_folder: "选择这台电脑上的一个文件夹。",
     plugin_not_there: (p: { path: string }) => `${p.path} 不存在。`,

@@ -13,5 +13,5 @@
 // limitations under the License.
 
 fn main() {
-    oikome_mobile_lib::run()
+    oikome_mobile::run()
 }

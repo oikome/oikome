@@ -200,7 +200,7 @@ Devices fall into two kinds by which way the data flows; see architecture §13.5
     - Another computer: "Join a data center" in the desktop app. Once it is found on the same network, both screens show six digits to compare, then Pair. When it is not found (for example, the network blocks multicast), type a pairing code.
     - A web browser on another device: not supported.
 - **Devices that make data:** lights, sensors, appliances, robot vacuums, watches, scales. They come in as sources: through a home hub (Home Assistant), the maker's cloud (published APIs only), the phone's health app, or directly. Oikome only reads them, never controls them, and is not a smart-home hub.
-- **Getting online:** for now a paired device must be on the same network as the data center. Away from home it cannot connect until crossing routers (NAT) is supported.
+- **Getting online:** pairing happens on the same Wi-Fi. A paired phone then reads over the local Flight endpoint or, away from home, over libp2p using public IPv6 or router-mapped TCP/QUIC first, and contact-assisted hole punching as a fallback. The project runs no relay server.
 
 ## Public Shares and Paid Access
 
@@ -233,7 +233,7 @@ Data comes from sources into collections, and every visitor reads what the autho
 - **Activity:** who read which collection when, and how many rows; kept only on this computer. AI assistants and plugins especially need it: it is how the owner decides whether to trust them.
 - **Plugin boundary:** isolated, no network, cannot read the host page or other plugins' data.
 - **AI boundary:** as for plugins; a newly connected AI sees nothing by default.
-- **Device pairing:** at pairing, the node issues a UCAN to the device's DID; removing the device revokes it. The QR code a phone scans holds the node's signed access record and a one-time secret. There is no STUN/TURN yet, so the device and the owner's node must be on the same network (architecture §13.5).
+- **Device pairing:** at pairing on the same Wi-Fi, the node issues a `device/read` UCAN to the device's DID; removing the device revokes it. The signed QR holds the local Flight endpoint, signed libp2p addresses and a one-time secret, valid for five minutes and usable once. The phone is an `OwnerDevice`: only the explicit read-only API allowlist, and it may disconnect only itself. Its identity and grant live in iOS Keychain.
 - **Reached from outside** (3.12): sharing a collection or lending this computer first asks "Let people reach this computer from outside your network?" (Deny / Allow, "Don't ask again"). Without "Don't ask again" the answer is for that share or lending and ends with it. Only the data center's one peer-to-peer port is opened, only contacts get in through it, and its own pages and AI assistants stay on this computer. No server of the project's relays anything; a contact may help two others meet (a few kilobytes, never their data), which its owner can turn off.
 - **Owner sign-in:** the local web page listens only on 127.0.0.1 and is entered through the one-time link `oikome web open` opens. Remote management, by giving the owner's own devices a management grant, is decided with the phone app.
 - **Recovery key:** the identity is the seed, and no platform can recover it for you. The first run guides a backup, and Settings can export it again. It also opens the data center's backups.
@@ -252,7 +252,7 @@ A milestone starts only once its gate phases are done; no skipping (architecture
 | M4 Extend | Borrowed compute: big summaries on Home worked out on a computer a contact lends you, only for collections shared with them (third-party plugins and the plugin directory come later, one plugin at a time) | 3.4b, 3.6, M3 | ✅ |
 | M5 Pay | Pricing, payment plugins, buyers, orders in Activity | 3.8, M4 | Not started; P2 |
 | M6 Desktop app | Install Oikome on an Apple-silicon Mac and run it without a command line: a Tauri shell and bundled background data center, menu-bar running, login launch, CLI install prompt and signed updates. Windows and Linux come later | M4 | In progress; P0 |
-| M7 Phone app and devices | Pair a phone by QR code and read Home and collections on it, away from home too (with 3.12) | M6, 3.12 | Not started |
+| M7 Phone app and devices | Pair a phone by QR code and read Home and collections on it, away from home too (with 3.12) | M6, 3.12 | In progress: iPhone pairing and read-only reading; Android later |
 | M8 Languages | Use the apps in Chinese and other languages | M1c | Done |
 | M9 Family | Give family members their own identity and what each may see | M4 | Not planned (family members are contacts) |
 | M10 Plugins from others | Install source, card and Content/Preview plugins other people make, one at a time, signed, from an independent plugin library | M4 | Not started; P2 |

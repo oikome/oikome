@@ -371,3 +371,21 @@ Servo CSS crates (cssparser, cssparser-macros, dtoa-short, selectors; used by
   Copyright the Servo Project Developers
   Source is available at https://crates.io/ for each named crate; the license is
   at https://mozilla.org/MPL/2.0/.
+
+qrcode (QR images shown when adding a phone)
+  https://github.com/kennytm/qrcode-rust  -  MIT License or Apache License 2.0
+  Copyright the qrcode-rust contributors
+
+Tauri Barcode Scanner (tauri-plugin-barcode-scanner and its JavaScript API;
+  scanning the computer's pairing QR code)
+  https://github.com/tauri-apps/plugins-workspace  -  MIT License or Apache License 2.0
+  Copyright Tauri Programme within The Commons Conservancy
+
+Security.framework bindings (security-framework; the phone's identity and UCAN
+  in iOS Keychain)
+  https://github.com/kornelski/rust-security-framework  -  MIT License or Apache License 2.0
+  Copyright the rust-security-framework contributors
+
+percent-encoding (decoding native file and plugin URL paths)
+  https://github.com/servo/rust-url  -  MIT License or Apache License 2.0
+  Copyright the rust-url contributors

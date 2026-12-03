@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>NSCameraUsageDescription</key>
+    <string>Oikome uses the camera to scan the QR code shown by your computer when you pair this iPhone.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Oikome connects to your data center on your local network so you can read Home, collections and files.</string>
+    <key>UIUserInterfaceStyle</key>
+    <string>Light</string>
+  </dict>
+</plist>

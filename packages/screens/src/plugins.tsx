@@ -13,7 +13,7 @@ import type { Table } from "apache-arrow";
 import { DataType } from "apache-arrow";
 import { imageSrc } from "./content";
 import type { Preview } from "./content";
-import { useClient } from "./data";
+import { useCapabilities, useClient } from "./data";
 import { isoTime } from "./format";
 import { language } from "./i18n/languages";
 import { navigate } from "./router";
@@ -183,6 +183,7 @@ export function pluginCardKey(plugin: Plugin, card: PluginCardCapability): strin
 /** A plugin's card: its name and maker, and its page in a sandboxed frame. */
 export function PluginCard({ plugin, card }: { plugin: Plugin; card: PluginCardCapability }) {
   const client = useClient();
+  const capabilities = useCapabilities();
   const frame = useRef<HTMLIFrameElement>(null);
   const [problem, setProblem] = useState<string>();
 
@@ -238,7 +239,7 @@ export function PluginCard({ plugin, card }: { plugin: Plugin; card: PluginCardC
           ref={frame}
           className="screen-plugin__frame"
           title={card.name}
-          src={`/plugins/${encodeURIComponent(plugin.id)}/${card.entry}`}
+          src={capabilities.pluginUrl?.(plugin.id, card.entry) ?? `/plugins/${encodeURIComponent(plugin.id)}/${card.entry}`}
           sandbox="allow-scripts"
           allow=""
           referrerPolicy="no-referrer"

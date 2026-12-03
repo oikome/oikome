@@ -94,6 +94,15 @@ fn pairing_error(reason: &str, message: &str) -> ApiError {
     ApiError::new(ErrorCode::PermissionDenied, message).because(reason)
 }
 
+fn qr_svg(text: &str) -> Result<String, ApiError> {
+    Ok(qrcode::QrCode::new(text)
+        .map_err(ApiError::internal)?
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(256, 256)
+        .quiet_zone(true)
+        .build())
+}
+
 impl Api {
     fn devices_path(&self) -> PathBuf {
         self.catalog
@@ -218,6 +227,7 @@ impl Api {
         pending_all.insert(id.clone(), pending);
         Ok(DevicePairing {
             id,
+            qr_svg: qr_svg(&qr)?,
             qr,
             expires_at_ms,
             device: None,
@@ -241,6 +251,7 @@ impl Api {
             .ok_or_else(|| ApiError::not_found("this device pairing is no longer available"))?;
         Ok(DevicePairing {
             id: req.id,
+            qr_svg: qr_svg(&found.qr)?,
             qr: found.qr.clone(),
             expires_at_ms: found.expires_at_ms,
             device: found.device.clone(),

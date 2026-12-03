@@ -120,6 +120,10 @@ import type {
   StorageSummary,
   NewStorage,
   DefaultStorage,
+  Device,
+  DevicePairing,
+  DevicePairingRef,
+  NewDevicePairing,
   StorageRef,
   StartDropbox,
   FinishDropbox,
@@ -171,6 +175,10 @@ export type SqlResult = ({ kind: "rows" } & RowsResult) | ({ kind: "done" } & Sq
 /** Everything a screen can ask a node for. */
 export interface NodeClient {
   nodeInfo(): Promise<NodeInfo>;
+  createDevicePairing(request: NewDevicePairing): Promise<DevicePairing>;
+  devicePairing(request: DevicePairingRef): Promise<DevicePairing>;
+  listDevices(): Promise<Device[]>;
+  removeDevice(request: DidRef): Promise<Empty>;
   renameNode(request: NodeName): Promise<NodeInfo>;
   recoveryKey(): Promise<RecoveryKey>;
   confirmRecoveryKey(): Promise<NodeInfo>;
@@ -454,6 +462,22 @@ export class HttpClient implements NodeClient {
 
   nodeInfo(): Promise<NodeInfo> {
     return this.#json("node_info", {});
+  }
+
+  createDevicePairing(request: NewDevicePairing): Promise<DevicePairing> {
+    return this.#json("create_device_pairing", request);
+  }
+
+  devicePairing(request: DevicePairingRef): Promise<DevicePairing> {
+    return this.#json("device_pairing", request);
+  }
+
+  listDevices(): Promise<Device[]> {
+    return this.#json("list_devices", {});
+  }
+
+  removeDevice(request: DidRef): Promise<Empty> {
+    return this.#json("remove_device", request);
   }
 
   renameNode(request: NodeName): Promise<NodeInfo> {
@@ -939,7 +963,7 @@ export class HttpClient implements NodeClient {
 
   fileUrl(kind: "thumb" | "original" | "preview", file: FileRef): string {
     const path = file.path.split("/").map(encodeURIComponent).join("/");
-    return `/files/${kind}/${encodeURIComponent(file.space)}/${path}`;
+    return `${this.#base}/files/${kind}/${encodeURIComponent(file.space)}/${path}`;
   }
 
   listPlugins(): Promise<Plugin[]> {

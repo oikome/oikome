@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "app.oikome.mobile",
   "build": {
-    "frontendDist": "../shell"
+    "frontendDist": "../dist"
   },
   "app": {
     "withGlobalTauri": true,
@@ -17,11 +17,15 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self' ipc:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: oikome-file:; media-src 'self' oikome-file:; connect-src 'self' ipc: oikome-file:; frame-src 'self' oikome-plugin:; child-src 'self' oikome-plugin:; worker-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     }
   },
   "bundle": {
     "active": true,
-    "icon": ["icons/icon.png"]
+    "icon": ["icons/icon.png"],
+    "iOS": {
+      "template": "src-tauri/project.yml",
+      "frameworks": ["SystemConfiguration", "Security", "AVFoundation"]
+    }
   }
 }

@@ -46,6 +46,7 @@ subtle = { workspace = true }
 k256 = { version = "0.13", features = ["ecdsa"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 zip = { version = "9.2.0", default-features = false, features = ["deflate-flate2"] }
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 thiserror = { workspace = true }
 # Preserve owners' existing Codex settings when configuring its MCP client.
 toml_edit = "0.25.18"

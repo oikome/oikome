@@ -1014,7 +1014,7 @@ oikome/
 │   ├── web/          the web app, served by `oikome serve --web --web-root apps/web/dist`          [M1c ✅]
 │   ├── desktop/      Tauri 2 thin shell; the bundled Full Node is a background service           [M6]
 │   │   └── src-tauri/
-│   └── mobile/       Tauri 2; reaches the owner's node over WebRTC, as a phone browser does         [later]
+│   └── mobile/       Tauri 2; reaches the owner's node over Flight and libp2p                    [M7]
 ├── packages/         TypeScript shared by every client
 │   ├── screens/      every screen and feature, desktop and phone layouts, UI strings                [M1c ✅]
 │   ├── ui/           design system: tokens and components                                           [M1c ✅]
@@ -1134,9 +1134,9 @@ How each client reaches data (screens depend only on `NodeClient`):
 |--------|---------|----------------------|--------|
 | Web, desktop browser | Page served by the Full Node | HTTP on loopback, owner session | Desktop |
 | Desktop app | Tauri 2 window | HTTP on loopback, owner session; the shell starts or attaches to the bundled node | Desktop |
-| Phone app (later) | Tauri 2, paired with the owner's node (§13.5) | WebRTC with a UCAN issued at pairing | Phone |
+| Phone app (M7) | Tauri 2, paired with the owner's node (§13.5) | Arrow Flight with a device UCAN, over LAN or libp2p (TCP/QUIC) | Phone, read-only |
 
-**Phones.** Pairing a phone comes with the phone app. A phone browser would need the browser node's page over HTTPS, which the owner's loopback server cannot give it, and a page from a public origin or a self-signed certificate on the local network was turned down. The screens have a phone layout already, which the phone app reuses. Which Owner operations a paired phone may perform is decided with it. How each kind of device pairs and reaches the node is in §13.5.
+**Phones.** Pairing a phone comes with the phone app. A phone browser would need the browser node's page over HTTPS, which the owner's loopback server cannot give it, and a page from a public origin or a self-signed certificate on the local network was turned down. The screens have a phone layout already, which the phone app reuses. A paired phone is an `OwnerDevice`, not an Owner or a Principal: the device API's explicit read-only allowlist covers Home, collections and files, search, chart computation and metadata, and every other operation is refused. The device may revoke only its own grant. How each kind of device pairs and reaches the node is in §13.5.
 
 **The web app (M1c).**
 - **Stack:** React 19 and Vite 7, built into `apps/web/dist`. Vite 8 was not used: it requires lightningcss, which is MPL-2.0.
@@ -1223,8 +1223,10 @@ Every way ends the same. The node issues a UCAN to the device's DID. The device 
 - **Words in the apps:** Add a Device opens the flow, as Add Source and Add Place do. Pair is only the button that confirms matching digits.
 
 **How a paired device reaches the node.**
-- **On the same network.** A paired device reaches the node's address directly. The phone app uses WebRTC, as the browser node does (§10). Another computer runs a node of its own and reaches this one as a peer, over Arrow Flight with TLS checked by DID (§9). The browser node has no way from another network yet: WebRTC there would need its own hole punching (no STUN or TURN of the project's, §17.5). The apps say so when adding a device.
-- **Away from home:** another computer running a node reaches this one from another network since 3.12 (§9): the router opens the port while the owner allows it, or a contact introduces them. The phone app gets the same when it arrives (M7).
+- **On the same network.** Pairing happens on the same Wi-Fi. The QR is a data-center-signed, five-minute, one-use descriptor containing the local Flight endpoint, the signed libp2p address record and a one-time secret. The phone proves its own DID when redeeming it, then stores its identity and UCAN in iOS Keychain. Calls use Arrow Flight with TLS pinned to the data center's DID, over the local endpoint when it answers.
+- **Away from home:** the phone uses the same Flight service over libp2p, preferring the data center's public IPv6 or router-mapped addresses (TCP and QUIC), then contact-assisted hole punching. The data center issues 24-hour `DeviceIntroduction` credentials for this purpose. A contact accepts only the phone named by that credential, and only for introduction: it never carries application data. Every request is signed and UCAN-checked again, so removing a device takes effect on the next request.
+- **Owner devices, read-only.** `OwnerDevice` is distinct from Owner and Principal. A `device/read` UCAN allows only the explicit Home/collection/file/search/chart/metadata allowlist, including `file_export` (ranged reads of an indexed file, for a later system share sheet). `run_sql`, management and all other writes are refused before dispatch; `disconnect_device` revokes only the token presented by that phone. Device Activity records the operation and device name, and `last_seen_ms` feeds My devices.
+- **Protocol compatibility.** `mobileProtocol` is independent of app versions. Pairing and each device call negotiate it; incompatible sides receive `mobile_protocol_incompatible` rather than silently downgrading.
 
 **How data from devices that make it gets in.**
 

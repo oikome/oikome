@@ -370,6 +370,28 @@ impl OikomeFlightService {
                     .map_err(status)?,
                 )
             }
+            "file_export" => {
+                #[derive(serde::Deserialize)]
+                struct ExportRequest {
+                    space: String,
+                    path: String,
+                    range: Option<(u64, Option<u64>)>,
+                }
+                let request: ExportRequest = parse(&call.body).map_err(status)?;
+                entry.spaces = vec![request.space.clone()];
+                original(
+                    api.file_export(
+                        &caller,
+                        FileRef {
+                            space: request.space,
+                            path: request.path,
+                        },
+                        request.range,
+                    )
+                    .await
+                    .map_err(status)?,
+                )
+            }
             "disconnect_device" => json_op!(disconnect_device, Empty),
             _ => Err(status(
                 ApiError::permission_denied("this operation is not available to an owner's device")

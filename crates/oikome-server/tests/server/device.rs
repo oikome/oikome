@@ -530,3 +530,54 @@ async fn activity_shows_each_request_of_a_phone_by_its_name() {
     assert_eq!(paired.who, AccessWho::Device);
     assert_eq!(paired.name.as_deref(), Some("Kitchen iPhone"));
 }
+
+#[tokio::test]
+async fn file_export_streams_only_indexed_files_in_ranges() {
+    let node = Node::new(120).serve().await;
+    let folder = std::path::PathBuf::from(node.catalog.root_path()).join("shared");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("note.md"), b"hello home").unwrap();
+    node.api
+        .view_in_place(
+            &Caller::Owner,
+            oikome_api::ViewInPlace {
+                place: None,
+                path: folder.to_string_lossy().into_owned(),
+                name: Some("docs".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+    let phone = Arc::new(NodeIdentity::from_seed(&[121; 32]));
+    let (_, _, paired) = pair(&node, &phone, "Sharing phone").await;
+    let client = device_client(&node, &phone, &paired.ucan);
+
+    let first = client
+        .device(
+            "file_export",
+            serde_json::json!({"space":"docs","path":"note.md","range":[0,4]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.body, b"hello");
+    assert_eq!(first.reply.start, Some(0));
+    assert_eq!(first.reply.total, Some(10));
+    assert_eq!(first.reply.content_type, "application/octet-stream");
+    let second = client
+        .device(
+            "file_export",
+            serde_json::json!({"space":"docs","path":"note.md","range":[5,20]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.body, b" home");
+    assert_eq!(second.reply.start, Some(5));
+
+    let traversal = client
+        .device(
+            "file_export",
+            serde_json::json!({"space":"docs","path":"../secret"}),
+        )
+        .await;
+    assert!(matches!(traversal, Err(DeviceCallError::Remote(_))));
+}

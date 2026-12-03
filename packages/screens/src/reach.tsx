@@ -19,7 +19,8 @@ const r = strings.reach;
 /** What needs this computer reached from outside. */
 export type ReachFor =
   | { kind: "share"; collection: string; name: string }
-  | { kind: "lend"; names: string[] };
+  | { kind: "lend"; names: string[] }
+  | { kind: "device"; name: string };
 
 /**
  * `ask` resolves with the owner's answer, `undefined` when there was
@@ -76,12 +77,12 @@ function ReachDialog({ what, onAnswer }: { what: ReachFor; onAnswer: (choice: Re
       }
     >
       <p className="oik-dialog__text">
-        {what.kind === "share" ? r.whyShare(what.collection, what.name) : r.whyLend(names)}
+        {what.kind === "share" ? r.whyShare(what.collection, what.name) : what.kind === "device" ? strings.mobile.reachWhy : r.whyLend(names)}
       </p>
       <p className="oik-dialog__text">{r.risk}</p>
       <p className="oik-dialog__text">{r.stays}</p>
       <p className="oik-dialog__text">
-        {what.kind === "share" ? r.whileShare(what.collection, what.name) : r.whileLend(names)}
+        {what.kind === "share" ? r.whileShare(what.collection, what.name) : what.kind === "device" ? strings.mobile.reachWhile : r.whileLend(names)}
       </p>
       <Checkbox label={r.dontAsk} checked={remember} onChange={setRemember} />
     </Dialog>

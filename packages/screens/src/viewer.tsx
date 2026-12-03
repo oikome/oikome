@@ -13,7 +13,7 @@ import type { FileItem } from "@oikome/client";
 import { fileItems, forgetPreviews, pictureUrl, showsPicture, tagsOf, withoutTagLines } from "./content";
 import { tableText, writeClipboard } from "./clipboard";
 import { itemDate } from "./covers";
-import { rawMessage, useAction, useClient, useLoad } from "./data";
+import { rawMessage, useAction, useCapabilities, useClient, useLoad } from "./data";
 import { bytes, dayAndTime } from "./format";
 import { itemPath } from "./item";
 import type { ItemNav } from "./item";
@@ -75,6 +75,7 @@ export function FileView({
   onChanged?: () => void;
 }) {
   const client = useClient();
+  const capabilities = useCapabilities();
   const toast = useToast();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -239,7 +240,7 @@ export function FileView({
           : []),
         [
           s.cameFrom,
-          local ? (
+          local && !capabilities.readOnly ? (
             <button
               type="button"
               className="oik-link screen-fileview__source"
@@ -256,7 +257,7 @@ export function FileView({
       ]
     : [];
   const canEdit = Boolean(
-    file?.text != null && (file.content.capabilities.edit || file.content.capabilities.saveCopy),
+    !capabilities.readOnly && file?.text != null && (file.content.capabilities.edit || file.content.capabilities.saveCopy),
   );
   const saved = (next: FileItem, copy: boolean) => {
     dirty.current = false;
@@ -312,7 +313,7 @@ export function FileView({
           <p className="screen-fileview__quiet">{quiet}</p>
         </div>
         <div className="screen-fileview__tools">
-          {local && file && (
+          {local && !capabilities.readOnly && file && (
             <Button variant="quiet" disabled={reveal.busy} onClick={() => void reveal.run(() => client.openWith({ space, path: file.path }))}>
               {s.openWith}
             </Button>

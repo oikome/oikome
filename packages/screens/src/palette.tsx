@@ -13,7 +13,7 @@ import type { IconName } from "@oikome/ui";
 import type { SearchHit, SearchMark, SearchResults, SpaceSummary } from "@oikome/client";
 import { imageSrc, loadPreview, shapeOf } from "./content";
 import type { View } from "./content";
-import { errorMessage, useClient, useLoad } from "./data";
+import { errorMessage, useCapabilities, useClient, useLoad } from "./data";
 import type { NodeClient } from "@oikome/client";
 import { columnLabel } from "./format";
 import { itemPath } from "./item";
@@ -166,6 +166,7 @@ function Thumb({ hit }: { hit: SearchHit }) {
 
 export function Palette({ onClose, scope }: { onClose: () => void; scope?: string }) {
   const client = useClient();
+  const capabilities = useCapabilities();
   const spaces = useLoad(() => client.listSpaces(), []);
   const contacts = useLoad(() => client.listContacts(), []);
   const [query, setQuery] = useState("");
@@ -219,36 +220,46 @@ export function Palette({ onClose, scope }: { onClose: () => void; scope?: strin
         run: go(`/collections/${encodeURIComponent(space.name)}`),
       });
     }
-    for (const contact of contacts.data ?? []) {
-      out.push({
-        key: `p:${contact.did}`,
-        group: s.people,
-        icon: "person-plus",
-        title: contact.name,
-        meta: s.contact,
-        run: go("/sharing"),
-      });
+    if (!capabilities.readOnly) {
+      for (const contact of contacts.data ?? []) {
+        out.push({
+          key: `p:${contact.did}`,
+          group: s.people,
+          icon: "person-plus",
+          title: contact.name,
+          meta: s.contact,
+          run: go("/sharing"),
+        });
+      }
+      out.push(
+        { key: "a:new", group: s.actions, icon: "plus", title: strings.collections.newCollection, words: "create add", run: go("/collections?new=1") },
+        { key: "a:source", group: s.actions, icon: "download", title: strings.sources.addTitle, words: "import folder files csv photos notes obsidian sync", run: go("/sources?add=1") },
+        { key: "a:share", group: s.actions, icon: "person-plus", title: strings.sharing.newShare, words: "share invite", run: go("/sharing?share=1") },
+        { key: "a:contact", group: s.actions, icon: "person-plus", title: strings.sharing.addContact, words: "person friend", run: go("/sharing?add=1") },
+        { key: "a:lend", group: s.actions, icon: "cpu", title: strings.sharing.lendTitle, words: "compute borrow cpu share computer", run: go("/sharing?lend=1") },
+        { key: "a:invite", group: s.actions, icon: "person-plus", title: strings.sharing.addInvite, words: "invite code accept join shared", run: go("/sharing?invite=1") },
+        { key: "a:key", group: s.actions, icon: "key", title: strings.backup.backUpNow, words: "recovery key backup", run: go("/settings?backup=1") },
+        { key: "a:ink", group: s.actions, icon: "sliders", title: s.useInk, words: "style theme appearance", run: () => applyTheme("ink") },
+        { key: "a:bold", group: s.actions, icon: "sliders", title: s.useBold, words: "style theme appearance", run: () => applyTheme("bold") },
+      );
     }
     out.push(
-      { key: "a:new", group: s.actions, icon: "plus", title: strings.collections.newCollection, words: "create add", run: go("/collections?new=1") },
-      { key: "a:source", group: s.actions, icon: "download", title: strings.sources.addTitle, words: "import folder files csv photos notes obsidian sync", run: go("/sources?add=1") },
-      { key: "a:share", group: s.actions, icon: "person-plus", title: strings.sharing.newShare, words: "share invite", run: go("/sharing?share=1") },
-      { key: "a:contact", group: s.actions, icon: "person-plus", title: strings.sharing.addContact, words: "person friend", run: go("/sharing?add=1") },
-      { key: "a:lend", group: s.actions, icon: "cpu", title: strings.sharing.lendTitle, words: "compute borrow cpu share computer", run: go("/sharing?lend=1") },
-      { key: "a:invite", group: s.actions, icon: "person-plus", title: strings.sharing.addInvite, words: "invite code accept join shared", run: go("/sharing?invite=1") },
-      { key: "a:key", group: s.actions, icon: "key", title: strings.backup.backUpNow, words: "recovery key backup", run: go("/settings?backup=1") },
-      { key: "a:ink", group: s.actions, icon: "sliders", title: s.useInk, words: "style theme appearance", run: () => applyTheme("ink") },
-      { key: "a:bold", group: s.actions, icon: "sliders", title: s.useBold, words: "style theme appearance", run: () => applyTheme("bold") },
       { key: "g:home", group: s.pages, icon: "home", title: strings.nav.home, run: go("/") },
       { key: "g:collections", group: s.pages, icon: "collection", title: strings.nav.collections, run: go("/collections") },
-      { key: "g:sources", group: s.pages, icon: "download", title: strings.nav.sources, words: "files folders sync", run: go("/sources") },
-      { key: "g:sharing", group: s.pages, icon: "person-plus", title: strings.nav.sharing, run: go("/sharing") },
-      { key: "g:plugins", group: s.pages, icon: "plugin", title: strings.nav.plugins, words: "cards dashboard home add", run: go("/plugins") },
-      { key: "g:activity", group: s.pages, icon: "activity", title: strings.nav.activity, run: go("/activity") },
-      { key: "g:settings", group: s.pages, icon: "sliders", title: strings.nav.settings, words: "storage recovery appearance", run: go("/settings") },
     );
+    if (capabilities.readOnly) {
+      out.push({ key: "g:phone", group: s.pages, icon: "computer", title: strings.mobile.thisPhone, run: go("/this-phone") });
+    } else {
+      out.push(
+        { key: "g:sources", group: s.pages, icon: "download", title: strings.nav.sources, words: "files folders sync", run: go("/sources") },
+        { key: "g:sharing", group: s.pages, icon: "person-plus", title: strings.nav.sharing, run: go("/sharing") },
+        { key: "g:plugins", group: s.pages, icon: "plugin", title: strings.nav.plugins, words: "cards dashboard home add", run: go("/plugins") },
+        { key: "g:activity", group: s.pages, icon: "activity", title: strings.nav.activity, run: go("/activity") },
+        { key: "g:settings", group: s.pages, icon: "sliders", title: strings.nav.settings, words: "storage recovery appearance", run: go("/settings") },
+      );
+    }
     return out;
-  }, [scope, spaces.data, contacts.data]);
+  }, [scope, spaces.data, contacts.data, capabilities.readOnly]);
 
   // What the collections hold, grouped by what each reads as.
   const hits = useMemo<Entry[]>(() => {

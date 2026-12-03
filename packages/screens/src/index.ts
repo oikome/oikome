@@ -11,3 +11,5 @@ export { LANGUAGES, language, setLanguage, startLanguage } from "./i18n/language
 export type { Language } from "./i18n/languages";
 export { applyTheme, savedTheme } from "./theme";
 export type { Theme } from "./theme";
+export { PhoneBanner, PhoneGate, ThisPhone } from "./mobile";
+export type { PhonePlatform, PhoneStatus } from "./mobile";

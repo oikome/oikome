@@ -6,15 +6,22 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
-# iOS links the static library; the binary runs the same shell on a computer.
 [lib]
-name = "oikome_mobile_lib"
-crate-type = ["staticlib", "rlib"]
+crate-type = ["staticlib", "cdylib", "lib"]
 
 [dependencies]
+base64 = { workspace = true }
+http = "1"
 oikome-device = { path = "../../../crates/oikome-device" }
 oikome-identity = { path = "../../../crates/oikome-identity" }
-tauri = "2.13.0"
+oikome-network = { path = "../../../crates/oikome-network" }
+oikome-protocol = { path = "../../../crates/oikome-protocol" }
+percent-encoding = "2.3.2"
+security-framework = "3.7.0"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-barcode-scanner = "2.5.3"
 tokio = { workspace = true, features = ["sync"] }
 
 [build-dependencies]

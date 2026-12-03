@@ -25,7 +25,7 @@ import type { SpaceSummary, StorageSummary } from "@oikome/client";
 import { forgetPreviews, loadPreview } from "../content";
 import type { View } from "../content";
 import { Cover, collectionTitle, fromOf, sharedNames } from "../covers";
-import { useAction, useClient, useLoad } from "../data";
+import { useAction, useCapabilities, useClient, useLoad } from "../data";
 import { bytes, dayAndTime, homeRelative } from "../format";
 import { SORT_KEYS, SortHeader, nextOrder, sortBy, useLayout, useOrder } from "../order";
 import type { Layout, Order } from "../order";
@@ -55,6 +55,7 @@ export function storageLabel(storage: StorageSummary): string {
 
 export function Collections({ startCreating = false }: { startCreating?: boolean }) {
   const client = useClient();
+  const capabilities = useCapabilities();
   const spaces = useLoad(() => client.listSpaces(), []);
   const shares = useLoad(() => client.listShares(), []);
   const storages = useLoad(() => client.listStorages(), []);
@@ -171,20 +172,20 @@ export function Collections({ startCreating = false }: { startCreating?: boolean
     <>
       <ScreenHeader title={s.title} lede={spaces.data && !empty ? s.lede(mine.length, fromOthers.length) : undefined}>
         {/* An empty page offers the same actions once, in its empty state. */}
-        {!empty && (
+        {!capabilities.readOnly && !empty && (
           <Button icon="upload" onClick={() => setImporting(true)}>
             {s.addFiles}
           </Button>
         )}
-        {!empty && (
+        {!capabilities.readOnly && !empty && (
           <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
             {s.newCollection}
           </Button>
         )}
       </ScreenHeader>
 
-      {creating && <NewCollection onClose={stopCreating} onCreated={spaces.reload} />}
-      {importing && <AddFiles onClose={() => setImporting(false)} onAdded={() => spaces.reload()} />}
+      {!capabilities.readOnly && creating && <NewCollection onClose={stopCreating} onCreated={spaces.reload} />}
+      {!capabilities.readOnly && importing && <AddFiles onClose={() => setImporting(false)} onAdded={() => spaces.reload()} />}
 
       {spaces.data && !empty && (
         <div className="screen-toolbar screen-cols-tools">
@@ -257,14 +258,16 @@ export function Collections({ startCreating = false }: { startCreating?: boolean
             title={s.emptyTitle}
             body={s.emptyBody}
             action={
-              <>
-                <Button icon="upload" onClick={() => setImporting(true)}>
-                  {s.addFiles}
-                </Button>
-                <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
-                  {s.newCollection}
-                </Button>
-              </>
+              !capabilities.readOnly ? (
+                <>
+                  <Button icon="upload" onClick={() => setImporting(true)}>
+                    {s.addFiles}
+                  </Button>
+                  <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+                    {s.newCollection}
+                  </Button>
+                </>
+              ) : undefined
             }
           />
         </Card>

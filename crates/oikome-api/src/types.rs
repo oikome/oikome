@@ -3386,6 +3386,7 @@ pub struct NewDevicePairing {
 pub struct DevicePairing {
     pub id: String,
     pub qr: String,
+    pub qr_svg: String,
     #[ts(type = "number")]
     pub expires_at_ms: u64,
     pub device: Option<Device>,

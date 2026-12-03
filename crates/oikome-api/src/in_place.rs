@@ -1676,6 +1676,70 @@ impl Api {
         })
     }
 
+    /// Any indexed file, streamed in ranges for the phone's system share sheet.
+    pub async fn file_export(
+        &self,
+        caller: &Caller,
+        req: FileRef,
+        range: Option<(u64, Option<u64>)>,
+    ) -> Result<Original, ApiError> {
+        caller.require_read()?;
+        if let Some((entry, bytes)) = self.saved_original(&req.space, &req.path).await? {
+            let content_type = original_type(&entry.name).unwrap_or("application/octet-stream");
+            let total = bytes.len() as u64;
+            let (start, end) = match range {
+                None => (0, total),
+                Some((start, end)) => {
+                    let end = end.map_or(total, |end| end.saturating_add(1)).min(total);
+                    if start >= end {
+                        return Err(ApiError::invalid("the range is outside the file"));
+                    }
+                    (start, end.min(start.saturating_add(MAX_RANGE)))
+                }
+            };
+            if range.is_none() && total > inplace::MAX_IMAGE_BYTES {
+                return Err(ApiError::invalid("ask for a large original in ranges"));
+            }
+            return Ok(Original {
+                start,
+                total,
+                content_type,
+                bytes: bytes[start as usize..end as usize].to_vec(),
+            });
+        }
+        let location = self.in_place_of(&req.space)?;
+        let file = inplace::file(&self.catalog, &location, &req.path)?.ok_or_else(|| {
+            ApiError::not_found(format!("{} has no file {}", req.space, req.path))
+        })?;
+        let content_type = original_type(&file.name).unwrap_or("application/octet-stream");
+        let total = file.size;
+        let (start, end) = match range {
+            None => (0, total),
+            Some((start, end)) => {
+                let end = end.map_or(total, |e| e.saturating_add(1)).min(total);
+                if start >= end {
+                    return Err(ApiError::invalid("the range is outside the file"));
+                }
+                (start, end.min(start.saturating_add(MAX_RANGE)))
+            }
+        };
+        if range.is_none() && total > inplace::MAX_IMAGE_BYTES {
+            return Err(ApiError::invalid("ask for a large original in ranges"));
+        }
+        let place = inplace::place_of(&self.catalog, &self.engines, &location)?;
+        let (on, _) = place.route(&file.path);
+        if !on.reachable().await {
+            return Err(ApiError::from(inplace::offline(&on.label())));
+        }
+        let bytes = place.read(&file.path, start..end, end - start).await?;
+        Ok(Original {
+            start,
+            total,
+            content_type,
+            bytes,
+        })
+    }
+
     /// Turn the folder sources of photos and notes into collections that
     /// view the same folders in place, once: the copies in SQLite are
     /// deleted (the files stay where they are), the collection keeps its

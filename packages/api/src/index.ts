@@ -3035,7 +3035,7 @@ export type NewDevicePairing = { reach: ReachChoice | null, };
 /**
  * The QR shown to the owner and its short-lived state.
  */
-export type DevicePairing = { id: string, qr: string, expiresAtMs: number, device: Device | null, };
+export type DevicePairing = { id: string, qr: string, qrSvg: string, expiresAtMs: number, device: Device | null, };
 
 /**
  * `device_pairing`: one pending pairing by id.

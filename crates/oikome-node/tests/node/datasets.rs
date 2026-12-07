@@ -256,14 +256,18 @@ async fn datasets_in_a_folder_are_tables_read_where_they_are() {
     assert!(metadata.starts_with(n.root()), "{}", metadata.display());
     assert!(read.version.is_some() && read.written_at_ms.is_some());
     let chain = std::fs::read_to_string(metadata).unwrap();
-    assert!(
-        chain.contains(&folder.path().join("exports/orders").display().to_string()),
-        "{chain}"
-    );
-    assert!(
-        !chain.contains(&n.orders().display().to_string()),
-        "{chain}"
-    );
+    // A path as the chain's JSON writes it: a Windows path's `\` escaped.
+    let in_json = |path: &Path| {
+        let text = serde_json::to_string(&path.display().to_string()).unwrap();
+        text.trim_matches('"').to_string()
+    };
+    // The folder as the node keeps it, its real path, with the dataset's
+    // path in it joined on.
+    let moved_to = oikome_core::paths::canonical(folder.path())
+        .unwrap()
+        .join("exports/orders");
+    assert!(chain.contains(&in_json(&moved_to)), "{chain}");
+    assert!(!chain.contains(&in_json(&n.orders())), "{chain}");
     let lance = inplace::read_dataset(&n.catalog, &n.engines, &location, "lab/items")
         .await
         .unwrap();
@@ -438,11 +442,12 @@ async fn datasets_on_object_storage_are_fetched_and_read() {
         (n.items(), "data/lab/items"),
     ] {
         for file in walk(&from) {
+            // An object's key, `/`-separated whatever the system's paths.
             let rel = file
                 .strip_prefix(&from)
                 .unwrap()
                 .to_string_lossy()
-                .into_owned();
+                .replace('\\', "/");
             bucket
                 .write(
                     &format!("{to}/{rel}"),

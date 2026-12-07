@@ -1215,7 +1215,7 @@ impl Api {
                 ApiError::invalid("choose a folder on this computer").because("plugin_folder")
             );
         }
-        let root = given.canonicalize().map_err(|_| {
+        let root = oikome_core::paths::canonical(given).map_err(|_| {
             ApiError::invalid(format!("{} is not there", given.display()))
                 .because("plugin_not_there")
                 .with("path", given.display().to_string())
@@ -1651,8 +1651,8 @@ impl Api {
         }
         let plugin = self.installed_plugin(id).ok()?;
         let dir = self.plugins_dir().join(id);
-        let file = dir.join(path).canonicalize().ok()?;
-        if !file.starts_with(dir.canonicalize().ok()?) || !file.is_file() {
+        let file = oikome_core::paths::canonical(dir.join(path)).ok()?;
+        if !file.starts_with(oikome_core::paths::canonical(&dir).ok()?) || !file.is_file() {
             return None;
         }
         let bytes = std::fs::read(&file).ok()?;

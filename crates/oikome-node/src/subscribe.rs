@@ -850,7 +850,7 @@ mod tests {
                         p.strip_prefix(&lance)
                             .unwrap()
                             .to_string_lossy()
-                            .into_owned(),
+                            .replace('\\', "/"),
                     );
                 }
             }

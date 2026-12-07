@@ -1516,9 +1516,13 @@ pub fn name_for_table(text: &str) -> String {
 
 /// A file name a table may be made of: the path goes into DuckDB's SQL as a
 /// string, so names with quotes or backslashes are listed in `files` only.
+/// On Windows a backslash is the folder separator, which no name can hold,
+/// and is let through.
 fn safe_for_sql(path: &Path) -> bool {
-    path.to_str()
-        .is_some_and(|p| !p.chars().any(|c| c.is_control() || c == '\'' || c == '\\'))
+    path.to_str().is_some_and(|p| {
+        !p.chars()
+            .any(|c| c.is_control() || c == '\'' || (c == '\\' && !cfg!(windows)))
+    })
 }
 
 /// A data file of a folder viewed in place, anywhere in it, and where on
@@ -2813,7 +2817,8 @@ impl crate::session::OikomeSession {
         if path.chars().any(char::is_control) || !Path::new(path).is_absolute() {
             return Err(refuse("give the whole path of a folder on this computer"));
         }
-        let folder = std::fs::canonicalize(path).map_err(|_| refuse("there is no folder there"))?;
+        let folder =
+            oikome_core::paths::canonical(path).map_err(|_| refuse("there is no folder there"))?;
         if !folder.is_dir() {
             return Err(refuse("it is a file, not a folder"));
         }
@@ -2826,7 +2831,7 @@ impl crate::session::OikomeSession {
         {
             return Err(refuse("it is a hidden folder"));
         }
-        let own = std::fs::canonicalize(self.catalog.oikome_dir())
+        let own = oikome_core::paths::canonical(self.catalog.oikome_dir())
             .unwrap_or_else(|_| self.catalog.oikome_dir());
         if folder.starts_with(&own) {
             return Err(refuse("it is the data center's own folder"));
@@ -2903,7 +2908,13 @@ mod tests {
         assert!(safe_for_sql(Path::new("/data/rows.csv")));
         assert!(safe_for_sql(Path::new("/data/Café 2025 (all).csv")));
         assert!(!safe_for_sql(Path::new("/data/it's.csv")));
+        #[cfg(not(windows))]
         assert!(!safe_for_sql(Path::new("/data/a\\b.csv")));
+        #[cfg(windows)]
+        {
+            assert!(safe_for_sql(Path::new(r"C:\Users\me\data\rows.csv")));
+            assert!(!safe_for_sql(Path::new(r"C:\Users\me\it's.csv")));
+        }
     }
 
     #[test]

@@ -523,6 +523,16 @@ impl EngineRegistry {
         Err(SessionError::EngineNotRegistered(EngineKind::Sqlite))
     }
 
+    /// Close the shared SQLite connection of the Space `space`, before its
+    /// database file is removed: Windows deletes no file a connection holds
+    /// open. A later use opens it again.
+    pub fn close_sqlite(&self, space: &str) {
+        self.sqlite
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(space);
+    }
+
     /// The engine a Space is declared to use.
     pub fn engine_for(&self, space: &Space) -> Result<Arc<dyn QueryEngine>, SessionError> {
         match space.engine {

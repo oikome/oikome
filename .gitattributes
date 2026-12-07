@@ -1,0 +1,4 @@
+# Text files keep LF in every checkout, as they are committed. Git on Windows
+# would otherwise write them with CRLF, and the generated API bindings and the
+# plugins and examples built into the app would differ from the repository's.
+* text=auto eol=lf

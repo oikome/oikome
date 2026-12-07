@@ -64,7 +64,7 @@ impl DataDirectoryLock {
     /// naming the running node's process, version and address.
     pub fn acquire(root: &Path) -> io::Result<Self> {
         std::fs::create_dir_all(root)?;
-        let root = root.canonicalize()?;
+        let root = oikome_core::paths::canonical(root)?;
         let path = root.join(LOCK_FILE);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;

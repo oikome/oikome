@@ -118,6 +118,9 @@ enum ExtensionsCommand {
     },
 }
 
+// Parsed once from the command line: its size (past the lint's limit on
+// Windows, where a `PathBuf` is larger) costs nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum StorageCommand {
     /// Register a storage Spaces can live on: a WebDAV server such as a NAS,
@@ -243,6 +246,9 @@ enum WebCommand {
     Open,
 }
 
+// Parsed once from the command line: its size (past the lint's limit on
+// Windows, where a `PathBuf` is larger) costs nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum SourceCommand {
     /// Add a source and pull it once. Its data goes to a transactional
@@ -534,7 +540,7 @@ fn open_node(
     extension_dir: Option<&Path>,
 ) -> Result<(Arc<OikomeCatalog>, Arc<EngineRegistry>), BoxError> {
     std::fs::create_dir_all(root)?;
-    let root = root.canonicalize()?;
+    let root = oikome_core::paths::canonical(root)?;
     // A restore made ready on the last run takes effect before anything
     // opens the data folder.
     if oikome_api::apply_pending_restore(&root)? {
@@ -557,7 +563,7 @@ fn open_node(
 /// app's command-line tool links to: `oikome serve --web` then serves the
 /// same screens without `--web-root`.
 fn bundled_web_root() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let exe = oikome_core::paths::canonical(std::env::current_exe().ok()?).ok()?;
     let web = exe.parent()?.parent()?.join("Resources").join("web");
     web.join("index.html").is_file().then_some(web)
 }
@@ -755,7 +761,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                     .collect::<Result<Vec<_>, _>>()?
             };
             std::fs::create_dir_all(&cli.root)?;
-            let root = cli.root.canonicalize()?;
+            let root = oikome_core::paths::canonical(&cli.root)?;
             let engine =
                 DuckDbEngine::open_in_memory(duckdb_config(&root, cli.extension_dir.as_deref()))?;
             for ext in chosen {
@@ -1052,7 +1058,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             command: Some(IdentityCommand::Restore),
         } => {
             std::fs::create_dir_all(&cli.root)?;
-            let root = cli.root.canonicalize()?;
+            let root = oikome_core::paths::canonical(&cli.root)?;
             let root = root
                 .to_str()
                 .ok_or("the data directory path must be valid UTF-8")?;

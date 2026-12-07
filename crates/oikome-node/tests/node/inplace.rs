@@ -524,7 +524,11 @@ async fn only_a_visible_folder_of_the_owners_can_be_viewed() {
     std::fs::create_dir_all(oikome_dir.join("inside")).unwrap();
     for (path, why) in [
         ("relative/folder".to_string(), "whole path"),
-        ("/no/such/folder".to_string(), "no folder"),
+        // A whole path, as this system writes one, to nothing.
+        (
+            folder.path().join("no-such-folder").display().to_string(),
+            "no folder",
+        ),
         (
             folder.path().join("2025.csv").display().to_string(),
             "not a folder",

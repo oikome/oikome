@@ -208,11 +208,10 @@ impl Api {
                 if !chosen.is_absolute() {
                     return Err(ApiError::invalid("choose a folder on this computer"));
                 }
-                let chosen = chosen.canonicalize().map_err(|e| {
+                let chosen = oikome_core::paths::canonical(chosen).map_err(|e| {
                     ApiError::invalid(format!("{} cannot be reached: {e}", chosen.display()))
                 })?;
-                let data = Path::new(self.catalog.root_path())
-                    .canonicalize()
+                let data = oikome_core::paths::canonical(self.catalog.root_path())
                     .unwrap_or_else(|_| PathBuf::from(self.catalog.root_path()));
                 if !chosen.is_dir() || chosen.starts_with(&data) || data.starts_with(&chosen) {
                     return Err(ApiError::invalid(
@@ -284,7 +283,7 @@ impl Api {
         let root = self.catalog.root_path();
         data_root == root
             || matches!(
-                (Path::new(data_root).canonicalize(), Path::new(root).canonicalize()),
+                (oikome_core::paths::canonical(data_root), oikome_core::paths::canonical(root)),
                 (Ok(a), Ok(b)) if a == b
             )
     }

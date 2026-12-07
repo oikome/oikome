@@ -150,7 +150,7 @@ pub(crate) fn volumes() -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             // The start-up disk shows up in /Volumes as a link to "/".
-            if std::fs::canonicalize(&path).is_ok_and(|p| p == Path::new("/")) {
+            if oikome_core::paths::canonical(&path).is_ok_and(|p| p == Path::new("/")) {
                 continue;
             }
             if path.is_dir() && !hidden(&path) {

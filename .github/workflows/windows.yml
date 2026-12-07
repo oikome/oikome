@@ -82,6 +82,25 @@ jobs:
           "$dir/bin/protoc.exe" --version
           echo "PROTOC=$(cygpath -w "$dir/bin/protoc.exe")" >> "$GITHUB_ENV"
 
+      # RustFS, the object storage Oikome supports, for the storage tests
+      # (3.4e): its official release, checked against the release's SHA-256.
+      - name: Install RustFS
+        run: |
+          version=1.0.7
+          archive="rustfs-windows-x86_64-v$version.zip"
+          cd "$RUNNER_TEMP"
+          for file in "$archive" SHA256SUMS; do
+            curl --fail --location --retry 3 --retry-delay 2 \
+              "https://github.com/rustfs/rustfs/releases/download/$version/$file" --output "$file"
+          done
+          grep -E "[ *]$archive\$" SHA256SUMS | sha256sum -c -
+          unzip -q -o "$archive" -d rustfs
+          found="$(find rustfs -name rustfs.exe | head -1)"
+          test -n "$found"
+          exe="$PWD/$found"
+          "$exe" --version
+          cygpath -w "$(dirname "$exe")" >> "$GITHUB_PATH"
+
       - name: Generate the TPC-H test dataset
         run: |
           cargo build --workspace --bin generate-test-data --locked

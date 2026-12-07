@@ -32,6 +32,8 @@ fn write(path: &Path, contents: String) -> Result<(), ApiError> {
     static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = path.parent().unwrap_or(path);
     std::fs::create_dir_all(dir).map_err(ApiError::internal)?;
+    // Unix keeps the file's mode; Windows files take their folder's access.
+    #[cfg(unix)]
     let existing = std::fs::metadata(path).ok().map(|m| m.permissions());
     let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_extension(format!("oikome.{}-{n}.tmp", std::process::id()));

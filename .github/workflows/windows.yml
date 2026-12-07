@@ -109,13 +109,14 @@ jobs:
       - name: Build the tests
         run: cargo test --workspace --locked --no-run
 
+      # Every failing test in one run, not only the first test program's.
       - name: Run all Rust tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       # Code only Windows compiles is linted here; Linux lints the rest.
       - name: Check lints
         if: ${{ !cancelled() }}
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
 
       - name: Install JavaScript dependencies
         if: ${{ !cancelled() }}

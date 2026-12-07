@@ -469,7 +469,7 @@ mod tests {
         let docs = home.path().join("Documents");
         std::fs::create_dir(&docs).unwrap();
         let (path, on_drive) = data_folder(docs.to_str().unwrap(), Some(home.path())).unwrap();
-        assert!(path.ends_with("Documents/Oikome"));
+        assert!(Path::new(&path).ends_with("Documents/Oikome"));
         assert!(Path::new(&path).is_dir());
         assert!(!on_drive);
         // Picking the Oikome folder itself keeps it.

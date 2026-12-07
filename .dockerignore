@@ -7,3 +7,6 @@ Dockerfile
 .dockerignore
 .claude/
 tests/oikome-local/
+# The shells' generated sidecars and Xcode project.
+apps/*/src-tauri/binaries/
+apps/*/src-tauri/gen/

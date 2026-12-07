@@ -980,7 +980,7 @@ The Arrow-line crates must move together: DataFusion 55 and `datafusion-federati
 | Upgrade | `sqlparser` | 0.59 → **0.62** (same as DataFusion 54) | Apache-2.0 |
 | Add | `datafusion-federation` | **=0.5.5** (`sql` feature) | Apache-2.0 |
 | Add | `duckdb` | **=1.10506.1** (DuckDB 1.5.6, prebuilt `libduckdb`) | MIT |
-| Add | `lance-table`, `lance-io` | **=12.0.0** (Lance manifests only; `protoc` built from source; no cloud stores) | Apache-2.0 |
+| Add | `lance-table`, `lance-io` | **=12.0.0** (Lance manifests only; `protoc` built from source, on Windows the official prebuilt one named by `PROTOC`; no cloud stores) | Apache-2.0 |
 | Add | `rusqlite` | **0.40** (`bundled`, `column_decltype`) | MIT |
 | Add | `sqlite-vec` | **=0.1.9** (compiled with the bundled SQLite) | MIT / Apache-2.0 |
 | Feature | `opendal` | 0.52 `services-webdav` (no new crates) | Apache-2.0 |
@@ -1085,6 +1085,7 @@ oikome/
     - *Command line:* installing `oikome` puts the app's folder on the account's own `PATH` (`HKCU\Environment`, no administrator) and tells running programs; the uninstaller takes it off again (`--remove-command-line`).
     - *Updates:* Windows cannot replace a running program, so the update is downloaded and verified in the background and the installer runs at Restart to Update, after the data center has stopped. The installer and uninstaller stop it too before touching its files (`--stop-data-center`, `installer-hooks.nsh`).
     - *Places:* free space comes from `GetDiskFreeSpaceExW`; drives are the letters other than the system drive that are removable, fixed or mapped, named as File Explorer names them (`Photos (E:)`).
+    - *Building:* protobuf-src's protoc does not link on Windows (its abseil and protoc take different C runtimes), so Lance's protobuf definitions are compiled with Google's prebuilt protoc of the same version (27.1), named by `PROTOC`; `windows.yml` fetches it.
     - *Not yet:* the installer is a workflow artifact only, and releases have no Windows entry in `latest.json`. Both are turned on in `release-desktop.yml` (a Windows job building `build:app:windows` with the updater key, and a `windows-x86_64` entry beside `darwin-aarch64`) once `docs/windows-acceptance.md` passes on a real computer. ARM64 and code signing are later.
 - **`packages/api`** is generated from `oikome-api`'s types with ts-rs (MIT). The `bindings` test fails when `packages/api/src/index.ts` is out of date; `UPDATE_BINDINGS=1 cargo test -p oikome-api --test bindings` rewrites it.
 - **Operations (M1b)**, the same names for HTTP, later Tauri commands and MCP tools. All are owner-only except `node_info`:

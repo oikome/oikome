@@ -66,6 +66,22 @@ jobs:
           # Test programs and `oikome.exe` find duckdb.dll on PATH.
           echo "$windir" >> "$GITHUB_PATH"
 
+      # Lance's build scripts compile protobuf definitions with protoc.
+      # protobuf-src, which builds it from source elsewhere, does not link on
+      # Windows: take the official release of the same version
+      # (crates/oikome-catalog/Cargo.toml).
+      - name: Fetch protoc
+        run: |
+          version=27.1
+          dir="$RUNNER_TEMP/protoc-$version"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-win64.zip" \
+            --output "$RUNNER_TEMP/protoc.zip"
+          unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$dir"
+          test -f "$dir/bin/protoc.exe" && test -f "$dir/include/google/protobuf/descriptor.proto"
+          "$dir/bin/protoc.exe" --version
+          echo "PROTOC=$(cygpath -w "$dir/bin/protoc.exe")" >> "$GITHUB_ENV"
+
       - name: Generate the TPC-H test dataset
         run: |
           cargo build --workspace --bin generate-test-data --locked

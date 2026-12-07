@@ -40,11 +40,33 @@ pub(crate) fn space(path: &Path) -> Option<(u64, u64)> {
             stat.f_blocks.saturating_mul(unit),
         ))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let name = wide(path);
+        let (mut free, mut total) = (0_u64, 0_u64);
+        // SAFETY: `name` is null-terminated; the counts are locals and the
+        // third one is not asked for.
+        let read = unsafe {
+            GetDiskFreeSpaceExW(name.as_ptr(), &mut free, &mut total, std::ptr::null_mut())
+        };
+        (read != 0).then_some((free, total))
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
         None
     }
+}
+
+/// `path` as a null-terminated UTF-16 string, for Windows.
+#[cfg(windows)]
+fn wide(path: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 /// This computer's name on its network, without a `.local` suffix.
@@ -113,6 +135,7 @@ pub(crate) fn home() -> Option<PathBuf> {
 
 /// Drives plugged into this computer: `/Volumes/*` on macOS (not the
 /// start-up disk), `/media/<user>/*` and `/run/media/<user>/*` on Linux.
+#[cfg(not(windows))]
 pub(crate) fn volumes() -> Vec<PathBuf> {
     let mut roots = vec![PathBuf::from("/Volumes")];
     if let Some(user) = std::env::var_os("USER") {
@@ -137,6 +160,79 @@ pub(crate) fn volumes() -> Vec<PathBuf> {
     }
     found.sort();
     found
+}
+
+/// Drives on this computer other than the one Windows runs from: memory
+/// sticks, other disks and mapped network drives (`E:\`), as File
+/// Explorer lists them under This PC. Drives without a disk in them (an
+/// empty card reader) are left out.
+#[cfg(windows)]
+pub(crate) fn volumes() -> Vec<PathBuf> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    use windows_sys::Win32::System::WindowsProgramming::{
+        DRIVE_FIXED, DRIVE_REMOTE, DRIVE_REMOVABLE,
+    };
+    let system = std::env::var("SystemDrive")
+        .unwrap_or_else(|_| "C:".to_string())
+        .to_ascii_uppercase();
+    // SAFETY: takes no arguments.
+    let present = unsafe { GetLogicalDrives() };
+    (0..26_u8)
+        .filter(|index| present & (1 << index) != 0)
+        .map(|index| char::from(b'A' + index))
+        .filter(|letter| format!("{letter}:") != system)
+        .map(|letter| PathBuf::from(format!("{letter}:\\")))
+        .filter(|root| {
+            let name = wide(root);
+            // SAFETY: `name` is null-terminated.
+            let kind = unsafe { GetDriveTypeW(name.as_ptr()) };
+            matches!(kind, DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_REMOTE) && root.is_dir()
+        })
+        .collect()
+}
+
+/// What the owner calls a drive: its folder's name (`/Volumes/Photos`), or
+/// for a Windows drive its label and letter, as File Explorer shows it
+/// (`Photos (E:)`).
+fn drive_label(volume: &Path) -> Option<String> {
+    match volume.file_name() {
+        Some(name) => name.to_str().map(str::to_string),
+        None => drive_letter_label(volume),
+    }
+}
+
+#[cfg(windows)]
+fn drive_letter_label(volume: &Path) -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
+    let letter = volume.to_str()?.trim_end_matches('\\').to_string();
+    let root = wide(volume);
+    let mut name = [0_u16; 261];
+    // SAFETY: `root` is null-terminated and `name` holds the length given;
+    // nothing else is asked for.
+    let read = unsafe {
+        GetVolumeInformationW(
+            root.as_ptr(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    let label = String::from_utf16_lossy(&name[..end]);
+    Some(if read != 0 && !label.trim().is_empty() {
+        format!("{} ({letter})", label.trim())
+    } else {
+        letter
+    })
+}
+
+#[cfg(not(windows))]
+fn drive_letter_label(_: &Path) -> Option<String> {
+    None
 }
 
 fn hidden(path: &Path) -> bool {
@@ -205,8 +301,8 @@ pub(crate) fn find_places(home: Option<&Path>, volumes: &[PathBuf]) -> Vec<Found
         );
     }
     for volume in volumes {
-        if let Some(name) = volume.file_name().and_then(|n| n.to_str()) {
-            add(name, StorageType::Folder, volume);
+        if let Some(name) = drive_label(volume) {
+            add(&name, StorageType::Folder, volume);
         }
     }
     found

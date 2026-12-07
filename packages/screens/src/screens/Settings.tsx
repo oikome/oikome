@@ -255,7 +255,7 @@ function DesktopSettings() {
   const change = useAction();
   const info = current ?? loaded.data;
   return (
-    <Group title={s.desktopTitle} footnote={s.desktopBody}>
+    <Group title={s.desktopTitle} footnote={info && info.platform !== "macos" ? s.desktopBodyOther : s.desktopBody}>
       {loaded.error && <Row title={loaded.error} muted />}
       {info && (
         <>

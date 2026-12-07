@@ -1377,7 +1377,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             // Other processes of the node (`oikome sql`) reach peers on
             // other networks through this one.
             let socket = async {
-                #[cfg(unix)]
+                #[cfg(any(unix, windows))]
                 {
                     let path = oikome_network::route::peer_socket_path(&catalog_dir);
                     if let Err(e) = oikome_network::route::serve_peer_socket(
@@ -1419,8 +1419,9 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
     Ok(())
 }
 
-/// Ctrl-C, or SIGTERM where there is one (Activity Monitor's Quit, `kill`):
-/// either stops the node cleanly, removing its login link and lock.
+/// Ctrl-C, or SIGTERM where there is one (Activity Monitor's Quit, `kill`),
+/// or on Windows the stop event the desktop app sets: any stops the node
+/// cleanly, removing its login link and lock.
 async fn shutdown_requested() {
     #[cfg(unix)]
     {
@@ -1434,6 +1435,19 @@ async fn shutdown_requested() {
                 return;
             }
             Err(e) => tracing::warn!(error = %e, "SIGTERM will not stop the node cleanly"),
+        }
+    }
+    #[cfg(windows)]
+    {
+        match oikome_server::runtime::stop_requested() {
+            Ok(stop) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    () = stop => {}
+                }
+                return;
+            }
+            Err(e) => tracing::warn!(error = %e, "the desktop app will not stop the node cleanly"),
         }
     }
     let _ = tokio::signal::ctrl_c().await;

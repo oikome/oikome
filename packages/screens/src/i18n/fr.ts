@@ -701,6 +701,7 @@ export const fr: Strings = {
   palette: {
     title: "Rechercher",
     open_: "Tout rechercher",
+    ctrl: "Ctrl",
     placeholder: "Rechercher dans les notes, photos et lignes",
     placeholderIn: (c: string) => `Rechercher dans les notes, photos et lignes ${de(c)}`,
     in_: (c: string) => `dans ${c}`,
@@ -1418,6 +1419,7 @@ export const fr: Strings = {
       "Oikome demande à votre routeur d’ouvrir un seul port pour lui. Ses pages et vos assistants IA restent sur cet ordinateur.",
     desktopTitle: "App de bureau",
     desktopBody: "Ces choix s’appliquent à ce Mac.",
+    desktopBodyOther: "Ces choix s’appliquent à cet ordinateur.",
     desktopBackground: "Continuer à fonctionner après la fermeture de la fenêtre",
     desktopLaunchAtLogin: "Démarrer Oikome à la connexion",
     desktopInstallCli: "Installer l’outil en ligne de commande",

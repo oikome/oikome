@@ -293,7 +293,7 @@ impl EngineRegistry {
             return Some(dialer.clone());
         }
         let socket = peer_socket_path(&self.catalog.oikome_dir());
-        if cfg!(unix) && socket.exists() {
+        if cfg!(any(unix, windows)) && socket.exists() {
             return Some(Arc::new(SocketDialer::new(socket)));
         }
         None

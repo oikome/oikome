@@ -296,7 +296,7 @@ oikome/
 ├── plugins/<id>/connector/     # service-specific connector crate, offline tests and real-account tests beside that plugin's manifest
 ├── e2e/                        # Playwright: tests for the browser node, web API and web app; browser node test page in harness/ (@oikome/e2e)
 ├── third_party/                # patched third-party code (datafusion-federation, see README)
-├── .github/workflows/          # docker-e2e (three Docker nodes), browser-e2e (headless Chromium running the browser node)
+├── .github/workflows/          # rust (Linux checks), windows (Windows tests and installer smoke test), docker-e2e (three Docker nodes), browser-e2e (headless Chromium running the browser node), release-desktop
 └── docs/                       # architecture.md (canonical architecture), prd.md (user-facing PRD), prototype/ (clickable design prototype prototype.html, translations i18n/, photos lisbon/, design references references/)
 ```
 
@@ -385,6 +385,7 @@ End-to-end tests    → Docker-based multi-node scenarios; Playwright (e2e/) for
 - Dependency license audit (`cargo deny check licenses`)
 - Browser node: `.github/workflows/browser-e2e.yml`, builds wasm and `oikome`, then runs `e2e/` with Playwright in headless Chromium (`remote.spec.mjs` starts its own `oikome serve --webrtc-listen`)
 - Network end-to-end: `.github/workflows/docker-e2e.yml`, three Docker nodes plus a WebDAV service (rclone, acting as a NAS) run `tests/e2e/docker_nodes.sh` (triggered on pushes to `feat/**` and `ci/**` and on PRs to `main`)
+- Windows: `.github/workflows/windows.yml` on `windows-latest`, on PRs to `main`: the workspace's tests and clippy on Windows, the NSIS installer (`build:app:windows`), and `e2e/windows-smoke.mjs` against it (install, version, a refused second node, reattaching after a killed shell, no process after quitting, extensions, uninstall). Code under `cfg(windows)` is compiled and linted only there
 
 ---
 
@@ -564,6 +565,7 @@ Records important architecture or process decisions:
 | 2026-12-02 | M6 changes from an in-process node to a thin Tauri shell plus the bundled `oikome serve --web` background service | Closing the window must not stop sync, MCP or sharing; the command line, phone and desktop attach to one data center, and a NAS runs the same entry point. The spike found app size, startup and memory effectively unchanged, while the sidecar avoids relinking the node for every shell change |
 | 2026-12-03 | M7 pairs an iPhone on the same Wi-Fi with a signed one-use QR and a `device/read` UCAN; the phone is an `OwnerDevice` with an explicit read-only allowlist, native Arrow Flight over LAN or libp2p (TCP/QUIC), and its identity and grant in iOS Keychain | An owner's phone is neither a full Owner nor a Principal with a subset of shares: every write is denied except disconnecting itself. The app reuses shared screens in read-only mode, so no Full Node or local HTTP server runs on the phone; removal is enforced again on the next request |
 | 2026-12-03 | Plugin manifests declare each supported system as `stable` or `beta`, with omitted systems unsupported and older manifests defaulting to stable on macOS, Windows and Linux; `minAppVersion` prevents installing a package that needs a newer Oikome. Incompatible offers disappear, installed packages remain removable, and Beta appears only on Plugins cards. iPhone uses only official plugin pages bundled with and reviewed in the app release; phones cannot add plugins | Unfinished support is not shipped, and uncertain support is marked Beta without cluttering every surface. Independent plugin releases need an application-compatibility boundary. Apple App Review Guidelines 2.5.2 and 4.7 require reviewed, bundled executable web content rather than downloading plugin pages from the data center |
+| 2026-12-07 | Windows (#48) reuses the Mac shell and sidecar: a per-user NSIS installer with `duckdb.dll` beside `oikome.exe`; `.oikome` gets an owner-and-SYSTEM access list in place of mode 0600; the data-directory lock covers one byte past the file's content; a `Local\oikome-stop-<pid>` event replaces SIGTERM; `peers.sock` names an owner-only named pipe; the command line goes on the account's own `PATH`; updates install at restart after the data center stops. `windows.yml` builds, tests and smoke-tests every pull request; releases add Windows only after `docs/windows-acceptance.md` passes on a real computer | Windows has no mode bits, mandatory file locks, no signals or Unix sockets for tokio, and cannot replace a running program; each replacement keeps the Mac's behaviour and the shell's protocol with the node. No Windows computer was at hand, so CI is the signal until the checklist is run |
 
 ---
 

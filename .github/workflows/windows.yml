@@ -1,0 +1,104 @@
+# Windows (#48): build the workspace and the desktop app, run every Rust test,
+# make the NSIS installer and smoke-test it, on every pull request. The
+# installer stays a workflow artifact; releases and updates for Windows are
+# turned on only after the real-machine checklist (docs/windows-acceptance.md)
+# passes.
+name: windows
+
+on:
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  OIKOME_SECRET_STORE: file
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows
+          cache-on-failure: true
+
+      # libduckdb-sys links the official prebuilt library (duckdb.dll and its
+      # import library), kept where local builds download it.
+      - name: DuckDB version
+        id: duckdb
+        run: |
+          crate="$(grep -A1 '^name = "libduckdb-sys"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')"
+          digits="$(echo "$crate" | cut -d. -f2)"
+          release="$(echo "$crate" | cut -d. -f1).$((10#${digits:1:2})).$((10#${digits:3:2}))"
+          echo "version=$crate" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch libduckdb
+        run: |
+          dir="$PWD/target/duckdb-download/x86_64-pc-windows-msvc/${{ steps.duckdb.outputs.release }}"
+          mkdir -p "$dir"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://github.com/duckdb/duckdb/releases/download/v${{ steps.duckdb.outputs.release }}/libduckdb-windows-amd64.zip" \
+            --output "$RUNNER_TEMP/libduckdb.zip"
+          unzip -q -o "$RUNNER_TEMP/libduckdb.zip" -d "$dir"
+          test -f "$dir/duckdb.dll" && test -f "$dir/duckdb.lib" && test -f "$dir/duckdb.h"
+          windir="$(cygpath -w "$dir")"
+          echo "DUCKDB_LIB_DIR=$windir" >> "$GITHUB_ENV"
+          echo "DUCKDB_INCLUDE_DIR=$windir" >> "$GITHUB_ENV"
+          # Test programs and `oikome.exe` find duckdb.dll on PATH.
+          echo "$windir" >> "$GITHUB_PATH"
+
+      - name: Generate the TPC-H test dataset
+        run: |
+          cargo build --workspace --bin generate-test-data --locked
+          target/debug/generate-test-data --scale-factor 0.001 --force
+
+      - name: Build the tests
+        run: cargo test --workspace --locked --no-run
+
+      - name: Run all Rust tests
+        run: cargo test --workspace --locked
+
+      # Code only Windows compiles is linted here; Linux lints the rest.
+      - name: Check lints
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Install JavaScript dependencies
+        if: ${{ !cancelled() }}
+        run: npm ci
+
+      - name: Build the app and its installer
+        if: ${{ !cancelled() }}
+        run: npm --workspace @oikome/desktop run build:app:windows
+
+      - name: Smoke-test the installer
+        if: ${{ !cancelled() }}
+        run: node e2e/windows-smoke.mjs
+
+      - name: Keep the installer
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: oikome-windows-x64-installer
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: warn
+          retention-days: 14

@@ -656,6 +656,7 @@ export const zhHant: Strings = {
   palette: {
     title: "搜尋",
     open_: "搜尋全部",
+    ctrl: "Ctrl",
     placeholder: "搜尋筆記、照片和資料列",
     placeholderIn: (c: string) => `搜尋 ${c} 中的筆記、照片和資料列`,
     in_: (c: string) => `在 ${c} 中`,
@@ -1341,6 +1342,7 @@ export const zhHant: Strings = {
     networkFootnote: "Oikome 會請路由器為它開啟一個連接埠。它自己的頁面和你的 MCP 用戶端留在這台電腦上。",
     desktopTitle: "桌面應用程式",
     desktopBody: "這些選項用於這台 Mac。",
+    desktopBodyOther: "這些選項用於這台電腦。",
     desktopBackground: "關閉視窗後繼續在背景執行",
     desktopLaunchAtLogin: "登入時啟動 Oikome",
     desktopInstallCli: "安裝命令列工具",

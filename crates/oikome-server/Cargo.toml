@@ -49,6 +49,17 @@ tonic = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
+# The data-directory lock past the end of its file, and the stop event the
+# desktop app sets in place of SIGTERM (runtime.rs, main.rs).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 hex = "0.4.3"
 http-body-util = { workspace = true }

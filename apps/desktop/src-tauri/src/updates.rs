@@ -46,24 +46,38 @@ pub fn start(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || loop {
-        let downloaded = tauri::async_runtime::block_on(async {
-            let Ok(Some(update)) = app.updater().map_err(drop)?.check().await.map_err(drop) else {
-                return Err(());
-            };
-            update
-                .download_and_install(|_, _| {}, || {})
-                .await
-                .map_err(drop)
-        });
-        if downloaded.is_ok() {
-            ask_to_restart(&app);
+        if let Some(ready) = tauri::async_runtime::block_on(fetch(&app)) {
+            ask_to_restart(&app, ready);
             return;
         }
         std::thread::sleep(CHECK_EVERY);
     });
 }
 
-fn ask_to_restart(app: &AppHandle) {
+/// macOS: the new app has replaced this one; a restart opens it.
+#[cfg(not(windows))]
+type Ready = ();
+
+/// Windows: running files cannot be replaced, so the downloaded installer
+/// runs at the restart, once the data center has stopped.
+#[cfg(windows)]
+type Ready = (tauri_plugin_updater::Update, Vec<u8>);
+
+/// A newer version, verified and ready to install, if there is one.
+async fn fetch(app: &AppHandle) -> Option<Ready> {
+    let update = app.updater().ok()?.check().await.ok()??;
+    #[cfg(not(windows))]
+    {
+        update.download_and_install(|_, _| {}, || {}).await.ok()
+    }
+    #[cfg(windows)]
+    {
+        let bytes = update.download(|_, _| {}, || {}).await.ok()?;
+        Some((update, bytes))
+    }
+}
+
+fn ask_to_restart(app: &AppHandle, ready: Ready) {
     let words = crate::text::words();
     let handle = app.clone();
     app.dialog()
@@ -74,9 +88,23 @@ fn ask_to_restart(app: &AppHandle) {
             words.later.to_string(),
         ))
         .show(move |restart| {
-            if restart {
-                crate::stop_service(&handle);
+            if !restart {
+                return;
+            }
+            crate::stop_service(&handle);
+            #[cfg(not(windows))]
+            {
+                let () = ready;
                 handle.restart();
+            }
+            // The installer replaces the files and opens the new version;
+            // the updater exits this process once it has started it.
+            #[cfg(windows)]
+            {
+                let (update, bytes) = ready;
+                if let Err(error) = update.install(bytes) {
+                    eprintln!("the update could not be installed: {error}");
+                }
             }
         });
 }

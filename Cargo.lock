@@ -7904,6 +7904,7 @@ dependencies = [
  "toml_edit",
  "tracing",
  "ts-rs",
+ "windows-sys 0.61.2",
  "wit-component",
  "zeroize",
  "zip",
@@ -7984,6 +7985,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8000,6 +8002,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8357,6 +8360,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

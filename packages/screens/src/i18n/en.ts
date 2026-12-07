@@ -692,6 +692,8 @@ export const en = {
   palette: {
     title: "Search",
     open_: "Search everything",
+    /** The Ctrl key, as keyboards outside the Mac name it. */
+    ctrl: "Ctrl",
     placeholder: "Search notes, photos and rows",
     placeholderIn: (c: string) => `Search the notes, photos and rows in ${c}`,
     in_: (c: string) => `in ${c}`,
@@ -1400,7 +1402,10 @@ export const en = {
     networkFootnote:
       "Oikome asks your router to open one port for itself. Its own pages and your MCP clients stay on this computer.",
     desktopTitle: "Desktop App",
+    /** Settings in the Mac app. */
     desktopBody: "These choices apply to this Mac.",
+    /** Settings in the Windows app. */
+    desktopBodyOther: "These choices apply to this computer.",
     desktopBackground: "Keep running after the window closes",
     desktopLaunchAtLogin: "Start Oikome when you log in",
     desktopInstallCli: "Install Command-Line Tool",

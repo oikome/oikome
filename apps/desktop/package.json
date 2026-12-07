@@ -6,7 +6,8 @@
   "scripts": {
     "tauri": "tauri",
     "build:web": "npm run build --workspace @oikome/client && npm run build --workspace @oikome/web",
-    "build:app": "npm run build:web && cargo node --release && node scripts/prepare-sidecar.mjs && node scripts/prepare-updater.mjs && tauri build --config src-tauri/tauri.bundle.conf.json --config ../../tests/.generated/desktop-updater.conf.json"
+    "build:app": "npm run build:web && cargo node --release && node scripts/prepare-sidecar.mjs && node scripts/prepare-updater.mjs && tauri build --config src-tauri/tauri.bundle.conf.json --config ../../tests/.generated/desktop-updater.conf.json",
+    "build:app:windows": "npm run build:web && cargo node --release && node scripts/prepare-sidecar.mjs && node scripts/prepare-updater.mjs && tauri build --config src-tauri/tauri.bundle.windows.conf.json --config ../../tests/.generated/desktop-updater.conf.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0"

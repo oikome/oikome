@@ -40,6 +40,7 @@ const SAME = new Set([
   "Google Drive, Dropbox, OneDrive, iCloud Drive",
   "CSV",
   "OK",
+  "Ctrl",
   "flomo",
 ]);
 

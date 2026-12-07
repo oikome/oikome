@@ -197,6 +197,15 @@ The Apple-silicon Mac app installs through a terminal-downloaded, SHA-256-checke
 - Updates download and verify in the background, then ask Restart to Update. Apple signing and notarization remain release-account work; updater signatures are separate and verified by Tauri.
 - Removing the app keeps `~/Oikome`; deleting that folder is a separate user action. Large DuckDB extensions are downloaded on demand rather than bundled.
 
+**Windows (#48).** The Windows 10 and 11 (x64) app is written and built on every pull request; until it passes the checklist on a real computer (`docs/windows-acceptance.md`), its installer is kept only with that build and apps already installed get no Windows updates. It is the same app, as Windows apps behave:
+
+- **Install:** one installer, for the signed-in account only, with no administrator password. It is not code-signed yet, so SmartScreen first says Windows protected your PC: More info, then Run anyway. The data lives in `C:\Users\<name>\Oikome`.
+- **First run:** as on the Mac, including the offer to install the `oikome` command, which adds the app's folder to the account's own `PATH`; terminals opened afterwards find it. Windows Firewall may ask whether the data center may use networks. On this computer alone either answer works; sharing with contacts, and a phone reaching home from outside, need Allow.
+- **Running:** the Mac's menu bar is the notification area, at the right of the taskbar. Closing the window leaves Oikome there; clicking its icon opens the window, and right-clicking shows the status line, Open Oikome and Quit Oikome. Launch at login is the same Settings switch, which applies to this computer.
+- **Words that follow the system:** Show in File Explorer; Ctrl+K to search (Strg+K in German) wherever the keyboard is not a Mac's, in the app or a browser.
+- **Updates:** downloaded and checked in the background, installed at Restart to Update.
+- **Uninstall:** from Settings › Apps, which also takes the app's folder off `PATH`; `C:\Users\<name>\Oikome` is kept.
+
 ## Devices
 
 Devices fall into two kinds by which way the data flows; see architecture §13.5.

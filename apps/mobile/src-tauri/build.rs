@@ -29,5 +29,33 @@ fn main() {
         )
         .expect("write the generated application icon");
     }
+    // A workspace build on Windows compiles this crate too, and tauri-build
+    // gives a Windows program the icon in `icons/icon.ico`: the PNG above,
+    // as the one image of a Windows icon.
+    let ico = std::path::Path::new("icons/icon.ico");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && !ico.exists() {
+        let png = std::fs::read(icon).expect("read the application icon");
+        let length = u32::try_from(png.len()).expect("an icon under 4 GiB");
+        // The side from the PNG's header; 0 stands for 256 and larger.
+        let side = png
+            .get(16..20)
+            .and_then(|width| <[u8; 4]>::try_from(width).ok())
+            .map(u32::from_be_bytes)
+            .and_then(|width| u8::try_from(width).ok())
+            .unwrap_or(0);
+        let mut bytes = vec![0, 0, 1, 0, 1, 0];
+        bytes.extend_from_slice(&[side, side, 0, 0, 1, 0, 32, 0]);
+        bytes.extend_from_slice(&length.to_le_bytes());
+        bytes.extend_from_slice(&22_u32.to_le_bytes());
+        bytes.extend_from_slice(&png);
+        std::fs::write(ico, bytes).expect("write the generated Windows icon");
+    }
+    // The phone's screens (`frontendDist`, `../dist`) are built by
+    // `tauri ios build`; a workspace build without them (CI, a fresh
+    // checkout) compiles the crate around an empty folder.
+    let screens = std::path::Path::new("../dist");
+    if !screens.exists() {
+        std::fs::create_dir_all(screens).expect("create the phone screens' folder");
+    }
     tauri_build::build()
 }

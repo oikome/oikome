@@ -688,6 +688,7 @@ export const de: Strings = {
   palette: {
     title: "Suche",
     open_: "Alles durchsuchen",
+    ctrl: "Strg",
     placeholder: "Notizen, Fotos und Zeilen durchsuchen",
     placeholderIn: (c: string) => `Notizen, Fotos und Zeilen in ${c} durchsuchen`,
     in_: (c: string) => `in ${c}`,
@@ -1390,6 +1391,7 @@ export const de: Strings = {
       "Oikome bittet deinen Router, einen Port für sich zu öffnen. Seine eigenen Seiten und deine KI-Assistenten bleiben auf diesem Computer.",
     desktopTitle: "Desktop-App",
     desktopBody: "Diese Einstellungen gelten für diesen Mac.",
+    desktopBodyOther: "Diese Einstellungen gelten für diesen Computer.",
     desktopBackground: "Nach dem Schließen des Fensters weiter im Hintergrund ausführen",
     desktopLaunchAtLogin: "Oikome beim Anmelden starten",
     desktopInstallCli: "Befehlszeilenwerkzeug installieren",

@@ -14,11 +14,14 @@
 
 //! Core types shared by every Oikome crate: errors, Space identity and constants.
 //!
-//! This crate is deliberately dependency-free (apart from `thiserror`) so that
-//! it can be used by engines, the catalog and the federation layer alike.
+//! This crate is deliberately dependency-free (apart from `thiserror`, and
+//! Microsoft's `windows-sys` bindings on Windows) so that it can be used by
+//! engines, the catalog and the federation layer alike.
 
 pub mod constants;
 pub mod error;
+#[cfg(windows)]
+pub mod owner_only;
 pub mod space;
 
 pub use constants::*;

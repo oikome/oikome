@@ -146,23 +146,29 @@ fn version(web: &str) -> serde_json::Value {
     serde_json::from_str(body).unwrap()
 }
 
+/// Ask the node to stop as Ctrl-C does (SIGINT), or on Windows as the
+/// desktop app does (its stop event), and wait until it has.
 fn interrupt(node: &mut Child) {
-    let status = Command::new("kill")
-        .args(["-INT", &node.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(status.success());
+    #[cfg(unix)]
+    {
+        let status = Command::new("kill")
+            .args(["-INT", &node.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    #[cfg(windows)]
+    oikome_server::runtime::request_stop(node.id()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while node.try_wait().unwrap().is_none() {
         if Instant::now() > deadline {
             let _ = node.kill();
-            panic!("the node did not stop on SIGINT");
+            panic!("the node did not stop when asked");
         }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_second_node_is_refused_and_the_first_outlives_its_desktop_shell() {
     let root = tempfile::tempdir().unwrap();

@@ -57,6 +57,14 @@ ts-rs = { workspace = true }
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", default-features = false, features = ["fs", "std", "system"] }
 
+# Free space, drive letters and their labels (places.rs).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_WindowsProgramming",
+] }
+
 [build-dependencies]
 wit-component = "0.263"
 

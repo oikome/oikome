@@ -345,6 +345,12 @@ Fonts of the web app (packages/ui/src/fonts; the OFL text of each is beside it)
 rustix (free and total space of a storage's disk; already used through tempfile)
   https://github.com/bytecodealliance/rustix  -  Apache License 2.0 with LLVM exception, or MIT
 
+windows-sys (Windows only: access lists, the data-directory lock, the stop event,
+disk space, drive letters, the account's PATH and display language; already used
+through tokio)
+  https://github.com/microsoft/windows-rs  -  MIT or Apache License 2.0
+  Copyright (c) Microsoft Corporation
+
 Wasmtime (wasmtime, with Cranelift; the sandbox plugin code runs in, crates/oikome-sandbox)
   https://wasmtime.dev/  -  Apache License 2.0 WITH LLVM-exception
   Copyright The Bytecode Alliance

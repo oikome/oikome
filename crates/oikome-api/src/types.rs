@@ -687,6 +687,7 @@ pub enum ChartKind {
     Area,
     Pie,
     Treemap,
+    Funnel,
 }
 
 /// What a date is grouped by, each period written in a standard way: 2026,

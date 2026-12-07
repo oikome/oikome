@@ -1899,7 +1899,7 @@ fromHome?: boolean, };
 /**
  * How a chart is drawn.
  */
-export type ChartKind = "table" | "column" | "bar" | "line" | "area" | "pie" | "treemap";
+export type ChartKind = "table" | "column" | "bar" | "line" | "area" | "pie" | "treemap" | "funnel";
 
 /**
  * What a date is grouped by, each period written in a standard way: 2026,

@@ -492,6 +492,11 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     await expect(panel.getByRole("group", { name: "Color" })).toHaveCount(0);
     await expect(panel.getByRole("group", { name: "Slices" })).toContainText("category");
     await expect(page.locator(".screen-explorer__chart canvas")).toBeVisible();
+    // A funnel too: its dimension's values are its stages.
+    await chartType("Funnel Chart");
+    await expect(panel.getByRole("group", { name: "Color" })).toHaveCount(0);
+    await expect(panel.getByRole("group", { name: "Stages" })).toContainText("category");
+    await expect(page.locator(".screen-explorer__chart canvas")).toBeVisible();
     // A group broken down: its month and category kept as filters, grouped
     // by another column instead; and again. The path steps back.
     await chartType("Table");

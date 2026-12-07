@@ -35,12 +35,6 @@ params?: { [key in string]: string }, };
 export type Empty = Record<symbol, never>;
 
 /**
- * `add_examples`: the language the app is in (`de`, `zh-Hans`), so the
- * examples are written in it; English when it is none they are in.
- */
-export type AddExamples = { language?: string, };
-
-/**
  * This node.
  */
 export type NodeInfo = {

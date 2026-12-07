@@ -1,0 +1,196 @@
+{
+  "tables": {
+    "daily": {
+      "files": [],
+      "built_at_ms": 0,
+      "rows": 0,
+      "started": true,
+      "views": [
+        {
+          "id": "followers",
+          "name": "Followers",
+          "config": {
+            "chart": "line",
+            "time": {
+              "column": "date",
+              "grain": "week",
+              "range": "all"
+            },
+            "metrics": [
+              {
+                "column": "total_followers",
+                "aggregate": "max"
+              }
+            ]
+          },
+          "saved_at_ms": 1796040000000
+        },
+        {
+          "id": "monthly-views",
+          "name": "Monthly views",
+          "config": {
+            "chart": "column",
+            "time": {
+              "column": "date",
+              "grain": "month",
+              "range": "all"
+            },
+            "metrics": [
+              {
+                "column": "video_views",
+                "aggregate": "sum"
+              },
+              {
+                "column": "video_views",
+                "aggregate": "sum",
+                "show": "growthFromPrevious"
+              }
+            ]
+          },
+          "saved_at_ms": 1796040000000
+        }
+      ]
+    },
+    "revenue": {
+      "files": [],
+      "built_at_ms": 0,
+      "rows": 0,
+      "started": true,
+      "views": [
+        {
+          "id": "revenue-by-month",
+          "name": "Revenue by month",
+          "config": {
+            "chart": "column",
+            "time": {
+              "column": "date",
+              "grain": "month",
+              "range": "all"
+            },
+            "metrics": [
+              {
+                "column": "amount_usd",
+                "aggregate": "sum"
+              }
+            ]
+          },
+          "saved_at_ms": 1796040000000
+        },
+        {
+          "id": "revenue-by-source",
+          "name": "Revenue by source",
+          "config": {
+            "chart": "pie",
+            "dimensions": [
+              {
+                "column": "source"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "amount_usd",
+                "aggregate": "sum"
+              }
+            ],
+            "sort": [
+              {
+                "metric": 0,
+                "descending": true
+              }
+            ]
+          },
+          "saved_at_ms": 1796040000000
+        }
+      ]
+    },
+    "videos": {
+      "files": [],
+      "built_at_ms": 0,
+      "rows": 0,
+      "started": true,
+      "views": [
+        {
+          "id": "top-videos",
+          "name": "Top 10 videos",
+          "config": {
+            "chart": "bar",
+            "dimensions": [
+              {
+                "column": "title"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "views",
+                "aggregate": "sum"
+              }
+            ],
+            "sort": [
+              {
+                "metric": 0,
+                "descending": true
+              }
+            ],
+            "limit": 10
+          },
+          "saved_at_ms": 1796040000000
+        },
+        {
+          "id": "views-by-place",
+          "name": "Views by place",
+          "config": {
+            "chart": "treemap",
+            "dimensions": [
+              {
+                "column": "place"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "views",
+                "aggregate": "sum"
+              }
+            ],
+            "sort": [
+              {
+                "metric": 0,
+                "descending": true
+              }
+            ]
+          },
+          "saved_at_ms": 1796040000000
+        }
+      ]
+    },
+    "shop": {
+      "files": [],
+      "built_at_ms": 0,
+      "rows": 0,
+      "started": true,
+      "views": [
+        {
+          "id": "shop-funnel",
+          "name": "Shop funnel",
+          "config": {
+            "chart": "funnel",
+            "metrics": [
+              {
+                "column": "impressions",
+                "aggregate": "sum"
+              },
+              {
+                "column": "clicks",
+                "aggregate": "sum"
+              },
+              {
+                "column": "orders",
+                "aggregate": "sum"
+              }
+            ]
+          },
+          "saved_at_ms": 1796040000000
+        }
+      ]
+    }
+  }
+}

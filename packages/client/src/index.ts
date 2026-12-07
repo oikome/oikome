@@ -10,7 +10,6 @@ import type {
   AcceptInvite,
   AcceptedInvite,
   AccessItem,
-  AddExamples,
   AddInPlaceFiles,
   AddInPlaceFolder,
   AnalyzeDataset,
@@ -236,8 +235,8 @@ export interface NodeClient {
   removeModel(request: ModelRef): Promise<Empty>;
   /** The skills (folders with SKILL.md) of a collection prepared for AI. */
   knowledgeSkills(request: SpaceRef): Promise<SkillInfo[]>;
-  /** Once, on a new data center: the examples, in `language` when they are written in it. */
-  addExamples(request?: AddExamples): Promise<SpaceSummary[]>;
+  /** Once, on a new data center: the examples. */
+  addExamples(): Promise<SpaceSummary[]>;
   listStorages(): Promise<StorageSummary[]>;
   addStorage(request: NewStorage): Promise<StorageSummary>;
   setDefaultStorage(request: DefaultStorage): Promise<StorageSummary[]>;
@@ -625,8 +624,8 @@ export class HttpClient implements NodeClient {
     return this.#json("analysis_profile", request);
   }
 
-  addExamples(request: AddExamples = {}): Promise<SpaceSummary[]> {
-    return this.#json("add_examples", request);
+  addExamples(): Promise<SpaceSummary[]> {
+    return this.#json("add_examples", {});
   }
 
   listStorages(): Promise<StorageSummary[]> {

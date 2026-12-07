@@ -13,7 +13,8 @@
 // limitations under the License.
 
 //! Build the bundled Notion source component from source. The component is
-//! never checked in; its only destination is this crate's OUT_DIR.
+//! never checked in; its only destination is this crate's OUT_DIR. Also list
+//! the example files for examples.rs to build in.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -31,7 +32,50 @@ fn watch_sources(path: &Path) {
     }
 }
 
+/// Every file under `dir` but hidden ones: its path from `base`, written
+/// with `/`, and where it is.
+fn files_in(base: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().unwrap().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            files_in(base, &path, out);
+        } else {
+            let from: Vec<_> = path
+                .strip_prefix(base)
+                .unwrap()
+                .iter()
+                .map(|part| part.to_str().expect("an example's path is UTF-8"))
+                .collect();
+            out.push((from.join("/"), path));
+        }
+    }
+}
+
+/// `examples.rs` in OUT_DIR: `FILES`, each example file's path under
+/// `assets/examples` and its bytes.
+fn list_examples() {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/examples");
+    watch_sources(&base);
+    let mut files = Vec::new();
+    files_in(&base, &base, &mut files);
+    files.sort();
+    let mut code = String::from("pub(crate) const FILES: &[(&str, &[u8])] = &[\n");
+    for (from, path) in files {
+        code.push_str(&format!(
+            "    ({from:?}, include_bytes!({:?})),\n",
+            path.display().to_string()
+        ));
+    }
+    code.push_str("];\n");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("examples.rs");
+    std::fs::write(out, code).expect("write the list of examples to OUT_DIR");
+}
+
 fn main() {
+    list_examples();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let guest = root.join("plugins/notion/guest");
     let target = root.join("target/plugin-guests");

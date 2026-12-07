@@ -354,7 +354,7 @@ export const zhHans: Strings = {
     continue: "继续",
     doneTitle: "一切就绪",
     doneLede:
-      "你的数据中心已经准备好了，还附带一个示例供你看看：在里斯本度过的一个周末，存成了照片、笔记和支出。随时可以移除。",
+      "你的数据中心已经准备好了，还附带几个示例供你看看：一位旅行博主在新疆的一年，存成了笔记、TikTok 数据和照片。随时可以移除。",
     goToCollections: "开始使用",
     language: "语言",
   },

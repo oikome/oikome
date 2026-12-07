@@ -494,7 +494,7 @@ fn literal(text: &str) -> String {
 }
 
 impl Api {
-    fn kept_path(&self, space: &str) -> PathBuf {
+    pub(crate) fn kept_path(&self, space: &str) -> PathBuf {
         self.catalog
             .oikome_dir()
             .join("analysis")

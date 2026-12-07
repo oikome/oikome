@@ -368,7 +368,7 @@ export const de: Strings = {
     continue: "Weiter",
     doneTitle: "Alles bereit",
     doneLede:
-      "Dein Datenzentrum ist bereit, mit einem Beispiel zum Umsehen: ein Wochenende in Lissabon, festgehalten als Fotos, Notizen und Ausgaben. Entferne es, wann immer du willst.",
+      "Dein Datenzentrum ist bereit, mit Beispielen zum Umsehen: das Jahr eines Reise-Creators in Xinjiang, festgehalten als Notizen, TikTok-Zahlen und Fotos. Entferne sie, wann immer du willst.",
     goToCollections: "Los geht’s",
     language: "Sprache",
   },

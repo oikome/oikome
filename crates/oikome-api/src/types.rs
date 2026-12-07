@@ -25,16 +25,6 @@ use ts_rs::TS;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Empty {}
 
-/// `add_examples`: the language the app is in (`de`, `zh-Hans`), so the
-/// examples are written in it; English when it is none they are in.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(optional_fields)]
-pub struct AddExamples {
-    #[serde(default)]
-    pub language: Option<String>,
-}
-
 /// This node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

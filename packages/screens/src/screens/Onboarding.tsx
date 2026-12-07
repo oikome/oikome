@@ -13,7 +13,6 @@ import { useAction, useClient, useLoad } from "../data";
 import { homeRelative } from "../format";
 import { AddStorage, addPlanned, googleMessage, unreachableFor, useDropboxCode, useStoragePicker } from "../storage";
 import { LanguageSelect, RecoveryKeyPanel } from "../parts";
-import { language } from "../i18n/languages";
 import { navigate } from "../router";
 import { STORAGE_ICONS } from "./Collections";
 import { strings } from "../strings";
@@ -69,7 +68,7 @@ export function Onboarding({
     // center was named first): the examples now. A drive added besides it
     // comes back before that.
     if (google === "added" && info.name) {
-      void client.addExamples({ language: language() }).catch(() => undefined);
+      void client.addExamples().catch(() => undefined);
     }
     navigate("/onboarding", { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,7 +92,7 @@ export function Onboarding({
                   (err) => (err.code === "invalid" ? strings.storage.dropboxFailed : undefined),
                 );
                 if (added) {
-                  await client.addExamples({ language: language() }).catch(() => undefined);
+                  await client.addExamples().catch(() => undefined);
                   setStep(2);
                 }
                 return;
@@ -116,7 +115,7 @@ export function Onboarding({
                   await addPlanned(client, plan, true, "onboarding");
                   // Something to look at on the first day; once, and only on
                   // a data center with nothing in it yet.
-                  await client.addExamples({ language: language() }).catch(() => undefined);
+                  await client.addExamples().catch(() => undefined);
                   return { renamed, waiting: false };
                 },
                 (err) =>

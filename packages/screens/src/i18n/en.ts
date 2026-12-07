@@ -365,7 +365,7 @@ export const en = {
     continue: "Continue",
     doneTitle: "You're All Set",
     doneLede:
-      "Your data center is ready, with an example to look around: one weekend in Lisbon, kept as photos, notes and spending. Remove it whenever you like.",
+      "Your data center is ready, with examples to look around: a travel creator’s year in Xinjiang, kept as notes, TikTok numbers and photos. Remove them whenever you like.",
     goToCollections: "Get Started",
     language: "Language",
   },

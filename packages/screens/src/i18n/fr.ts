@@ -369,7 +369,7 @@ export const fr: Strings = {
     continue: "Continuer",
     doneTitle: "Tout est prêt",
     doneLede:
-      "Votre centre de données est prêt, avec un exemple à explorer : un week-end à Lisbonne, en photos, en notes et en dépenses. Retirez-le quand vous voulez.",
+      "Votre centre de données est prêt, avec des exemples à explorer : l’année d’un créateur de voyage au Xinjiang, en notes, en chiffres TikTok et en photos. Retirez-les quand vous voulez.",
     goToCollections: "Commencer",
     language: "Langue",
   },

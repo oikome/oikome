@@ -54,7 +54,7 @@ export const enGB: Strings = overlay(en, {
     restoreHelp:
       "To restore a data centre you had before, stop Oikome, run `oikome identity restore` with a new, empty data folder, and start Oikome again.",
     doneLede:
-      "Your data centre is ready, with an example to look around: one weekend in Lisbon, kept as photos, notes and spending. Remove it whenever you like.",
+      "Your data centre is ready, with examples to look around: a travel creator’s year in Xinjiang, kept as notes, TikTok numbers and photos. Remove them whenever you like.",
   },
   home: {
     center: "This data centre",

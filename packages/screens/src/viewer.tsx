@@ -10,7 +10,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Button, ConfirmDialog, ErrorText, Icon, IconButton, Segmented, Tag, useToast } from "@oikome/ui";
 import type { FileItem } from "@oikome/client";
-import { fileItems, forgetPreviews, pictureUrl, showsPicture, tagsOf, withoutTagLines } from "./content";
+import { fileItems, forgetPreviews, pictureUrl, showsPicture, tagsOf, withoutFrontMatter, withoutTagLines } from "./content";
 import { tableText, writeClipboard } from "./clipboard";
 import { itemDate } from "./covers";
 import { rawMessage, useAction, useCapabilities, useClient, useLoad } from "./data";
@@ -449,7 +449,7 @@ export function FileView({
                   ) : shownView === "read" ? (
                     <>
                       <MarkdownView
-                        text={withoutTagLines(file.text) ?? ""}
+                        text={withoutTagLines(withoutFrontMatter(file.text)) ?? ""}
                         currentPath={file.path}
                         onOpen={(linkedPath) => void openLinkedFile(linkedPath)}
                         onAnchor={() => setLinkError(undefined)}

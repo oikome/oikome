@@ -414,6 +414,20 @@ export function withoutTagLines(text: string | undefined): string | undefined {
 }
 
 /**
+ * A note's text without the block between `---` lines at its top (front
+ * matter, as `date: 2026-11-25`), read as the node reads it: the date it
+ * gives is shown with the note, so the block itself isn't.
+ */
+export function withoutFrontMatter(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  const bare = text.startsWith("﻿") ? text.slice(1) : text;
+  const rest = bare.startsWith("---\n") ? bare.slice(4) : bare.startsWith("---\r\n") ? bare.slice(5) : undefined;
+  const end = rest?.indexOf("\n---") ?? -1;
+  if (rest === undefined || end < 0) return text;
+  return rest.slice(end + 4).replace(/^-+/, "").trimStart();
+}
+
+/**
  * A note's words without its Markdown signs, for a cover or a list line:
  * headings, quotes, list marks, emphasis, code marks and link addresses go.
  */

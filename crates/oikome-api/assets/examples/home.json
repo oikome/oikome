@@ -1,0 +1,46 @@
+[
+  {
+    "id": "recent",
+    "width": null
+  },
+  {
+    "id": "photo",
+    "width": null
+  },
+  {
+    "id": "chart:followers",
+    "width": null,
+    "chart": {
+      "space": "tiktok-analytics",
+      "table": "daily",
+      "view": "followers",
+      "name": "Followers",
+      "config": "{\"chart\":\"line\",\"time\":{\"column\":\"date\",\"grain\":\"week\",\"range\":\"all\"},\"metrics\":[{\"column\":\"total_followers\",\"aggregate\":\"max\"}]}",
+      "by": null,
+      "savedAtMs": 1796040000000,
+      "publishedAtMs": 1796040000000
+    }
+  },
+  {
+    "id": "chart:revenue-by-month",
+    "width": null,
+    "chart": {
+      "space": "tiktok-analytics",
+      "table": "revenue",
+      "view": "revenue-by-month",
+      "name": "Revenue by month",
+      "config": "{\"chart\":\"column\",\"time\":{\"column\":\"date\",\"grain\":\"month\",\"range\":\"all\"},\"metrics\":[{\"column\":\"amount_usd\",\"aggregate\":\"sum\"}]}",
+      "by": null,
+      "savedAtMs": 1796040000000,
+      "publishedAtMs": 1796040000000
+    }
+  },
+  {
+    "id": "activity",
+    "width": null
+  },
+  {
+    "id": "places",
+    "width": null
+  }
+]

@@ -70,7 +70,7 @@ const READ_LOG_EVERY_MS: u64 = 10 * 60 * 1000;
 
 /// Official plugin packages, embedded as files and installed through exactly
 /// the same manifest parser and lifecycle as packages from a folder.
-const BUILT_IN: [&[(&str, &[u8])]; 9] = [
+const BUILT_IN: [&[(&str, &[u8])]; 8] = [
     &[
         (
             MANIFEST,
@@ -89,24 +89,6 @@ const BUILT_IN: [&[(&str, &[u8])]; 9] = [
         MANIFEST,
         include_bytes!("../../../plugins/rustfs/oikome-plugin.json"),
     )],
-    &[
-        (
-            MANIFEST,
-            include_bytes!("../../../plugins/spending-by-category/oikome-plugin.json"),
-        ),
-        (
-            "index.html",
-            include_bytes!("../../../plugins/spending-by-category/index.html"),
-        ),
-        (
-            "main.js",
-            include_bytes!("../../../plugins/spending-by-category/main.js"),
-        ),
-        (
-            "style.css",
-            include_bytes!("../../../plugins/spending-by-category/style.css"),
-        ),
-    ],
     &[
         (
             MANIFEST,

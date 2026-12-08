@@ -55,6 +55,9 @@ export interface Preview {
   table?: TableSummary;
   shape: Shape;
   items: Item[];
+  /** The newest of the same kind from all its folders, for Home, when the
+   * cover shows only what a folder viewed in place holds itself. */
+  recent?: Item[];
   /** Rows to show in a table cover: column labels and a few rows of text. */
   rows?: Table;
   /** Real files for an in-place folder without photos or notes for its cover. */
@@ -301,28 +304,40 @@ export function fileItems(client: NodeClient, space: string, files: FileItem[]):
   });
 }
 
-/** What a folder viewed in place shows on a cover: its latest photos, else
- * notes, else any real files, read from its index even while its place is offline. */
+/** What a folder viewed in place shows on a cover: the latest photos it
+ * holds itself, else its own notes; only when it holds neither, the latest
+ * photos or notes of its folders; else any real files. Read from its index
+ * even while its place is offline. */
 async function folderPreview(client: NodeClient, space: SpaceSummary): Promise<Preview> {
-  for (const kind of ["image", "note"] as const) {
-    const listed = await client.listFiles({ space: space.name, deep: true, kind, limit: PREVIEW_ROWS });
-    if (listed.files.length > 0) {
-      // Where they are not most of what the folder holds, it is a folder of
-      // files and counted as such; a caption file beside photos changes nothing.
-      const all = await client.listFiles({ space: space.name, deep: true, limit: 1 });
-      const mixed = Number(listed.total) * 2 <= Number(all.total);
+  const name = space.name;
+  const own = (kind: "image" | "note") =>
+    client.listFiles({ space: name, kind, sort: "modified", descending: true, limit: PREVIEW_ROWS });
+  const inside = (kind: "image" | "note") => client.listFiles({ space: name, deep: true, kind, limit: PREVIEW_ROWS });
+  for (const read of [own, inside]) {
+    for (const kind of ["image", "note"] as const) {
+      const listed = await read(kind);
+      if (listed.files.length === 0) continue;
+      // Counted in all its folders. Where they are not most of what the
+      // folder holds, it is a folder of files and counted as such; a caption
+      // file beside photos changes nothing.
+      const [ofKind, all] = await Promise.all([
+        read === inside ? listed : inside(kind),
+        client.listFiles({ space: name, deep: true, limit: 1 }),
+      ]);
+      const mixed = Number(ofKind.total) * 2 <= Number(all.total);
       return {
         shape: { view: kind === "image" ? "photos" : "notes" },
-        items: chronological(fileItems(client, space.name, listed.files)),
-        count: Number(mixed ? all.total : listed.total),
+        items: chronological(fileItems(client, name, listed.files)),
+        recent: read === own ? chronological(fileItems(client, name, ofKind.files)) : undefined,
+        count: Number(mixed ? all.total : ofKind.total),
         mixed,
       };
     }
   }
-  const listed = await client.listFiles({ space: space.name, deep: true, limit: PREVIEW_ROWS });
+  const listed = await client.listFiles({ space: name, deep: true, limit: PREVIEW_ROWS });
   return {
     shape: { view: "table" },
-    items: chronological(fileItems(client, space.name, listed.files)),
+    items: chronological(fileItems(client, name, listed.files)),
     files: listed.files,
     count: Number(listed.total),
   };

@@ -1522,7 +1522,7 @@ descending?: boolean, };
  */
 export type FileListing = { folders: Array<FileFolder>, files: Array<FileItem>,
 /**
- * Files directly in this folder.
+ * Files directly in this folder (of the kind asked for, when one is).
  */
 total: number, };
 
@@ -1537,8 +1537,9 @@ export type FileFolder = { name: string, files: number, size: number, modifiedMs
  */
 photos: number, notes: number,
 /**
- * What its cover shows, as a collection's does: its newest photos that
- * have a thumbnail (up to three), else its newest note.
+ * What its cover shows, as a collection's does: the newest photos with
+ * a thumbnail it holds itself (up to three), else its own newest note;
+ * only when it holds neither, the same from its folders.
  */
 cover: Array<FileItem>, };
 

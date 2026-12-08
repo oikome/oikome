@@ -273,7 +273,7 @@ async fn a_folder_is_browsed_queried_and_searched_where_it_is_and_never_written(
     assert_eq!((small.width(), small.height()), (512, 256));
 
     // Browsing: folders with what they hold, files photos first.
-    let top = inplace::list(&n.catalog, &location, "", Default::default(), 0, 50).unwrap();
+    let top = inplace::list(&n.catalog, &location, "", None, Default::default(), 0, 50).unwrap();
     let folders: Vec<(String, u64)> = top
         .folders
         .iter()
@@ -286,7 +286,16 @@ async fn a_folder_is_browsed_queried_and_searched_where_it_is_and_never_written(
     assert_eq!(top.total, 5);
     assert_eq!(top.files[0].path, "tram.png");
     assert!(top.files[0].thumbnail);
-    let deeper = inplace::list(&n.catalog, &location, "Lisbon", Default::default(), 0, 50).unwrap();
+    let deeper = inplace::list(
+        &n.catalog,
+        &location,
+        "Lisbon",
+        None,
+        Default::default(),
+        0,
+        50,
+    )
+    .unwrap();
     assert_eq!(deeper.folders[0].name, "Belém");
     assert_eq!(deeper.total, 0);
     // A folder's cover, as a collection's: its newest photos from any depth,
@@ -313,7 +322,7 @@ async fn a_folder_is_browsed_queried_and_searched_where_it_is_and_never_written(
         .iter()
         .all(|f| f.size > 0 && f.modified_ms.is_some()));
     let in_order = |order, descending| {
-        inplace::list(&n.catalog, &location, "", (order, descending), 0, 50).unwrap()
+        inplace::list(&n.catalog, &location, "", None, (order, descending), 0, 50).unwrap()
     };
     let sizes: Vec<u64> = in_order(inplace::FileOrder::Size, true)
         .files
@@ -365,6 +374,67 @@ async fn a_folder_is_browsed_queried_and_searched_where_it_is_and_never_written(
     n.sql("DROP SPACE trip").await;
     assert!(!n.catalog.index_dir(&location).exists());
     assert_eq!(state(folder.path()), before);
+}
+
+#[tokio::test]
+async fn a_folders_cover_is_what_it_holds_itself_before_its_folders() {
+    let n = node();
+    let dir = tempfile::Builder::new().prefix("shelf-").tempdir().unwrap();
+    let root = dir.path();
+    let write = |path: &str, bytes: &[u8]| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    };
+    // A guide: its articles, and the pictures they show in a folder.
+    write("Guide/1 Welcome.md", b"# Welcome\n");
+    write("Guide/images/home.png", &png(64, 64));
+    // An album: a photo of its own, and a newer one in a folder.
+    write("Album/cover.png", &png(64, 64));
+    write("Album/2025/later.png", &png(64, 64));
+    // Folders only: what is inside them.
+    write("Years/2024/day.png", &png(64, 64));
+    write("Welcome.md", b"# Hello\n");
+    n.sql(&format!(
+        "CREATE SPACE shelf WITH PLACE = 'local', PATH = '{}'",
+        root.display()
+    ))
+    .await;
+    n.sql("REFRESH SPACE shelf").await;
+    let location = n.location("shelf");
+
+    let top = inplace::list(&n.catalog, &location, "", None, Default::default(), 0, 50).unwrap();
+    let cover = |name: &str| {
+        let folder = top.folders.iter().find(|f| f.name == name).unwrap();
+        folder
+            .cover
+            .iter()
+            .map(|e| e.path.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cover("Guide"), ["Guide/1 Welcome.md"]);
+    assert_eq!(cover("Album"), ["Album/cover.png"]);
+    assert_eq!(cover("Years"), ["Years/2024/day.png"]);
+
+    // A folder's own files of one kind, counted as such.
+    let of = |kind| {
+        inplace::list(
+            &n.catalog,
+            &location,
+            "",
+            Some(kind),
+            Default::default(),
+            0,
+            50,
+        )
+        .unwrap()
+    };
+    let notes = of(inplace::NOTE);
+    let paths: Vec<&str> = notes.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!((paths, notes.total), (vec!["Welcome.md"], 1));
+    let photos = of(inplace::IMAGE);
+    assert!(photos.files.is_empty());
+    assert_eq!(photos.total, 0);
 }
 
 #[tokio::test]

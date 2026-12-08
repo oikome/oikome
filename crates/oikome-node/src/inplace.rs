@@ -32,7 +32,7 @@
 //! can't be reached, `files`, search and thumbnails still answer from the
 //! index; reading a table or an original says the place is offline.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -2137,8 +2137,9 @@ pub struct SubFolder {
     /// Photos and notes under it, in all its folders.
     pub photos: u64,
     pub notes: u64,
-    /// What its cover shows, as a collection's does: its newest photos
-    /// that have a thumbnail (up to three), else its newest note.
+    /// What its cover shows, as a collection's does: the newest photos
+    /// with a thumbnail it holds itself (up to three), else its own newest
+    /// note; only when it holds neither, the same from its folders.
     pub cover: Vec<FileEntry>,
 }
 
@@ -2190,9 +2191,10 @@ const ENTRY_COLUMNS: &str = "f.path, f.name, f.kind, f.size, f.modified, f.title
      f.written, f.place, f.credit, f.text, t.path IS NOT NULL, f.modified_ms, f.state";
 
 /// The newest photos with a thumbnail under each folder inside `?1` (the
-/// top when `''`; `?2` its `LIKE` prefix), at most `?3` a folder, newest
-/// first, each with that folder's name as column 14 (after the entry's
-/// columns, [`ENTRY_COLUMNS`]).
+/// top when `''`; `?2` its `LIKE` prefix), at most `?3` a folder: those in
+/// the folder itself first, then the newest of its folders'. Each comes
+/// with that folder's name as column 14 and whether it is in the folder
+/// itself as column 15 (after the entry's columns, [`ENTRY_COLUMNS`]).
 const COVER_PHOTOS: &str = "
 WITH under AS (
   SELECT f.rowid AS id, coalesce(f.taken, f.modified) AS at,
@@ -2200,13 +2202,14 @@ WITH under AS (
   FROM files f JOIN thumbs t ON t.path = f.path
   WHERE f.kind = 'image' AND f.folder != ?1 AND (?1 = '' OR f.folder LIKE ?2 ESCAPE '\\')
 ), ranked AS (
-  SELECT id, CASE WHEN instr(rest, '/') > 0 THEN substr(rest, 1, instr(rest, '/') - 1) ELSE rest END AS child, at
+  SELECT id, CASE WHEN instr(rest, '/') > 0 THEN substr(rest, 1, instr(rest, '/') - 1) ELSE rest END AS child,
+         instr(rest, '/') = 0 AS own, at
   FROM under
 ), numbered AS (
-  SELECT id, child, row_number() OVER (PARTITION BY child ORDER BY at DESC, id) AS n FROM ranked
+  SELECT id, child, own, row_number() OVER (PARTITION BY child ORDER BY own DESC, at DESC, id) AS n FROM ranked
 )
 SELECT f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, f.written, f.place, f.credit,
-       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child
+       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child, n.own
 FROM numbered n JOIN files f ON f.rowid = n.id LEFT JOIN thumbs t ON t.path = f.path
 WHERE n.n <= ?3 ORDER BY n.child, n.n";
 
@@ -2218,13 +2221,14 @@ WITH under AS (
   FROM files f
   WHERE f.kind = 'note' AND f.folder != ?1 AND (?1 = '' OR f.folder LIKE ?2 ESCAPE '\\')
 ), ranked AS (
-  SELECT id, CASE WHEN instr(rest, '/') > 0 THEN substr(rest, 1, instr(rest, '/') - 1) ELSE rest END AS child, at
+  SELECT id, CASE WHEN instr(rest, '/') > 0 THEN substr(rest, 1, instr(rest, '/') - 1) ELSE rest END AS child,
+         instr(rest, '/') = 0 AS own, at
   FROM under
 ), numbered AS (
-  SELECT id, child, row_number() OVER (PARTITION BY child ORDER BY at DESC, id) AS n FROM ranked
+  SELECT id, child, own, row_number() OVER (PARTITION BY child ORDER BY own DESC, at DESC, id) AS n FROM ranked
 )
 SELECT f.path, f.name, f.kind, f.size, f.modified, f.title, f.taken, f.written, f.place, f.credit,
-       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child
+       f.text, t.path IS NOT NULL, f.modified_ms, f.state, n.child, n.own
 FROM numbered n JOIN files f ON f.rowid = n.id LEFT JOIN thumbs t ON t.path = f.path
 WHERE n.n <= ?3 ORDER BY n.child, n.n";
 
@@ -2285,11 +2289,13 @@ fn excerpt_of(text: &str, chars: usize) -> String {
 }
 
 /// The folder `folder` (`""` for the top) of a folder viewed in place: its
-/// folders, and a page of its files in `order` (`descending` turns it).
+/// folders, and a page of its files (only those of `kind` when one is
+/// given) in `order` (`descending` turns it).
 pub fn list(
     catalog: &OikomeCatalog,
     location: &Location,
     folder: &str,
+    kind: Option<&str>,
     (order, descending): (FileOrder, bool),
     offset: u64,
     limit: u64,
@@ -2349,43 +2355,73 @@ pub fn list(
     }
     if !counts.is_empty() {
         let prefix = format!("{}/%", like_escape(folder));
-        // A folder's newest photos are its cover; its newest note only when
-        // it has none, and its newest table's first lines when it has
-        // neither.
-        for (sql_text, per, only_without) in [
-            (COVER_PHOTOS, 3_i64, false),
-            (COVER_NOTES, 1, true),
-            (COVER_TABLES, 1, true),
-        ] {
+        // A folder's cover is what it holds itself: its newest photos, else
+        // its newest note. Only a folder with neither of its own shows the
+        // newest photos of its folders, else their newest note, else its
+        // newest table's first lines.
+        let mut photos: HashMap<String, Vec<(bool, FileEntry)>> = HashMap::new();
+        let mut notes: HashMap<String, (bool, FileEntry)> = HashMap::new();
+        for (sql_text, per) in [(COVER_PHOTOS, 3_i64), (COVER_NOTES, 1)] {
             let mut stmt = conn.prepare(sql_text).map_err(sql)?;
             let rows = stmt
                 .query_map(params![folder, prefix, per], |r| {
-                    Ok((r.get::<_, String>(14)?, entry_of(r, Some(240))?))
+                    Ok((
+                        r.get::<_, String>(14)?,
+                        r.get::<_, bool>(15)?,
+                        entry_of(r, Some(240))?,
+                    ))
                 })
                 .map_err(sql)?;
-            let mut taken: HashSet<String> = HashSet::new();
             for row in rows {
-                let (child, entry) = row.map_err(sql)?;
-                if let Some(sub) = counts.get_mut(&child) {
-                    if !only_without || sub.cover.is_empty() || taken.contains(&child) {
-                        taken.insert(child);
-                        sub.cover.push(entry);
-                    }
+                let (child, own, entry) = row.map_err(sql)?;
+                if sql_text == COVER_PHOTOS {
+                    photos.entry(child).or_default().push((own, entry));
+                } else {
+                    notes.insert(child, (own, entry));
                 }
             }
         }
+        for (child, sub) in counts.iter_mut() {
+            let photos = photos.remove(child).unwrap_or_default();
+            let note = notes.remove(child);
+            let own_photos = photos.iter().any(|(own, _)| *own);
+            sub.cover = match note {
+                _ if own_photos => photos
+                    .into_iter()
+                    .filter(|(own, _)| *own)
+                    .map(|(_, e)| e)
+                    .collect(),
+                Some((true, note)) => vec![note],
+                _ if !photos.is_empty() => photos.into_iter().map(|(_, e)| e).collect(),
+                Some((false, note)) => vec![note],
+                None => Vec::new(),
+            };
+        }
+        let mut stmt = conn.prepare(COVER_TABLES).map_err(sql)?;
+        let rows = stmt
+            .query_map(params![folder, prefix, 1_i64], |r| {
+                Ok((r.get::<_, String>(14)?, entry_of(r, Some(240))?))
+            })
+            .map_err(sql)?;
+        for row in rows {
+            let (child, entry) = row.map_err(sql)?;
+            if let Some(sub) = counts.get_mut(&child).filter(|sub| sub.cover.is_empty()) {
+                sub.cover.push(entry);
+            }
+        }
     }
+    let kind = kind.unwrap_or("");
     let total = conn
         .query_row(
-            "SELECT count(*) FROM files WHERE folder = ?1",
-            [folder],
+            "SELECT count(*) FROM files WHERE folder = ?1 AND (?2 = '' OR kind = ?2)",
+            [folder, kind],
             |r| r.get::<_, i64>(0),
         )
         .map_err(sql)?;
     let mut stmt = conn
         .prepare(&format!(
             "SELECT {ENTRY_COLUMNS} FROM files f LEFT JOIN thumbs t ON t.path = f.path \
-             WHERE f.folder = ?1 ORDER BY {} LIMIT ?2 OFFSET ?3",
+             WHERE f.folder = ?1 AND (?4 = '' OR f.kind = ?4) ORDER BY {} LIMIT ?2 OFFSET ?3",
             order.sql(descending)
         ))
         .map_err(sql)?;
@@ -2394,7 +2430,8 @@ pub fn list(
             params![
                 folder,
                 i64::try_from(limit).unwrap_or(i64::MAX),
-                i64::try_from(offset).unwrap_or(i64::MAX)
+                i64::try_from(offset).unwrap_or(i64::MAX),
+                kind
             ],
             |r| entry_of(r, Some(240)),
         )

@@ -133,7 +133,10 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
         const preview = previews.get(space.name);
         if (!preview) return [];
         // Readings come every hour: only the latest one stands for them.
-        const items = preview.shape.view === "series" ? [latest(preview.items)].filter((x) => x !== undefined) : preview.items;
+        const items =
+          preview.shape.view === "series"
+            ? [latest(preview.items)].filter((x) => x !== undefined)
+            : (preview.recent ?? preview.items);
         return items.map((item) => ({ space, view: preview.shape.view, item }));
       })
     : [];

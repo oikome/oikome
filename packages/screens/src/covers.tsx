@@ -269,10 +269,11 @@ export function FolderCover({
   const note = photos.length === 0 && hasNote ? items.find((item) => item.text) : undefined;
   const table = folder.cover.find((file) => file.kind === "table" && file.text);
   const rows = photos.length === 0 && !note && table?.text ? headRows(table.name, table.text) : [];
+  // Counted as what its cover shows, which is what it holds itself first.
   const holds =
-    folder.photos > 0
+    photos.length > 0
       ? s.count(Number(folder.photos), "photos")
-      : folder.notes > 0
+      : hasNote
         ? s.count(Number(folder.notes), "notes")
         : s.folderFiles(Number(folder.files));
   const meta = [holds, folder.modifiedMs != null ? monthAndDay(Number(folder.modifiedMs)) : undefined]

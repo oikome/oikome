@@ -1511,14 +1511,14 @@ impl Api {
         }
         let limit = req.limit.unwrap_or(DEFAULT_LIST).clamp(1, MAX_LIST);
         let offset = req.offset.unwrap_or(0);
+        let kind = req.kind.map(|k| match k {
+            FileKind::Image => inplace::IMAGE,
+            FileKind::Note => inplace::NOTE,
+            FileKind::Table => inplace::TABLE,
+            FileKind::Dataset => inplace::DATASET,
+            FileKind::Other => inplace::OTHER,
+        });
         let listing = if req.deep == Some(true) {
-            let kind = req.kind.map(|k| match k {
-                FileKind::Image => inplace::IMAGE,
-                FileKind::Note => inplace::NOTE,
-                FileKind::Table => inplace::TABLE,
-                FileKind::Dataset => inplace::DATASET,
-                FileKind::Other => inplace::OTHER,
-            });
             inplace::list_deep(&self.catalog, &location, kind, offset, limit)?
         } else {
             let order = match req.sort {
@@ -1529,18 +1529,15 @@ impl Api {
                 Some(FileSort::Kind) => inplace::FileOrder::Kind,
             };
             let descending = req.descending.unwrap_or(false);
-            let mut listing = inplace::list(
+            inplace::list(
                 &self.catalog,
                 &location,
                 folder,
+                kind,
                 (order, descending),
                 offset,
                 limit,
-            )?;
-            if let Some(kind) = req.kind {
-                listing.files.retain(|f| kind_of(&f.kind) == kind);
-            }
-            listing
+            )?
         };
         Ok(FileListing {
             folders: listing

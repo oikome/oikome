@@ -305,6 +305,11 @@ test("the examples open as photos, notes and tables; a collection of one's own",
   const libraryCover = page.locator(".screen-cover", { hasText: "photo-library" });
   await expect(libraryCover.locator(".screen-cover__chip")).toHaveText("Folder");
   await expect(libraryCover.locator(".screen-cover__meta")).toHaveText(/^Local · 15 photos/);
+  // A folder shows what it holds itself first: the guide, its articles
+  // rather than the pictures in their folder, counted with them as files.
+  const guideCover = page.locator(".screen-cover", { hasText: "getting-started" });
+  await expect(guideCover.locator(".screen-paper")).toBeVisible();
+  await expect(guideCover.locator(".screen-cover__meta")).toHaveText(/^Local · 19 files/);
 
   await page.getByRole("link", { name: /^photo-library/ }).click();
   await expect(page).toHaveURL(/\/collections\/photo-library$/);

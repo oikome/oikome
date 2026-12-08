@@ -161,10 +161,10 @@ async function serveRegistry() {
   registryRoot = mkdtempSync(join(tmpdir(), "oikome-registry-"));
   const packageDir = join(registryRoot, "package");
   mkdirSync(packageDir);
-  const source = fileURLToPath(new URL("../plugins/spending-by-category", import.meta.url));
+  const source = fileURLToPath(new URL("../plugins/photo-memories", import.meta.url));
   for (const name of readdirSync(source)) copyFileSync(join(source, name), join(packageDir, name));
   const manifest = JSON.parse(readFileSync(join(packageDir, "oikome-plugin.json"), "utf8"));
-  const archive = join(registryRoot, `spending-by-category-${manifest.version}.zip`);
+  const archive = join(registryRoot, `photo-memories-${manifest.version}.zip`);
   execFileSync("python3", [
     "-c",
     "import pathlib,sys,zipfile\nwith zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as z:\n  for p in pathlib.Path(sys.argv[1]).iterdir(): z.write(p, p.name)",
@@ -177,15 +177,15 @@ async function serveRegistry() {
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify({
         schemaVersion: 1,
-        categories: [{ id: "finance", names: { en: "Finance" } }],
+        categories: [{ id: "photos", names: { en: "Photos" } }],
         plugins: [{
           manifest,
-          download: `${registryBase}/spending-by-category-${manifest.version}.zip`,
+          download: `${registryBase}/photo-memories-${manifest.version}.zip`,
           sha256: createHash("sha256").update(bytes).digest("hex"),
           bytes: bytes.length,
         }],
       }));
-    } else if (request.url === `/spending-by-category-${manifest.version}.zip`) {
+    } else if (request.url === `/photo-memories-${manifest.version}.zip`) {
       response.end(bytes);
     } else {
       response.statusCode = 404;
@@ -287,64 +287,79 @@ test("first run: name the data center and save its recovery key", async () => {
   const activity = page.getByRole("region", { name: "Recent Activity" });
   await expect(activity).toContainText("You set up this data center");
   await expect(activity).toContainText("You added the examples");
-  // The data center starts with the examples, once: they show on Home.
-  await expect(page.getByText(/^(lisbon-photos|spending|home-climate) · /).first()).toBeVisible();
+  // The data center starts with the examples, once: they show on Home,
+  // with two of their charts.
+  await expect(page.getByText(/^(getting-started|brand-deals|tiktok-analytics|photo-library) · /).first()).toBeVisible();
+  await expect(page.locator("section.screen-home-chart[aria-label='Followers']")).toBeVisible();
+  await expect(page.locator("section.screen-home-chart[aria-label='Revenue by month']")).toBeVisible();
   await expect(page.getByText("Back up your recovery key")).toHaveCount(0);
   await expect(page.locator(".screen-node__name")).toHaveText("Home");
 });
 
-test("the examples open as photos, notes, a table and readings; a collection of one's own", async () => {
-  // One example of each kind.
+test("the examples open as photos, notes and tables; a collection of one's own", async () => {
+  // Four folders, one story.
   await page.getByRole("link", { name: "Collections" }).first().click();
   await expect(page.locator(".screen-cover")).toHaveCount(4);
   await expect(page.locator(".screen-cover .oik-tag")).toHaveCount(0);
   // A folder viewed where it is looks like one, and says where it is first.
-  const lisbonCover = page.locator(".screen-cover", { hasText: "lisbon-photos" });
-  await expect(lisbonCover.locator(".screen-cover__chip")).toHaveText("Folder");
-  await expect(lisbonCover.locator(".screen-cover__meta")).toHaveText(/^Local · 6 photos/);
+  const libraryCover = page.locator(".screen-cover", { hasText: "photo-library" });
+  await expect(libraryCover.locator(".screen-cover__chip")).toHaveText("Folder");
+  await expect(libraryCover.locator(".screen-cover__meta")).toHaveText(/^Local · 15 photos/);
+  // A folder shows what it holds itself first: the guide, its articles
+  // rather than the pictures in their folder, counted with them as files.
+  const guideCover = page.locator(".screen-cover", { hasText: "getting-started" });
+  await expect(guideCover.locator(".screen-paper")).toBeVisible();
+  await expect(guideCover.locator(".screen-cover__meta")).toHaveText(/^Local · 19 files/);
 
-  await page.getByRole("link", { name: /^lisbon-photos/ }).click();
-  await expect(page).toHaveURL(/\/collections\/lisbon-photos$/);
-  // A folder viewed where it is, as in a file manager: a tile each, by name,
-  // a photo showing itself (real images, decoded).
+  await page.getByRole("link", { name: /^photo-library/ }).click();
+  await expect(page).toHaveURL(/\/collections\/photo-library$/);
+  // As in a file manager: its folders, then its files, a tile each, a photo
+  // showing itself (real images, decoded).
+  await expect(page.locator(".screen-subfolders .screen-cover__title")).toHaveText(["Inspiration", "Landscape", "Portrait"]);
   const photos = page.locator(".screen-ftile img");
-  await expect(photos).toHaveCount(6);
+  await expect(photos).toHaveCount(2);
   await expect
     .poll(() => photos.evaluateAll((imgs) => imgs.every((img) => img.naturalWidth > 0)))
     .toBe(true);
-  await expect(page.locator(".screen-ftile__name").first()).toHaveText("Alfama from Santa Luzia.jpg");
-  // Opened under its file name, it has its caption and credit.
-  await page.locator("a.screen-ftile").first().click();
-  const alfama = page.getByRole("dialog", { name: "Alfama from Santa Luzia.jpg" });
-  await expect(alfama).toBeVisible();
+  // Opened under its file name.
+  await page.locator("a.screen-ftile", { hasText: "duku-highway.jpg" }).click();
+  const duku = page.getByRole("dialog", { name: "duku-highway.jpg" });
+  await expect(duku).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(alfama).toHaveCount(0);
+  await expect(duku).toHaveCount(0);
 
+  // A year of numbers: CSV files read where they are, their analysis
+  // tables made already.
   await page.locator(".screen-back").click();
-  await page.getByRole("link", { name: /^spending/ }).click();
-  const spending = page.getByRole("table", { name: "spending" });
-  await expect(spending.getByRole("cell", { name: "Metro to the airport" })).toBeVisible();
-  await expect(spending.getByRole("cell", { name: "1.85", exact: true })).toBeVisible();
-  // Days are shown as they were written, in any time zone.
-  await expect(spending.getByRole("cell", { name: "Nov 9, 2025" }).first()).toBeVisible();
+  await page.getByRole("link", { name: /^tiktok-analytics/ }).click();
+  await expect(page.locator(".screen-ftile__name")).toHaveText(["daily.csv", "revenue.csv", "shop.csv", "videos.csv"]);
+  await page.getByRole("radio", { name: "Analysis", exact: true }).click();
+  await expect(page.getByText("tiktok-analytics.daily", { exact: true })).toBeVisible();
+
+  // Brand deals: a note links to a logo and a PDF beside it, each opened
+  // where it is.
+  await page.goto(`${base}/collections/brand-deals`);
+  await expect(page.locator(".screen-subfolders .screen-cover__title")).toHaveText(["Briefs"]);
+  await page.goto(`${base}/collections/brand-deals?table=files&item=${encodeURIComponent("Deal checklist.md")}`);
+  const checklist = page.getByRole("dialog", { name: "Deal checklist.md" });
+  // The block with its date at the top is read for the date, not shown.
+  await expect(checklist.getByRole("heading", { name: "Deal checklist", exact: true })).toBeVisible();
+  await expect(checklist).not.toContainText("date: 2026-11-25");
+  await checklist.getByRole("link", { name: "logo", exact: true }).click();
+  const logo = page.getByRole("dialog", { name: "Logo.svg" }).getByRole("img", { name: "Logo" });
+  await expect.poll(() => logo.evaluate((element) => element.naturalWidth)).toBe(512);
+  await page.goBack();
+  await checklist.getByRole("link", { name: "media kit" }).click();
+  await expect(page.getByRole("dialog", { name: "Media kit 2026.pdf" })).toBeVisible();
 
   // The guide reads in order.
-  await page.locator(".screen-back").click();
-  await page.getByRole("link", { name: /^oikome-guide/ }).click();
-  await expect(page.locator(".screen-ftile__text")).toHaveCount(7);
-  await expect(page.locator(".screen-ftile__text").first()).toHaveText(/^Welcome to Oikome\./);
+  await page.goto(`${base}/collections`);
+  await page.getByRole("link", { name: /^getting-started/ }).click();
+  await expect(page.locator(".screen-ftile__text")).toHaveCount(5);
+  await expect(page.locator(".screen-ftile__text").first()).toContainText("Oikome brings the files on your computer together");
 
-  // Readings open at the latest ones, as a line with the rows below it.
   await page.locator(".screen-back").click();
-  await page.getByRole("link", { name: /^home-climate/ }).click();
-  await expect(page.getByRole("img", { name: /^Living room from .+ °C to .+ °C, / })).toBeVisible();
-  await expect(page.getByText("Rows 237–336")).toBeVisible();
-  await page.getByRole("radio", { name: "Humidity" }).click();
-  await expect(page.getByRole("img", { name: /^Humidity from \d+ % to \d+ %, / })).toBeVisible();
-  await expect(page.getByRole("table", { name: "readings" })).toBeVisible();
-
   // One's own: made here, kept on this computer, filled through the node.
-  await page.locator(".screen-back").click();
   await page.getByRole("button", { name: "New Collection" }).first().click();
   await expect(page.getByRole("dialog").getByText("Local", { exact: true })).toBeVisible();
   await page.getByLabel("Name").fill("notes");
@@ -365,66 +380,87 @@ test("the examples open as photos, notes, a table and readings; a collection of 
 });
 
 test("the examples are files: edit one, read it again, and it shows", async () => {
-  // Like a notes app's vault: plain files in the data folder. Tables are
-  // read in by sources; photos and notes are read where they are.
-  const spendingCsv = join(owner, "Examples", "spending", "spending.csv");
-  expect(existsSync(join(owner, "Examples", "lisbon-photos", "captions.csv"))).toBe(true);
+  // Like a notes app's vault: plain files in the data folder, read where
+  // they are.
+  expect(existsSync(join(owner, "Examples", "photo-library", "Landscape", "captions.csv"))).toBe(true);
+  expect(existsSync(join(owner, "Examples", "tiktok-analytics", "daily.csv"))).toBe(true);
+
+  // A note added to the guide's folder shows once the folder is read again.
+  writeFileSync(join(owner, "Examples", "getting-started", "8 Ferry.md"), "Take the ferry to Cacilhas at sunset.\n");
+  await page.goto(`${base}/collections/getting-started`);
+  await expect(page.locator(".screen-facts")).toContainText("Examples/getting-started");
+  await page.getByRole("button", { name: "Read Again" }).click();
+  await expect(page.locator(".oik-toasts")).toContainText("Read getting-started again.");
+  await expect(page.getByText("Take the ferry to Cacilhas at sunset.")).toBeVisible();
+});
+
+test("a source reads a file into a table, again when asked; paused, removed and added back", async () => {
+  // A bank's export, read into a collection of its own; kept for the tests
+  // after this one.
+  const spendingCsv = join(owner, "bank", "spending.csv");
+  mkdirSync(join(owner, "bank"), { recursive: true });
+  writeFileSync(
+    spendingCsv,
+    "title,date,category,amount\nMetro to the airport,2025-11-09,Transport,1.85\nPastel de nata,2025-11-08,Food,1.40\n",
+  );
+  await api("create_space", { name: "spending", kind: "transactional" });
+  const read = async () => (await api("list_sources")).find((source) => source.name === "spending")?.pulledAtMs ?? 0;
+  expect((await api("add_source", { kind: "csv", path: spendingCsv, space: "spending" })).name).toBe("spending");
+  await expect.poll(read, { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.goto(`${base}/collections/spending`);
+  const spending = page.getByRole("table", { name: "spending" });
+  await expect(spending.getByRole("cell", { name: "Metro to the airport" })).toBeVisible();
+  await expect(spending.getByRole("cell", { name: "1.85", exact: true })).toBeVisible();
+  // Days are shown as they were written, in any time zone.
+  await expect(spending.getByRole("cell", { name: "Nov 9, 2025" }).first()).toBeVisible();
+
   appendFileSync(spendingCsv, "Coffee at the airport,2025-11-09,Food,2.50\n");
   await page.goto(`${base}/sources`);
   const sources = page.getByRole("table", { name: "Sources" });
-  await expect(sources.locator("tbody tr")).toHaveCount(2);
+  await expect(sources.locator("tbody tr")).toHaveCount(1);
   await expect(sources.getByText("Up to date").first()).toBeVisible();
   await page.getByRole("button", { name: "Sync now: spending.csv" }).click();
   await expect(page.locator(".oik-toasts")).toContainText("Read spending.csv again.");
   await page.goto(`${base}/collections/spending`);
-  await expect(page.locator(".screen-facts")).toContainText("Examples/spending/spending.csv");
+  await expect(page.locator(".screen-facts")).toContainText("bank/spending.csv");
   const sourcePath = page.locator(".screen-facts__from a");
   await expect(sourcePath).toHaveCSS("border-bottom-style", "solid");
   await expect(sourcePath).toHaveCSS("white-space", "nowrap");
   const sourceTail = sourcePath.locator(".screen-path-value__tail");
-  await expect(sourceTail).toHaveText("spending/spending.csv");
+  await expect(sourceTail).toHaveText("bank/spending.csv");
   await expect.poll(() => sourceTail.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await expect(sourcePath.locator("span[title]")).toHaveAttribute("title", realpathSync(spendingCsv));
   await expect(
     page.getByRole("table", { name: "spending" }).getByRole("cell", { name: "Coffee at the airport" }),
   ).toBeVisible();
 
-  // A note added to the guide's folder shows once the folder is read again.
-  writeFileSync(join(owner, "Examples", "oikome-guide", "8 Ferry.md"), "Take the ferry to Cacilhas at sunset.\n");
-  await page.goto(`${base}/collections/oikome-guide`);
-  await expect(page.locator(".screen-facts")).toContainText("Examples/oikome-guide");
-  await page.getByRole("button", { name: "Read Again" }).click();
-  await expect(page.locator(".oik-toasts")).toContainText("Read oikome-guide again.");
-  await expect(page.getByText("Take the ferry to Cacilhas at sunset.")).toBeVisible();
-
   // Paused, a source stays listed; removed (after a question), its
   // collection stays, and adding the file again puts it back there.
   await page.goto(`${base}/sources`);
-  const climate = sources.locator("tbody tr").filter({ hasText: "home-climate" });
-  const more = () => page.getByRole("button", { name: "More actions for readings.csv" }).click();
+  const row = sources.locator("tbody tr").filter({ hasText: "spending" });
+  const more = () => page.getByRole("button", { name: "More actions for spending.csv" }).click();
   await more();
   await page.getByRole("menuitem", { name: "Pause" }).click();
-  await expect(page.locator(".oik-toasts")).toContainText("Paused readings.csv.");
-  await expect(climate).toContainText("Paused");
+  await expect(page.locator(".oik-toasts")).toContainText("Paused spending.csv.");
+  await expect(row).toContainText("Paused");
   await more();
   await page.getByRole("menuitem", { name: "Resume" }).click();
-  await expect(climate).toContainText("Up to date");
+  await expect(row).toContainText("Up to date");
   await more();
   await page.getByRole("menuitem", { name: "Remove Source…" }).click();
-  await page.getByRole("dialog", { name: "Remove readings.csv?" }).getByRole("button", { name: "Remove" }).click();
-  await expect(page.locator(".oik-toasts")).toContainText("Removed readings.csv.");
-  await expect(sources.locator("tbody tr")).toHaveCount(1);
-  const readings = join(owner, "Examples", "home-climate", "readings.csv");
-  const back = await api("add_source", { kind: "csv", path: readings, space: "home-climate" });
-  expect(back.name).toBe("home-climate");
+  await page.getByRole("dialog", { name: "Remove spending.csv?" }).getByRole("button", { name: "Remove" }).click();
+  await expect(page.locator(".oik-toasts")).toContainText("Removed spending.csv.");
+  await expect(sources.locator("tbody tr")).toHaveCount(0);
+  const back = await api("add_source", { kind: "csv", path: spendingCsv, space: "spending" });
+  expect(back.name).toBe("spending");
 
   // Its page: what it did lately, how often it reads, paused with a switch,
   // and removed from there too.
   await page.reload();
   await more();
   await page.getByRole("menuitem", { name: "Open Details" }).click();
-  await expect(page).toHaveURL(`${base}/sources/home-climate`);
-  await expect(page.getByRole("heading", { name: "readings.csv", level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(`${base}/sources/spending`);
+  await expect(page.getByRole("heading", { name: "spending.csv", level: 1 })).toBeVisible();
   await expect(page.getByRole("region", { name: "Recent syncs" })).toContainText("Done");
   const pause = page.getByRole("switch", { name: "Pause this source" });
   await pause.click();
@@ -436,10 +472,10 @@ test("the examples are files: edit one, read it again, and it shows", async () =
   await hourly.click();
   await expect(hourly).toHaveAttribute("aria-checked", "true");
   await page.getByRole("button", { name: "Remove Source" }).click();
-  await page.getByRole("dialog", { name: "Remove readings.csv?" }).getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("dialog", { name: "Remove spending.csv?" }).getByRole("button", { name: "Remove" }).click();
   await expect(page).toHaveURL(`${base}/sources`);
-  await expect(sources.locator("tbody tr")).toHaveCount(1);
-  await api("add_source", { kind: "csv", path: readings, space: "home-climate" });
+  await expect(sources.locator("tbody tr")).toHaveCount(0);
+  await api("add_source", { kind: "csv", path: spendingCsv, space: "spending" });
 });
 
 test("a CSV source becomes its file in a file collection, with an analysis table", async () => {
@@ -578,9 +614,14 @@ test("collections are shown as in a file manager: as covers or a list, in the or
   expect(fromA).toEqual([...fromA].sort((a, b) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" })));
   await list.getByRole("button", { name: "Name" }).click();
   await expect.poll(names).toEqual([...fromA].reverse());
-  // Folders viewed in place, and only them: the examples of photos and notes.
+  // Folders viewed in place, and only them: the examples.
   await tools.getByRole("radio", { name: "Folders" }).click();
-  await expect(list.locator(".screen-rows-table__link")).toHaveText(["oikome-guide", "lisbon-photos"]);
+  await expect(list.locator(".screen-rows-table__link")).toHaveText([
+    "tiktok-analytics",
+    "photo-library",
+    "getting-started",
+    "brand-deals",
+  ]);
   await tools.getByRole("radio", { name: "All" }).click();
   // A row opens its collection.
   await list.getByRole("row", { name: /spending/ }).getByRole("cell").nth(2).click();
@@ -608,15 +649,15 @@ test("⌘K searches what the collections hold, and a hit opens that one on its o
   await expect(palette).toBeVisible();
 
   // A photo by its caption, accents aside, shown with its picture.
-  await box.fill("belem");
-  const pasteis = palette.getByRole("group", { name: "Photos" }).getByRole("option", { name: /Pastéis de Belém/ });
-  await expect(pasteis.locator("mark")).toHaveText("Belém");
-  await expect(pasteis).toHaveAttribute("href", /\/collections\/lisbon-photos\?table=files&item=/);
-  await expect.poll(() => pasteis.locator("img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
-  await pasteis.click();
-  await expect(page).toHaveURL(/\/collections\/lisbon-photos\?table=[^&]+&item=/);
-  const photo = page.getByRole("dialog", { name: "Pastéis de Belém.jpg" });
-  await expect(photo.getByRole("img", { name: "Pastéis de Belém" })).toBeVisible();
+  await box.fill("musee");
+  const orsay = palette.getByRole("group", { name: "Photos" }).getByRole("option", { name: /Backlit near the Musée d'Orsay/ });
+  await expect(orsay.locator("mark")).toHaveText("Musée");
+  await expect(orsay).toHaveAttribute("href", /\/collections\/photo-library\?table=files&item=/);
+  await expect.poll(() => orsay.locator("img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+  await orsay.click();
+  await expect(page).toHaveURL(/\/collections\/photo-library\?table=[^&]+&item=/);
+  const photo = page.getByRole("dialog", { name: "backlit-in-paris.jpg" });
+  await expect(photo.getByRole("img", { name: "Backlit near the Musée d'Orsay" })).toBeVisible();
   await expect(photo).not.toContainText("Kept on");
   await photo.getByRole("button", { name: "Info" }).click();
   await expect(photo).toContainText("Kept on");
@@ -625,22 +666,22 @@ test("⌘K searches what the collections hold, and a hit opens that one on its o
   await expect(photo).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(photo).toHaveCount(0);
-  await expect(page).toHaveURL(/\/collections\/lisbon-photos$/);
+  await expect(page).toHaveURL(/\/collections\/photo-library(\?folder=Portrait)?$/);
 
   // Searching in one collection: its notes only, the note in full.
-  await page.goto(`${base}/collections/oikome-guide`);
+  await page.goto(`${base}/collections/getting-started`);
   await page.getByRole("button", { name: "Search in here" }).click();
-  await expect(palette.getByText("in oikome-guide", { exact: true })).toBeVisible();
+  await expect(palette.getByText("in getting-started", { exact: true })).toBeVisible();
   await box.fill("welcome");
   const notes = palette.getByRole("group", { name: "Notes" });
-  await expect(notes.getByRole("option").first()).toContainText("Welcome to Oikome");
+  await expect(notes.getByRole("option").first()).toContainText("Welcome");
   await expect(palette.getByRole("group", { name: "Pages" })).toHaveCount(0);
   await notes.getByRole("option").first().click();
   const note = page.getByRole("dialog", { name: "1 Welcome.md" });
-  await expect(note).toContainText("Welcome to Oikome.");
+  await expect(note).toContainText("Oikome brings the files on your computer together");
   await note.getByRole("button", { name: "Close" }).click();
   await expect(note).toHaveCount(0);
-  await expect(page).toHaveURL(/\/collections\/oikome-guide$/);
+  await expect(page).toHaveURL(/\/collections\/getting-started$/);
 
   // A row of a table, field by field; the column it matched in is named.
   await page.keyboard.press("Meta+k");
@@ -666,7 +707,7 @@ test("⌘K searches what the collections hold, and a hit opens that one on its o
 });
 
 test("a photo opens large and the arrow keys move through every file; a note opens in full with its tags", async () => {
-  await page.goto(`${base}/collections/lisbon-photos`);
+  await page.goto(`${base}/collections/photo-library?folder=Landscape`);
   const links = page.locator("a.screen-ftile");
   await expect(links).toHaveCount(7);
 
@@ -682,7 +723,7 @@ test("a photo opens large and the arrow keys move through every file; a note ope
   await photo.getByRole("button", { name: "Info" }).click();
   await expect(photo).toContainText("Who can see this");
   await photo.getByRole("button", { name: "Info" }).click();
-  await expect(page).toHaveURL(/\/collections\/lisbon-photos\?table=files&item=/);
+  await expect(page).toHaveURL(/\/collections\/photo-library\?table=files&item=/);
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
 
   await page.keyboard.press("ArrowRight");
@@ -696,7 +737,7 @@ test("a photo opens large and the arrow keys move through every file; a note ope
   // Moving kept one step in history: closing goes back to the page as it was.
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page).toHaveURL(/\/collections\/lisbon-photos$/);
+  await expect(page).toHaveURL(/\/collections\/photo-library\?folder=Landscape$/);
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
 
   // The captions are a file too, and open as a table read in place.
@@ -706,10 +747,10 @@ test("a photo opens large and the arrow keys move through every file; a note ope
   await page.keyboard.press("Escape");
 
   // A note with a line of tags: the tags show as tags, the note in full.
-  const tram = join(owner, "Examples", "oikome-guide", "10 Tram.md");
+  const tram = join(owner, "Examples", "getting-started", "10 Tram.md");
   writeFileSync(tram, "Took the 28 up to Graça, then walked down.\n\n#lisbon #trams\n");
-  await api("refresh_space", { space: "oikome-guide" });
-  await page.goto(`${base}/collections/oikome-guide`);
+  await api("refresh_space", { space: "getting-started" });
+  await page.goto(`${base}/collections/getting-started`);
   // Its tile shows its first lines, without the line of tags.
   const card = page.locator("a.screen-ftile").filter({ hasText: "Took the 28" });
   await expect(card.locator(".screen-ftile__text")).toHaveText("Took the 28 up to Graça, then walked down.");
@@ -717,19 +758,19 @@ test("a photo opens large and the arrow keys move through every file; a note ope
   const note = page.getByRole("dialog", { name: "10 Tram.md" });
   await expect(note).toContainText("Took the 28 up to Graça, then walked down.");
   await expect(note.locator(".oik-tag")).toHaveText(["#lisbon", "#trams"]);
-  await expect(note).toContainText(/\d+ of 9/);
+  await expect(note).toContainText(/\d+ of 7/);
   await note.getByRole("button", { name: "Close" }).click();
-  await expect(page).toHaveURL(/\/collections\/oikome-guide$/);
+  await expect(page).toHaveURL(/\/collections\/getting-started$/);
   rmSync(tram);
-  await api("refresh_space", { space: "oikome-guide" });
+  await api("refresh_space", { space: "getting-started" });
 });
 
 test("a CSV opens as a table where it is, with its details behind Info", async () => {
-  const tips = join(owner, "Examples", "oikome-guide", "tips.csv");
+  const tips = join(owner, "Examples", "getting-started", "tips.csv");
   writeFileSync(tips, "what,where\nTram 28,Graça\nFerry,Cacilhas\n");
   try {
-    await api("refresh_space", { space: "oikome-guide" });
-    await page.goto(`${base}/collections/oikome-guide`);
+    await api("refresh_space", { space: "getting-started" });
+    await page.goto(`${base}/collections/getting-started`);
     await page.locator("a.screen-ftile", { hasText: "tips.csv" }).click();
     const viewer = page.getByRole("dialog", { name: "tips.csv" });
     const table = viewer.getByRole("region", { name: "tips.csv" });
@@ -750,19 +791,19 @@ test("a CSV opens as a table where it is, with its details behind Info", async (
     await expect(page.getByRole("dialog")).toHaveCount(0);
   } finally {
     rmSync(tips, { force: true });
-    await api("refresh_space", { space: "oikome-guide" });
+    await api("refresh_space", { space: "getting-started" });
   }
 });
 
 test("Markdown has a safe reading view and source loads only when asked", async () => {
-  const note = join(owner, "Examples", "oikome-guide", "Reading.md");
+  const note = join(owner, "Examples", "getting-started", "Reading.md");
   writeFileSync(
     note,
     `# Lisbon, slowly\n\n> Keep Thursday open.\n\n| Place | Day |\n| --- | --- |\n| Belém | Monday |\n\n- [x] Take tram 28\n\n<details><summary>Outer fold</summary>\n\nOuter body\n\n<details><summary>Inner fold</summary>\n\nInner body\n\n</details>\n\n</details>\n\n\`\`\`html\n<details><summary>Literal code</summary></details>\n\`\`\`\n\n![remote pixel](https://127.0.0.1:9/pixel.png)\n\n<img src=x onerror=alert(1)>\n\n<script>window.__markdownScript = "executed"</script>\n\n<iframe src="https://127.0.0.1:9/frame"></iframe>\n\n[unsafe](javascript:alert(1))\n`,
   );
   try {
-    await api("refresh_space", { space: "oikome-guide" });
-    await page.goto(`${base}/collections/oikome-guide`);
+    await api("refresh_space", { space: "getting-started" });
+    await page.goto(`${base}/collections/getting-started`);
     await page.locator("a.screen-ftile", { hasText: "Reading.md" }).click();
     const viewer = page.getByRole("dialog", { name: "Reading.md" });
     await expect(viewer.getByRole("heading", { name: "Lisbon, slowly" })).toBeVisible();
@@ -798,13 +839,13 @@ test("Markdown has a safe reading view and source loads only when asked", async 
     await expect(viewer.getByRole("heading", { name: "Lisbon, slowly" })).toBeVisible();
   } finally {
     rmSync(note, { force: true });
-    await api("refresh_space", { space: "oikome-guide" });
+    await api("refresh_space", { space: "getting-started" });
     await page.evaluate(() => localStorage.removeItem("oikome.file.view.markdown"));
   }
 });
 
 test("Markdown links open collection files safely in the current viewer", async () => {
-  const root = join(owner, "Examples", "oikome-guide");
+  const root = join(owner, "Examples", "getting-started");
   const note = join(root, "Linked.md");
   const child = join(root, "nested", "Child Page.md");
   mkdirSync(join(root, "nested"), { recursive: true });
@@ -814,8 +855,8 @@ test("Markdown links open collection files safely in the current viewer", async 
     '# Linked notes\n\n[Open child](nested/Child%20Page.md)\n\n[Missing](nested/Missing.md)\n\n[Outside](../../outside.md)\n\n[Details](#details)\n\n[Title anchor](#some-heading)\n\n[External](https://example.com/docs)\n\n<h2 id="details">Details</h2>\n\n## Some Heading!\n',
   );
   try {
-    await api("refresh_space", { space: "oikome-guide" });
-    await page.goto(`${base}/collections/oikome-guide?table=files&item=${encodeURIComponent("Linked.md")}`);
+    await api("refresh_space", { space: "getting-started" });
+    await page.goto(`${base}/collections/getting-started?table=files&item=${encodeURIComponent("Linked.md")}`);
     const viewer = page.getByRole("dialog", { name: "Linked.md" });
     await viewer.getByRole("link", { name: "Open child" }).click();
     await expect(page.getByRole("dialog", { name: "Child Page.md" })).toBeVisible();
@@ -840,15 +881,16 @@ test("Markdown links open collection files safely in the current viewer", async 
   } finally {
     rmSync(note, { force: true });
     rmSync(join(root, "nested"), { recursive: true, force: true });
-    await api("refresh_space", { space: "oikome-guide" });
+    await api("refresh_space", { space: "getting-started" });
   }
 });
 
 test("Markdown saves originals and copies with confirmations and version conflicts", async () => {
-  const note = join(owner, "Examples", "oikome-guide", "1 Welcome.md");
-  const copy = join(owner, "Examples", "oikome-guide", "1 Welcome copy.md");
+  const note = join(owner, "Examples", "getting-started", "1 Welcome.md");
+  const copy = join(owner, "Examples", "getting-started", "1 Welcome copy.md");
+  const original = readFileSync(note, "utf8");
   const open = async (name) => {
-    await page.goto(`${base}/collections/oikome-guide`);
+    await page.goto(`${base}/collections/getting-started`);
     await page.locator("a.screen-ftile", { hasText: name }).click();
     return page.getByRole("dialog", { name });
   };
@@ -914,9 +956,9 @@ test("Markdown saves originals and copies with confirmations and version conflic
     await confirmations.getByRole("button", { name: "Ask Again", exact: true }).first().click();
     await expect(confirmations.getByRole("button", { name: "Ask Again", exact: true })).toHaveCount(1);
   } finally {
-    writeFileSync(note, "Welcome to Oikome. It keeps your photos, notes and tables on your own computer, in collections, and nowhere else unless you share them.\n");
+    writeFileSync(note, original);
     rmSync(copy, { force: true });
-    await api("refresh_space", { space: "oikome-guide" });
+    await api("refresh_space", { space: "getting-started" });
   }
 });
 
@@ -1057,12 +1099,12 @@ test("Add Files references only selected originals and shows each file's real so
 });
 
 test("JSON Lines switches between a data grid, source and phone records", async () => {
-  const data = join(owner, "Examples", "oikome-guide", "places.jsonl");
-  const damaged = join(owner, "Examples", "oikome-guide", "damaged.json");
+  const data = join(owner, "Examples", "getting-started", "places.jsonl");
+  const damaged = join(owner, "Examples", "getting-started", "damaged.json");
   writeFileSync(data, '{"place":"贝伦","day":"2025-10-06","cost":12.50,"note":null}\n{"place":"Graça","day":"2025-10-07","cost":3,"note":"A long note that stays readable when the source line wraps within a narrow file viewer instead of extending beyond it"}\n');
   try {
-    await api("refresh_space", { space: "oikome-guide" });
-    await page.goto(`${base}/collections/oikome-guide`);
+    await api("refresh_space", { space: "getting-started" });
+    await page.goto(`${base}/collections/getting-started`);
     await page.locator("a.screen-ftile", { hasText: "places.jsonl" }).click();
     const viewer = page.getByRole("dialog", { name: "places.jsonl" });
     const grid = viewer.getByRole("region", { name: "places.jsonl" });
@@ -1108,7 +1150,7 @@ test("JSON Lines switches between a data grid, source and phone records", async 
     await page.keyboard.press("Escape");
 
     writeFileSync(damaged, '{"place": broken json}\n');
-    await api("refresh_space", { space: "oikome-guide" });
+    await api("refresh_space", { space: "getting-started" });
     await page.reload();
     await page.locator("a.screen-ftile", { hasText: "damaged.json" }).click();
     const broken = page.getByRole("dialog", { name: "damaged.json" });
@@ -1120,7 +1162,7 @@ test("JSON Lines switches between a data grid, source and phone records", async 
     await page.setViewportSize({ width: 1280, height: 800 });
     rmSync(data, { force: true });
     rmSync(damaged, { force: true });
-    await api("refresh_space", { space: "oikome-guide" });
+    await api("refresh_space", { space: "getting-started" });
     await page.evaluate(() => {
       localStorage.removeItem("oikome.file.view.jsonl");
       localStorage.removeItem("oikome.file.view.json");
@@ -1156,7 +1198,7 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   await page.getByRole("button", { name: "Connect MCP Client", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Connect MCP Client", exact: true });
   await dialog.getByRole("button", { name: "Next", exact: true }).click();
-  await dialog.getByRole("checkbox", { name: "oikome-guide" }).check();
+  await dialog.getByRole("checkbox", { name: "getting-started" }).check();
   await dialog.getByRole("button", { name: "Next: Connect" }).click();
   // The command to paste, with its key, shown this once.
   const command = (await dialog.locator(".oik-copy__value").textContent()).trim();
@@ -1184,21 +1226,23 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   expect(found.body.result.resultType).toBe("complete");
   const call = (name, args = {}) => mcp(endpoint, token, "tools/call", { name, arguments: args });
   const listed = await call("list_collections");
-  expect(listed.body.result.structuredContent.collections.map((c) => c.name)).toEqual(["oikome-guide"]);
-  const described = await call("describe_table", { collection: "oikome-guide", table: "files" });
+  expect(listed.body.result.structuredContent.collections.map((c) => c.name)).toEqual(["getting-started"]);
+  const described = await call("describe_table", { collection: "getting-started", table: "files" });
   expect(described.body.result.structuredContent).toMatchObject({ type: "managed", format: "parquet" });
   expect(described.body.result.structuredContent.columns.find((c) => c.name === "text")).toMatchObject({ dataType: "VARCHAR", chartType: "text" });
-  expect((await call("describe_table", { collection: "lisbon-photos", table: "files" })).body.result.isError).toBe(true);
+  expect((await call("describe_table", { collection: "photo-library", table: "files" })).body.result.isError).toBe(true);
   const welcome = await call("search", { query: "welcome" });
   const hits = welcome.body.result.structuredContent.hits;
   expect(hits.length).toBeGreaterThan(0);
-  expect(hits.every((h) => h.collection === "oikome-guide")).toBe(true);
-  expect((await call("search", { query: "belem" })).body.result.structuredContent.hits).toEqual([]);
-  const elsewhere = await call("search", { query: "belem", collection: "lisbon-photos" });
+  expect(hits.every((h) => h.collection === "getting-started")).toBe(true);
+  expect((await call("search", { query: "orsay" })).body.result.structuredContent.hits).toEqual([]);
+  const elsewhere = await call("search", { query: "orsay", collection: "photo-library" });
   expect(elsewhere.body.result.isError).toBe(true);
-  expect(elsewhere.body.result.content[0].text).toBe("there is no collection lisbon-photos");
-  const row = await call("read_row", { collection: hits[0].collection, table: hits[0].table, key: hits[0].key });
-  expect(row.body.result.structuredContent.fields.text).toMatch(/Welcome to Oikome/);
+  expect(elsewhere.body.result.content[0].text).toBe("there is no collection photo-library");
+  // The article, read whole (its pictures, named welcome-…, match too).
+  const article = hits.find((h) => h.key?.[0] === "1 Welcome.md");
+  const row = await call("read_row", { collection: article.collection, table: article.table, key: article.key });
+  expect(row.body.result.structuredContent.fields.text).toMatch(/Oikome brings the files on your computer together/);
   const owners = await call("run_sql", { sql: "SELECT 1" });
   expect(owners.body.error.code).toBe(-32602);
 
@@ -1213,21 +1257,21 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
 
   // Given the photos on the page, it sees them, and a photo comes as an image.
   await page.reload();
-  await page.getByRole("switch", { name: "Claude Code can read: lisbon-photos" }).click();
-  await expect(page.getByRole("switch", { name: "Claude Code can read: lisbon-photos" })).toHaveAttribute("aria-checked", "true");
-  const photos = (await call("search", { query: "belem" })).body.result.structuredContent.hits;
-  const photo = photos.find((h) => h.collection === "lisbon-photos");
+  await page.getByRole("switch", { name: "Claude Code can read: photo-library" }).click();
+  await expect(page.getByRole("switch", { name: "Claude Code can read: photo-library" })).toHaveAttribute("aria-checked", "true");
+  const photos = (await call("search", { query: "orsay" })).body.result.structuredContent.hits;
+  const photo = photos.find((h) => h.collection === "photo-library");
   expect(photo).toBeTruthy();
   const picture = await call("read_row", { collection: photo.collection, table: photo.table, key: photo.key });
   expect(picture.body.result.content.some((c) => c.type === "image" && c.mimeType.startsWith("image/"))).toBe(true);
 
   // What it searched and read, on its page and in Activity.
   await page.reload();
-  await expect(page.getByText("Claude Code searched oikome-guide for “welcome”").first()).toBeVisible();
+  await expect(page.getByText("Claude Code searched getting-started for “welcome”").first()).toBeVisible();
   await page.goto(`${base}/activity`);
-  await page.getByRole("radio", { name: "Assistants" }).click();
-  await expect(page.getByText("searched oikome-guide for “welcome”").first()).toBeVisible();
-  await expect(page.getByText("was turned away from lisbon-photos").first()).toBeVisible();
+  await page.getByRole("radio", { name: "Agents" }).click();
+  await expect(page.getByText("searched getting-started for “welcome”").first()).toBeVisible();
+  await expect(page.getByText("was turned away from photo-library").first()).toBeVisible();
 
   // Its access ended: the very next request is refused; removed, it's gone.
   await page.goto(`${base}/assistants`);
@@ -1248,7 +1292,7 @@ test("Kimi Code and Codex get their own working MCP configuration", async () => 
     const dialog = page.getByRole("dialog", { name: "Connect MCP Client", exact: true });
     await dialog.getByRole("radio", { name: new RegExp(app) }).check();
     await dialog.getByRole("button", { name: "Next", exact: true }).click();
-    await dialog.getByRole("checkbox", { name: "oikome-guide" }).check();
+    await dialog.getByRole("checkbox", { name: "getting-started" }).check();
     await dialog.getByRole("button", { name: "Next: Connect" }).click();
     await expect(dialog.locator(".oik-copy__value")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Set up manually" }).click();
@@ -1429,8 +1473,8 @@ test("Home is arranged in place: a card is dragged, widened, taken off and put b
   const kept = [
     "recent:12",
     "photo:4",
-    "totals:spending:7",
-    "latest:home-climate:5",
+    "chart:followers:6",
+    "chart:revenue-by-month:6",
     "activity:7",
     "places:5",
   ];
@@ -1445,7 +1489,7 @@ test("Home is arranged in place: a card is dragged, widened, taken off and put b
         .locator(".screen-slot")
         .evaluateAll((slots) => slots.map((slot) => getComputedStyle(slot).getPropertyValue("--span").trim())),
     )
-    .toEqual(["12", "4", "7", "5", "7", "5"]);
+    .toEqual(["12", "4", "6", "6", "7", "5"]);
 });
 
 test("saved charts are added to Home and published as snapshots", async () => {
@@ -2277,7 +2321,7 @@ test("Activity shows the contact's reads and the refusal", async () => {
   // In the owner's words, not a stranger's.
   await expect(page.getByRole("button", { name: "set up this data center", exact: true })).toBeVisible();
   await expect(mine.filter({ hasText: "saved the recovery key" })).toHaveCount(1);
-  await expect(mine.filter({ hasText: "added the examples" })).toContainText("spending");
+  await expect(mine.filter({ hasText: "added the examples" })).toContainText("photo-library");
   // The prototype's filter: only one's own steps.
   await page.getByRole("radio", { name: "You" }).click();
   await expect(page.locator("tbody tr", { hasText: "Bob" })).toHaveCount(0);
@@ -2676,9 +2720,9 @@ test("Settings › Backup is off until turned on, backs up when asked, and resto
 test("a folder is viewed where it is: browsed, opened, queried, offline, and shared to view", async () => {
   // A folder of the owner's, outside the data center: a photo, a table, notes in a folder.
   const trip = mkdtempSync(join(tmpdir(), "oikome-trip-"));
-  const lisbon = join(owner, "Examples", "lisbon-photos");
-  const jpeg = readdirSync(lisbon).find((f) => f.endsWith(".jpg"));
-  copyFileSync(join(lisbon, jpeg), join(trip, "Tram 28.jpg"));
+  const library = join(owner, "Examples", "photo-library");
+  const jpeg = readdirSync(library).find((f) => f.endsWith(".jpg"));
+  copyFileSync(join(library, jpeg), join(trip, "Tram 28.jpg"));
   writeFileSync(join(trip, "2025.csv"), "day,euros\n2025-01-01,3.5\n2025-01-02,4\n");
   mkdirSync(join(trip, "Notes"));
   writeFileSync(join(trip, "Notes", "Ferry.md"), "Took the ferry to Cacilhas at sunset.\n");
@@ -2838,10 +2882,10 @@ test("images, SVG and native media open safely with gestures and range reads", a
         <rect width="160" height="90" fill="#386641" /><a href="https://127.0.0.1:9/"><text x="12" y="48" fill="white">Safe</text></a>
       </svg>`,
     );
-    const photos = readdirSync(join(owner, "Examples", "lisbon-photos")).filter((name) => name.endsWith(".jpg")).slice(0, 2);
+    const photos = readdirSync(join(owner, "Examples", "photo-library")).filter((name) => name.endsWith(".jpg")).slice(0, 2);
     expect(photos).toHaveLength(2);
-    copyFileSync(join(owner, "Examples", "lisbon-photos", photos[0]), join(media, "first.jpg"));
-    copyFileSync(join(owner, "Examples", "lisbon-photos", photos[1]), join(media, "second.jpg"));
+    copyFileSync(join(owner, "Examples", "photo-library", photos[0]), join(media, "first.jpg"));
+    copyFileSync(join(owner, "Examples", "photo-library", photos[1]), join(media, "second.jpg"));
     const webm = await page.evaluate(async () => {
       const canvas = document.createElement("canvas");
       canvas.width = 160;
@@ -3013,34 +3057,34 @@ test("plugins go on Home, read only what they may, and reach nothing", async () 
   try {
     // Built-in packages start installed but grant nothing until a card is added.
     await page.goto(`${base}/plugins`);
-    const row = page.locator("tbody tr", { hasText: "Spending by category" });
+    const row = page.locator("tbody tr", { hasText: "Photo memories" });
     await expect(row).toContainText("Nothing yet");
     await expect(row).toContainText("None");
     await expect(row).toContainText("Installed");
-    await page.getByLabel("Category", { exact: true }).selectOption("finance");
+    await page.getByLabel("Category", { exact: true }).selectOption("photos");
     await expect(row).toBeVisible();
-    await expect(page.locator("tbody tr", { hasText: "Photo memories" })).toHaveCount(0);
+    await expect(page.locator("tbody tr", { hasText: "Notion" })).toHaveCount(0);
     await page.getByLabel("Category", { exact: true }).selectOption("all");
-    await expect(page.locator("tbody tr", { hasText: "Photo memories" })).toBeVisible();
-    expect((await api("plugin_read", { plugin: "spending-by-category", space: "spending" })).code).toBe("permission_denied");
+    await expect(page.locator("tbody tr", { hasText: "Notion" })).toBeVisible();
+    expect((await api("plugin_read", { plugin: "photo-memories", space: "photo-library" })).code).toBe("permission_denied");
 
     // On Home, the owner picks the card and separately chooses what it reads.
     await page.goto(`${base}/`);
     await page.getByRole("button", { name: "Arrange" }).click();
     await page.getByRole("button", { name: "Add a Card" }).click();
     const choices = page.getByRole("dialog", { name: "Add a Card" });
-    await choices.locator("li", { hasText: "Spending by category" }).getByRole("button", { name: "Add" }).click();
-    const grant = page.getByRole("dialog", { name: "Spending by category" });
-    await grant.getByRole("checkbox", { name: "spending" }).check();
+    await choices.locator("li", { hasText: "Photo memories" }).getByRole("button", { name: "Add" }).click();
+    const grant = page.getByRole("dialog", { name: "Photo memories" });
+    await grant.getByRole("checkbox", { name: "photo-library" }).check();
     await grant.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("button", { name: "Done" }).click();
-    await page.getByRole("region", { name: "Spending by category" }).scrollIntoViewIfNeeded();
-    const card = page.frameLocator('iframe[title="Spending by category"]');
-    await expect(card.getByText("in 30 days")).toBeVisible();
-    await expect(card.getByText("Food", { exact: true })).toBeVisible();
+    await page.getByRole("region", { name: "Photo memories" }).scrollIntoViewIfNeeded();
+    const card = page.frameLocator('iframe[title="Photo memories"]');
+    await expect(card.locator(".title")).not.toBeEmpty();
+    await expect.poll(() => card.locator("img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
 
     // The node lets it read nothing else.
-    expect((await api("plugin_read", { plugin: "spending-by-category", space: "lisbon-photos" })).code).toBe(
+    expect((await api("plugin_read", { plugin: "photo-memories", space: "spending" })).code).toBe(
       "permission_denied",
     );
 
@@ -3062,7 +3106,7 @@ const img = new Image(); img.onload = () => say("img-out", "reached"); img.onerr
 try { say("cookie", document.cookie); } catch { say("cookie", "blocked"); }
 try { say("storage", localStorage.length); } catch { say("storage", "blocked"); }
 try { say("parent", parent.document.title); } catch { say("parent", "blocked"); }
-oikome.onData(({ collections }) => { say("data", collections.map((c) => c.name).join(",")); oikome.open("lisbon-photos"); });
+oikome.onData(({ collections }) => { say("data", collections.map((c) => c.name).join(",")); oikome.open("photo-library"); });
 setTimeout(() => { location.href = "${OUT}/navigate"; }, 1000);`,
     );
     await api("install_plugin", { path: probe });
@@ -3095,7 +3139,7 @@ setTimeout(() => { location.href = "${OUT}/navigate"; }, 1000);`,
     // Activity says which plugin read what.
     await page.goto(`${base}/activity`);
     await expect(
-      page.locator("tbody tr", { hasText: "Spending by category" }).filter({ hasText: "read spending" }).first(),
+      page.locator("tbody tr", { hasText: "Photo memories" }).filter({ hasText: "read photo-library" }).first(),
     ).toContainText("Plugin");
 
     // Removed from Plugins: it reads nothing any more.
@@ -3116,18 +3160,10 @@ setTimeout(() => { location.href = "${OUT}/navigate"; }, 1000);`,
   }
 });
 
-test("official cards calculate spending and pick a real photo memory", async () => {
+test("the official photo card picks a real photo memory", async () => {
   const photos = mkdtempSync(join(tmpdir(), "oikome-memory-photos-"));
   try {
-    expect((await api("create_space", { name: "plugin-spending", kind: "transactional" })).name).toBe("plugin-spending");
-    expect((await api("run_sql", {
-      sql: `CREATE TABLE "plugin-spending".entries (day VARCHAR, amount DOUBLE, category VARCHAR);
-        INSERT INTO "plugin-spending".entries VALUES
-        ('2026-11-15', 10, 'Food'), ('2026-11-16', 20, 'Food'),
-        ('2026-11-16', 5, 'Transport'), ('2026-11-14', 40, 'Books');`,
-    })).code).toBeUndefined();
-
-    const example = join(owner, "Examples", "lisbon-photos");
+    const example = join(owner, "Examples", "photo-library");
     const image = readdirSync(example).find((name) => /\.(jpe?g|png|webp)$/i.test(name));
     for (const name of ["nearest.jpg", "older.jpg", "current.jpg"]) copyFileSync(join(example, image), join(photos, name));
     const now = new Date();
@@ -3144,36 +3180,20 @@ test("official cards calculate spending and pick a real photo memory", async () 
     expect((await api("view_in_place", { path: photos, name: "memory-photos" })).name).toBe("memory-photos");
     const existing = await api("node_info");
     if (existing.homeCards) {
-      await api("set_home_cards", {
-        cards: existing.homeCards.filter((card) => !["plugin:spending-by-category", "plugin:photo-memories"].includes(card.id)),
-      });
+      await api("set_home_cards", { cards: existing.homeCards.filter((card) => card.id !== "plugin:photo-memories") });
     }
-    await api("set_plugin_collections", { id: "spending-by-category", collections: [] });
+    await api("set_plugin_collections", { id: "photo-memories", collections: [] });
 
     await page.goto(`${base}/`);
     await page.getByRole("button", { name: "Arrange" }).click();
     await page.getByRole("button", { name: "Add a Card" }).click();
-    let choices = page.getByRole("dialog", { name: "Add a Card" });
-    await choices.locator("li", { hasText: "Spending by category" }).getByRole("button", { name: "Add" }).click();
-    let grant = page.getByRole("dialog", { name: "Spending by category" });
-    await grant.getByRole("checkbox", { name: "plugin-spending" }).check();
-    await grant.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("button", { name: "Add a Card" }).click();
-    choices = page.getByRole("dialog", { name: "Add a Card" });
+    const choices = page.getByRole("dialog", { name: "Add a Card" });
     await choices.locator("li", { hasText: "Photo memories" }).getByRole("button", { name: "Add" }).click();
-    grant = page.getByRole("dialog", { name: "Photo memories" });
+    const grant = page.getByRole("dialog", { name: "Photo memories" });
     await grant.getByRole("checkbox", { name: "memory-photos" }).check();
     await grant.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("button", { name: "Done" }).click();
 
-    await page.getByRole("region", { name: "Spending by category" }).scrollIntoViewIfNeeded();
-    const spending = page.frameLocator('iframe[title="Spending by category"]');
-    await expect(spending.locator(".total")).toContainText("75.00");
-    expect(await spending.locator("ol li .name").allTextContents()).toEqual(["Books", "Food", "Transport"]);
-    await spending.getByRole("button", { name: "Open plugin-spending" }).click();
-    await expect(page).toHaveURL(/\/collections\/plugin-spending$/);
-
-    await page.goto(`${base}/`);
     await page.getByRole("region", { name: "Photo memories" }).scrollIntoViewIfNeeded();
     const memory = page.frameLocator('iframe[title="Photo memories"]');
     await expect(memory.locator(".title")).toHaveText("Nearest memory");
@@ -3184,10 +3204,7 @@ test("official cards calculate spending and pick a real photo memory", async () 
     await expect(page).toHaveURL(/\/collections\/memory-photos$/);
 
     const { homeCards } = await api("node_info");
-    await api("set_home_cards", {
-      cards: homeCards.filter((card) => !["plugin:spending-by-category", "plugin:photo-memories"].includes(card.id)),
-    });
-    await api("drop_space", { space: "plugin-spending" });
+    await api("set_home_cards", { cards: homeCards.filter((card) => card.id !== "plugin:photo-memories") });
     await api("drop_space", { space: "memory-photos" });
   } finally {
     rmSync(photos, { recursive: true, force: true });
@@ -3225,9 +3242,9 @@ test("screens use words for people, also when something fails", async () => {
     "/places/this-computer",
     "/collections",
     "/collections/notes",
-    "/collections/lisbon-photos",
-    "/collections/oikome-guide",
-    "/collections/home-climate",
+    "/collections/photo-library",
+    "/collections/getting-started",
+    "/collections/tiktok-analytics",
     "/sources",
     "/sources/spending",
     "/sharing",
@@ -3333,7 +3350,7 @@ test("Back returns to the page before, and closed panels stay closed", async () 
   await expect(page).toHaveURL(/\/collections$/);
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.locator(".screen-memory").click();
-  await expect(page).toHaveURL(/\/collections\/lisbon-photos$/);
+  await expect(page).toHaveURL(/\/collections\/photo-library$/);
   await expect(page.locator(".screen-back")).toHaveText("Home");
   await page.locator(".screen-back").click();
   await expect(page).toHaveURL(`${base}/`);
@@ -3345,9 +3362,9 @@ test("every screen fits desktop and phone widths, and its text is readable, in b
     ["/", /^Good (morning|afternoon|evening)$/],
     ["/collections", "Collections"],
     ["/places/this-computer", "Local"],
-    ["/collections/lisbon-photos", "lisbon-photos"],
-    ["/collections/oikome-guide", "oikome-guide"],
-    ["/collections/home-climate", "home-climate"],
+    ["/collections/photo-library", "photo-library"],
+    ["/collections/getting-started", "getting-started"],
+    ["/collections/tiktok-analytics", "tiktok-analytics"],
     ["/sources", "Sources"],
     ["/sources/spending", "spending.csv"],
     ["/collections/notes", "notes"],
@@ -3397,9 +3414,9 @@ test("the language picked in Settings applies at once and is kept, and every scr
     "/",
     "/places/this-computer",
     "/collections",
-    "/collections/lisbon-photos",
-    "/collections/oikome-guide",
-    "/collections/home-climate",
+    "/collections/photo-library",
+    "/collections/getting-started",
+    "/collections/tiktok-analytics",
     "/sources",
     "/sources/spending",
     "/sharing",

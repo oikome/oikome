@@ -1070,81 +1070,89 @@ impl Api {
             .join("Examples")
     }
 
-    /// Add the examples a new data center starts with (one weekend in
-    /// Lisbon as photos, notes and spending; a guide; a reading list; a
-    /// home's temperatures), once: their files go into `Examples` where the
-    /// owner keeps their data (a folder they picked, or the data folder),
-    /// and each folder becomes the source of its collection. A name already
+    /// Add the examples a new data center starts with (examples.rs), once:
+    /// their files go into `Examples` where the owner keeps their data (a
+    /// folder they picked, or the data folder), and each folder is viewed
+    /// in place as the collection of its name. Their analysis tables, kept
+    /// with the files, are made from them now; Home shows two of their
+    /// charts unless the owner has arranged it already. A name already
     /// taken is left alone, and so is a file already there. Returns the
     /// examples there now.
     pub async fn add_examples(
         &self,
         caller: &Caller,
-        req: AddExamples,
+        _: Empty,
     ) -> Result<Vec<SpaceSummary>, ApiError> {
         caller.require_owner()?;
-        // In the language the app is in, when it is one they are written in.
-        let language = req
-            .language
-            .as_deref()
-            .filter(|l| examples::LANGUAGES.contains(l))
-            .unwrap_or("en");
         let settings = self.settings()?;
         if settings.examples_added_at_ms.is_none() {
             let mut added = Vec::new();
             self.refresh()?;
             let session = self.session(None);
             let folder = self.examples_folder(&settings);
-            for example in examples::examples(language) {
-                if self.catalog.get_space(example.name).is_ok()
-                    || self.catalog.get_location(example.name).is_ok()
-                    || self.catalog.get_source(example.name).is_ok()
+            for name in examples::COLLECTIONS {
+                if self.catalog.get_space(name).is_ok()
+                    || self.catalog.get_location(name).is_ok()
+                    || self.catalog.get_source(name).is_ok()
                 {
                     continue;
                 }
-                let dir = folder.join(example.name);
-                std::fs::create_dir_all(&dir).map_err(ApiError::internal)?;
-                for (i, (file, bytes)) in (0u64..).zip(&example.files) {
+                let dir = folder.join(name);
+                for (file, bytes) in examples::files_of(name) {
                     let path = dir.join(file);
                     if path.exists() {
                         continue;
                     }
+                    if let Some(parent) = path.parent() {
+                        std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+                    }
                     std::fs::write(&path, bytes).map_err(ApiError::internal)?;
-                    if let Some(at) = example.modified {
-                        let at =
-                            std::time::UNIX_EPOCH + std::time::Duration::from_secs(at + 60 * i);
-                        std::fs::File::options()
-                            .write(true)
-                            .open(&path)
-                            .and_then(|f| f.set_modified(at))
-                            .map_err(ApiError::internal)?;
+                }
+                let made = examples::file(&format!("analysis/{name}.json"));
+                if let Some(made) = made {
+                    let path = self.kept_path(name);
+                    if !path.exists() {
+                        if let Some(parent) = path.parent() {
+                            std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+                        }
+                        std::fs::write(&path, made).map_err(ApiError::internal)?;
                     }
                 }
-                let place = dir.to_string_lossy().into_owned();
-                match example.feed {
-                    // Photos and notes are viewed where they are (§7.7).
-                    examples::Feed::Photos | examples::Feed::Notes => {
-                        session
-                            .create_space(CreateSpaceRequest {
-                                name: example.name.to_string(),
-                                place: Some(oikome_catalog::space::PLACE_LOCAL.to_string()),
-                                path: Some(place),
-                                ..Default::default()
-                            })
-                            .await?;
-                    }
-                    examples::Feed::Csv { file, table } => {
-                        let config = sources::csv_config(&dir.join(file), table).await?;
-                        session
-                            .add_source(example.name, config, Some(sources::EVERY), None)
-                            .await?;
+                // Viewed where they are (§7.7).
+                session
+                    .create_space(CreateSpaceRequest {
+                        name: name.to_string(),
+                        place: Some(oikome_catalog::space::PLACE_LOCAL.to_string()),
+                        path: Some(dir.to_string_lossy().into_owned()),
+                        ..Default::default()
+                    })
+                    .await?;
+                if made.is_some() {
+                    // The tables are made of the files where they are now;
+                    // one that can't be leaves the example as files.
+                    let space = SpaceRef {
+                        space: name.to_string(),
+                    };
+                    if let Err(e) = self.file_analysis(caller, space).await {
+                        tracing::warn!(error = %e, example = name, "could not make an example's tables");
                     }
                 }
-                added.push(example.name.to_string());
+                added.push(name.to_string());
             }
+            let home = added
+                .iter()
+                .any(|name| name == "tiktok-analytics")
+                .then(|| examples::file("home.json"))
+                .flatten()
+                .map(serde_json::from_slice::<Vec<HomeCard>>)
+                .transpose()
+                .map_err(ApiError::internal)?;
             self.update_settings(|settings| {
                 settings.examples.extend(added);
                 settings.examples_added_at_ms = Some(now_ms());
+                if settings.home_cards.is_none() {
+                    settings.home_cards = home;
+                }
             })?;
             self.log_setup(&self.settings()?, false)?;
         }

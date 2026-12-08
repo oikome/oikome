@@ -317,20 +317,41 @@ TypeScript (type checking of the TypeScript packages; development only)
   https://github.com/microsoft/TypeScript  -  Apache License 2.0
   Copyright (c) Microsoft Corporation
 
-Example photos (crates/oikome-api/assets/lisbon; the examples a new data
-center starts with), from Wikimedia Commons, resized
-  "Lisbon rooftops" by Naval S from Berlin  -  CC BY 2.0
-    https://commons.wikimedia.org/wiki/File:Lisbon_rooftops_(26533054108).jpg
-  "Pasteis de Belem" by Heather Cowper from Bristol, UK  -  CC BY 2.0
-    https://commons.wikimedia.org/wiki/File:Pasteis_de_Belem_(4128575449).jpg
-  "Belem Tower" by Neil  -  CC BY 2.0
-    https://commons.wikimedia.org/wiki/File:Belem_Tower_(46384128782).jpg
-  "Tram of line 28E on Rua Augusto Rosa in Lisbon" by Jakub Hałun  -  CC BY 4.0
-    https://commons.wikimedia.org/wiki/File:Tram_of_line_28E_on_Rua_Augusto_Rosa_in_Lisbon,_20250603_2011_9033.jpg
-  "Azulejos in Lisboa" by Nan Palmero from San Antonio, TX, USA  -  CC BY 2.0
-    https://commons.wikimedia.org/wiki/File:Azulejos_in_Lisboa_(42772429292).jpg
-  "Sunset in Lisbon"  -  CC0 1.0
-    https://commons.wikimedia.org/wiki/File:Sunset_in_Lisbon_(36542861635).jpg
+Example photos (crates/oikome-api/assets/examples/photo-library; the examples
+a new data center starts with), from Wikimedia Commons, resized
+  "7,719m Kongur Tagh 3,600m Lake Karakul Karakoram Highway" by Hiroki Ogawa  -  CC BY 3.0
+    https://commons.wikimedia.org/wiki/File:7,719m_Kongur_Tagh_3,600m_Lake_Karakul_Karakoram_Highway_Kyrgyz_Xinjiang_China_新疆_吉爾吉斯_喀喇昆仑公路_喀拉庫勒湖_公格尔峰_-_panoramio.jpg
+  "XM - Duku Roads - Great Bends" by CatOnMars  -  CC BY 4.0
+    https://commons.wikimedia.org/wiki/File:XM_-_Duku_Roads_-_Great_Bends.jpg
+  "Beautiful Apricot Blossom" by rheins  -  CC BY 3.0
+    https://commons.wikimedia.org/wiki/File:美丽杏花_-_Beautiful_Apricot_Blossom_-_2015.04_-_panoramio.jpg
+  "Sayram Lake scenery" by Fumikas Sagisavas  -  CC0 1.0
+    https://commons.wikimedia.org/wiki/File:Sayram_Lake_scenery.jpg
+  "Nalati Grassland 4, Xinjiang, China" by Yoshi Canopus  -  CC0 1.0
+    https://commons.wikimedia.org/wiki/File:Nalati_Grassland_4,_Xinjiang,_China.jpg
+  "Hemu Country In The Morning (HDR)" by lwtt93 from Shanghai, China  -  CC BY 2.0
+    https://commons.wikimedia.org/wiki/File:Xinjiang_Hemu_Country_In_The_Morning_(HDR)_(7073380821).jpg
+  "Luntai Populus Euphratica Forest Park" by wuqiang_beijing  -  CC BY 3.0
+    https://commons.wikimedia.org/wiki/File:轮台_胡杨林国家森林公园_-_panoramio.jpg
+  "Kanas Lake Winter" by Pazakui  -  CC BY 4.0
+    https://commons.wikimedia.org/wiki/File:Kanas_Lake_Winter.jpg
+  "Curly hair and freckles man" by Jeremy Bishop (Unsplash)  -  CC0 1.0
+    https://commons.wikimedia.org/wiki/File:Curly_hair_and_freckles_man_(Unsplash).jpg
+  "Young woman in leather jacket" by Léa Dubedout (Unsplash)  -  CC0 1.0
+    https://commons.wikimedia.org/wiki/File:Young_woman_in_leather_jacket_(Unsplash).jpg
+  "Monochrome portrait" by Volkan Olmez (Unsplash)  -  CC0 1.0
+    https://commons.wikimedia.org/wiki/File:Monochrome_portrait_(Unsplash).jpg
+  "Gray-haired man portrait" by Foto Sushi (Unsplash)  -  CC0 1.0
+    https://commons.wikimedia.org/wiki/File:Gray-haired_man_portrait_(Unsplash).jpg
+  "The Tetons and the Snake River" by Ansel Adams, U.S. National Archives  -  public domain
+    https://commons.wikimedia.org/wiki/File:Adams_The_Tetons_and_the_Snake_River.jpg
+  "Earthrise" by William Anders, NASA  -  public domain
+    https://commons.wikimedia.org/wiki/File:NASA-Apollo8-Dec24-Earthrise.jpg
+  "Migrant Mother" by Dorothea Lange, Library of Congress  -  public domain
+    https://commons.wikimedia.org/wiki/File:Lange-MigrantMother02.jpg
+
+The media kit of the examples (crates/oikome-api/assets/examples/brand-deals/
+Media kit 2026.pdf) embeds a subset of IBM Plex Sans, listed below.
 
 Fonts of the web app (packages/ui/src/fonts; the OFL text of each is beside it)
   IBM Plex Sans and IBM Plex Mono  -  SIL Open Font License 1.1

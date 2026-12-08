@@ -1110,132 +1110,55 @@ async fn object_storage_needs_its_bucket_and_keys() {
 }
 
 #[tokio::test]
-async fn the_examples_are_written_in_the_apps_language() {
-    let n = node();
-    let added = n
-        .api
-        .add_examples(
-            &OWNER,
-            AddExamples {
-                language: Some("zh-Hans".into()),
-            },
-        )
-        .await
-        .unwrap();
-    // The collections keep their names: they name folders and are typed in SQL.
-    let names: Vec<&str> = added.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(
-        names,
-        ["home-climate", "lisbon-photos", "oikome-guide", "spending"]
-    );
-    let root = std::path::PathBuf::from(n.catalog.root_path()).join("Examples");
-    let mut notes: Vec<String> = std::fs::read_dir(root.join("oikome-guide"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    notes.sort();
-    assert_eq!(notes.len(), 7);
-    assert!(
-        notes.iter().all(|f| f.ends_with(".md") && !f.is_ascii()),
-        "{notes:?}"
-    );
-    // The tables' columns are named in the language too, and still read.
-    let spending = std::fs::read_to_string(root.join("spending/spending.csv")).unwrap();
-    assert!(!spending.lines().next().unwrap().is_ascii(), "{spending}");
-    let readings = std::fs::read_to_string(root.join("home-climate/readings.csv")).unwrap();
-    let header = readings.lines().next().unwrap();
-    assert!(
-        header.contains("_celsius") && header.ends_with("_pct"),
-        "{header}"
-    );
-    for (space, table, count) in [
-        ("spending", "spending", 29),
-        ("home-climate", "readings", 14 * 24),
-    ] {
-        let rows = n
-            .api
-            .read_rows(
-                &OWNER,
-                ReadRows {
-                    space: space.into(),
-                    table: table.into(),
-                    limit: Some(1000),
-                    offset: None,
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(row_count(&rows), count, "{space}");
-    }
-
-    // A language they aren't written in gets English.
-    let m = node();
-    m.api
-        .add_examples(
-            &OWNER,
-            AddExamples {
-                language: Some("pt-BR".into()),
-            },
-        )
-        .await
-        .unwrap();
-    let root = std::path::PathBuf::from(m.catalog.root_path()).join("Examples");
-    assert!(root.join("oikome-guide/1 Welcome.md").is_file());
-}
-
-#[tokio::test]
 async fn a_new_data_center_gets_examples_once() {
     let n = node();
-    let added = n
-        .api
-        .add_examples(&OWNER, AddExamples::default())
-        .await
-        .unwrap();
+    let added = n.api.add_examples(&OWNER, Empty {}).await.unwrap();
     let names: Vec<&str> = added.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(
         names,
-        ["home-climate", "lisbon-photos", "oikome-guide", "spending"]
+        [
+            "brand-deals",
+            "getting-started",
+            "photo-library",
+            "tiktok-analytics"
+        ]
     );
     assert!(added.iter().all(|s| s.example && s.storage.is_none()));
-
-    // Photos and notes are viewed where they are: nothing is copied, and
-    // the index keeps a thumbnail of each photo.
+    // All four are folders viewed where they are: nothing is copied.
+    assert!(added.iter().all(|s| s.in_place.is_some()), "{added:?}");
     let root = std::path::PathBuf::from(n.catalog.root_path());
-    let lisbon = added.iter().find(|s| s.name == "lisbon-photos").unwrap();
-    let viewed = lisbon.in_place.as_ref().expect("viewed in place");
+    let library = added.iter().find(|s| s.name == "photo-library").unwrap();
+    let viewed = library.in_place.as_ref().unwrap();
     assert!(viewed.place.is_none());
     assert!(
-        std::path::Path::new(&viewed.path).ends_with("Examples/lisbon-photos"),
+        std::path::Path::new(&viewed.path).ends_with("Examples/photo-library"),
         "{}",
         viewed.path
     );
-    assert!(!root.join(".oikome/sqlite/lisbon-photos.sqlite").exists());
-    let listed = n
-        .api
-        .list_files(
-            &OWNER,
-            ListFiles {
-                space: "lisbon-photos".into(),
-                folder: None,
-                offset: None,
-                limit: None,
-                deep: None,
-                kind: None,
-                sort: None,
-                descending: None,
-            },
-        )
-        .await
-        .unwrap();
-    let photos: Vec<&FileItem> = listed
-        .files
-        .iter()
-        .filter(|f| f.kind == FileKind::Image)
-        .collect();
-    assert_eq!(photos.len(), 6);
+    assert!(!root.join(".oikome/sqlite/photo-library.sqlite").exists());
+
+    // The photo library: two photos at the top beside three folders, each
+    // photo with a thumbnail and its caption's title.
+    let list = |deep: bool| ListFiles {
+        space: "photo-library".into(),
+        folder: None,
+        offset: None,
+        limit: None,
+        deep: Some(deep),
+        kind: Some(FileKind::Image),
+        sort: None,
+        descending: None,
+    };
+    let top = n.api.list_files(&OWNER, list(false)).await.unwrap();
+    assert_eq!(top.files.len(), 2);
+    let mut folders: Vec<&str> = top.folders.iter().map(|f| f.name.as_str()).collect();
+    folders.sort();
+    assert_eq!(folders, ["Inspiration", "Landscape", "Portrait"]);
+    let photos = n.api.list_files(&OWNER, list(true)).await.unwrap().files;
+    assert_eq!(photos.len(), 15);
     assert!(photos.iter().all(|p| p.thumbnail && p.title.is_some()));
     let photo = FileRef {
-        space: "lisbon-photos".into(),
+        space: "photo-library".into(),
         path: photos[0].path.clone(),
     };
     let thumb = n.api.file_thumbnail(&OWNER, photo.clone()).await.unwrap();
@@ -1257,109 +1180,57 @@ async fn a_new_data_center_gets_examples_once() {
         .unwrap();
     assert_eq!((part.start, part.bytes.len()), (2, 10));
     assert_eq!(part.bytes, original.bytes[2..12]);
-    let tables = n
-        .api
-        .list_tables(
-            &OWNER,
-            SpaceRef {
-                space: "lisbon-photos".into(),
-            },
-        )
-        .await
-        .unwrap();
-    // The captions name the photos; they are no table of their own.
-    let names: Vec<&str> = tables.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(names, ["files"]);
-    assert_eq!(tables[0].key, ["path"]);
-    for (space, table, count) in [
-        ("spending", "spending", 29),
-        ("oikome-guide", "files", 7),
-        ("home-climate", "readings", 14 * 24),
-    ] {
-        let rows = n
-            .api
-            .read_rows(
-                &OWNER,
-                ReadRows {
-                    space: space.into(),
-                    table: table.into(),
-                    limit: Some(1000),
-                    offset: None,
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(row_count(&rows), count, "{space}");
-    }
 
-    // The tables are files read by sources: edit one and read it again.
-    let spending = root.join("Examples/spending/spending.csv");
-    assert!(root.join("Examples/lisbon-photos/captions.csv").is_file());
-    assert!(root.join("Examples/oikome-guide/1 Welcome.md").is_file());
-    let sources = n.api.list_sources(&OWNER, Empty {}).await.unwrap();
-    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["home-climate", "spending"]);
-    let mut text = std::fs::read_to_string(&spending).unwrap();
-    text.push_str("Coffee at the airport,2025-11-09,Food,2.50\n");
-    std::fs::write(&spending, text).unwrap();
-    n.api
-        .pull_source(
-            &OWNER,
-            SourceRef {
-                source: "spending".into(),
-            },
-        )
-        .await
-        .unwrap();
-    let tables = n
-        .api
-        .list_tables(
-            &OWNER,
-            SpaceRef {
-                space: "spending".into(),
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(tables.len(), 1, "{tables:?}");
-    assert_eq!(tables[0].rows, Some(30));
-    // A file that no longer reads keeps its rows and says why.
-    std::fs::write(&spending, "what,day\nonly,two\n").unwrap();
+    let tiktok = SpaceRef {
+        space: "tiktok-analytics".into(),
+    };
+    let examples = root.join("Examples");
+    let lines = |file: &str| {
+        let text = std::fs::read_to_string(examples.join("tiktok-analytics").join(file)).unwrap();
+        text.lines().count() as u64 - 1
+    };
+
+    // No sources: edit a table's file and it is made again.
+    assert!(examples.join("getting-started/1 Welcome.md").is_file());
     assert!(n
         .api
-        .pull_source(
-            &OWNER,
-            SourceRef {
-                source: "spending".into(),
-            },
-        )
+        .list_sources(&OWNER, Empty {})
         .await
-        .is_err());
-    let sources = n.api.list_sources(&OWNER, Empty {}).await.unwrap();
-    let failed = sources.iter().find(|s| s.name == "spending").unwrap();
-    assert!(
-        failed
-            .failure
-            .as_deref()
-            .is_some_and(|f| f.contains("columns")),
-        "{failed:?}"
-    );
+        .unwrap()
+        .is_empty());
+    let shop = examples.join("tiktok-analytics/shop.csv");
+    let mut text = std::fs::read_to_string(&shop).unwrap();
+    text.push_str("2026-11,Lens cloth,900,40,6,54.00,8.10\n");
+    std::fs::write(&shop, text).unwrap();
+    n.api.refresh_space(&OWNER, tiktok.clone()).await.unwrap();
+    let again = n.api.file_analysis(&OWNER, tiktok).await.unwrap();
+    let shop = again.tables.iter().find(|t| t.name == "shop").unwrap();
+    assert_eq!(shop.rows, lines("shop.csv"));
+    // The spreadsheet is a table too, its dates read as dates.
+    let deals = SpaceRef {
+        space: "brand-deals".into(),
+    };
+    let deals = n.api.file_analysis(&OWNER, deals).await.unwrap();
+    let deals = deals
+        .tables
+        .iter()
+        .find(|t| t.name == "brand_deals")
+        .unwrap();
+    assert_eq!((deals.rows, deals.problem.as_deref()), (9, None));
+    let signed = deals.fields.iter().find(|f| f.name == "signed").unwrap();
+    assert_eq!(signed.data_type, "Date32", "{signed:?}");
 
     // Removing one is for good, and the rest stay examples.
     n.api
         .drop_space(
             &OWNER,
             SpaceRef {
-                space: "oikome-guide".into(),
+                space: "getting-started".into(),
             },
         )
         .await
         .unwrap();
-    let again = n
-        .api
-        .add_examples(&OWNER, AddExamples::default())
-        .await
-        .unwrap();
+    let again = n.api.add_examples(&OWNER, Empty {}).await.unwrap();
     assert_eq!(again.len(), 3);
     let storages = n.api.list_storages(&OWNER, Empty {}).await.unwrap();
     assert_eq!(storages.len(), 1);
@@ -1372,12 +1243,12 @@ async fn a_new_data_center_gets_examples_once() {
 
     // Its files stay where they are; it kept nothing of its own, so its
     // name is free again.
-    assert!(root.join("Examples/oikome-guide/1 Welcome.md").is_file());
+    assert!(examples.join("getting-started/1 Welcome.md").is_file());
     n.api
         .create_space(
             &OWNER,
             NewSpace {
-                name: "oikome-guide".into(),
+                name: "getting-started".into(),
                 kind: None,
                 storage: None,
             },
@@ -1430,13 +1301,12 @@ async fn a_folder_the_owner_picks_keeps_new_collections() {
 
     // The examples' files go into the picked folder; their collections,
     // read from them, are kept with the data center.
-    let examples = n
-        .api
-        .add_examples(&OWNER, AddExamples::default())
-        .await
-        .unwrap();
+    let examples = n.api.add_examples(&OWNER, Empty {}).await.unwrap();
     assert_eq!(examples.len(), 4);
-    assert!(picked.path().join("Oikome/Examples/oikome-guide").is_dir());
+    assert!(picked
+        .path()
+        .join("Oikome/Examples/getting-started")
+        .is_dir());
     n.api
         .create_space(
             &OWNER,
@@ -1739,7 +1609,7 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
     let offered = n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
     assert!(offered
         .iter()
-        .any(|p| p.id == "spending-by-category" && p.built_in && p.installed));
+        .any(|p| p.id == "photo-memories" && p.built_in && p.installed));
     for id in [
         "file-import",
         "rustfs",
@@ -1751,34 +1621,31 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
         assert!(offered.iter().any(|p| p.id == id), "{id}");
     }
     // Oikome's own come with their words in the app's languages.
-    let spending = offered
-        .iter()
-        .find(|p| p.id == "spending-by-category")
-        .unwrap();
+    let memories = offered.iter().find(|p| p.id == "photo-memories").unwrap();
     for language in ["de", "fr", "ja", "ko", "ru", "zh-Hans", "zh-Hant"] {
-        let text = &spending.translations[language];
+        let text = &memories.translations[language];
         assert!(
             text.name.is_some() && text.description.is_some() && text.reads.is_some(),
             "{language}"
         );
     }
-    let spending = n
+    let memories = n
         .api
         .install_plugin(
             &OWNER,
             InstallPlugin {
-                built_in: Some("spending-by-category".into()),
+                built_in: Some("photo-memories".into()),
                 path: None,
             },
         )
         .await
         .unwrap();
-    assert!(spending.installed);
-    assert!(spending.collections.is_empty());
-    assert!(!spending.home_by_default);
+    assert!(memories.installed);
+    assert!(memories.collections.is_empty());
+    assert!(!memories.home_by_default);
     assert!(n
         .api
-        .plugin_read(&OWNER, read(&spending.id, "notes"))
+        .plugin_read(&OWNER, read(&memories.id, "notes"))
         .await
         .is_err());
     // Adding a card configures its read grant separately from installation.
@@ -1786,7 +1653,7 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
         .set_plugin_collections(
             &OWNER,
             PluginCollections {
-                id: spending.id.clone(),
+                id: memories.id.clone(),
                 collections: vec!["notes".into()],
             },
         )
@@ -1794,13 +1661,13 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
         .unwrap();
     let rows = n
         .api
-        .plugin_read(&OWNER, read(&spending.id, "notes"))
+        .plugin_read(&OWNER, read(&memories.id, "notes"))
         .await
         .unwrap();
     assert_eq!(row_count(&rows), 3);
     let e = n
         .api
-        .plugin_read(&OWNER, read(&spending.id, "diary"))
+        .plugin_read(&OWNER, read(&memories.id, "diary"))
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::PermissionDenied);
@@ -1813,7 +1680,7 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
     std::fs::write(&record, serde_json::to_vec(&kept).unwrap()).unwrap();
     let e = n
         .api
-        .plugin_read(&OWNER, read(&spending.id, "diary"))
+        .plugin_read(&OWNER, read(&memories.id, "diary"))
         .await
         .unwrap_err();
     // The grant does not exist and no rows come back, whether the semantic
@@ -1828,10 +1695,10 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
     std::fs::write(&record, serde_json::to_vec(&kept).unwrap()).unwrap();
 
     // Its page loads the bridge first; nothing outside its folder is served.
-    let page = String::from_utf8(n.api.plugin_file(&spending.id, "index.html").unwrap()).unwrap();
+    let page = String::from_utf8(n.api.plugin_file(&memories.id, "index.html").unwrap()).unwrap();
     assert!(page.find("/plugins/sdk.js").unwrap() < page.find("main.js").unwrap());
-    assert!(n.api.plugin_file(&spending.id, "../plugins.json").is_none());
-    assert!(n.api.plugin_file(&spending.id, "main.js").is_some());
+    assert!(n.api.plugin_file(&memories.id, "../plugins.json").is_none());
+    assert!(n.api.plugin_file(&memories.id, "main.js").is_some());
     assert!(n.api.plugin_file("photo-memories", "index.html").is_some());
     assert!(n.api.plugin_file("not-installed", "index.html").is_none());
 
@@ -1977,7 +1844,7 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
         .set_plugin_collections(
             &OWNER,
             PluginCollections {
-                id: spending.id.clone(),
+                id: memories.id.clone(),
                 collections: vec!["diary".into()],
             },
         )
@@ -1985,12 +1852,12 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
         .unwrap();
     assert!(n
         .api
-        .plugin_read(&OWNER, read(&spending.id, "notes"))
+        .plugin_read(&OWNER, read(&memories.id, "notes"))
         .await
         .is_err());
     assert!(n
         .api
-        .plugin_read(&OWNER, read(&spending.id, "diary"))
+        .plugin_read(&OWNER, read(&memories.id, "diary"))
         .await
         .is_ok());
 
@@ -2000,25 +1867,25 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
         .remove_plugin(
             &OWNER,
             PluginRef {
-                id: spending.id.clone(),
+                id: memories.id.clone(),
             },
         )
         .await
         .unwrap();
     assert!(left
         .iter()
-        .any(|p| p.id == "spending-by-category" && !p.installed));
+        .any(|p| p.id == "photo-memories" && !p.installed));
     assert!(n
         .api
-        .plugin_read(&OWNER, read(&spending.id, "diary"))
+        .plugin_read(&OWNER, read(&memories.id, "diary"))
         .await
         .is_err());
-    assert!(n.api.plugin_file(&spending.id, "index.html").is_none());
+    assert!(n.api.plugin_file(&memories.id, "index.html").is_none());
     assert!(!n
         .catalog
         .oikome_dir()
         .join("plugins")
-        .join(&spending.id)
+        .join(&memories.id)
         .exists());
 
     // A principal can't add plugins.
@@ -2102,7 +1969,7 @@ async fn a_saved_plugin_card_recovers_its_collection_grant() {
         .install_plugin(
             &OWNER,
             InstallPlugin {
-                built_in: Some("spending-by-category".into()),
+                built_in: Some("photo-memories".into()),
                 path: None,
             },
         )
@@ -2112,7 +1979,7 @@ async fn a_saved_plugin_card_recovers_its_collection_grant() {
         .set_plugin_collections(
             &OWNER,
             PluginCollections {
-                id: "spending-by-category".into(),
+                id: "photo-memories".into(),
                 collections: vec!["notes".into()],
             },
         )
@@ -2141,7 +2008,7 @@ async fn a_saved_plugin_card_recovers_its_collection_grant() {
         .plugin_read(
             &OWNER,
             PluginRead {
-                plugin: "spending-by-category".into(),
+                plugin: "photo-memories".into(),
                 space: "notes".into(),
                 limit: None,
             },
@@ -2202,7 +2069,7 @@ async fn activity_names_who_it_was() {
         .install_plugin(
             &OWNER,
             InstallPlugin {
-                built_in: Some("spending-by-category".into()),
+                built_in: Some("photo-memories".into()),
                 path: None,
             },
         )
@@ -2266,7 +2133,7 @@ async fn activity_names_who_it_was() {
     let read = items.iter().find(|i| i.method == "plugin_read").unwrap();
     assert_eq!(
         (read.who, read.name.as_deref()),
-        (AccessWho::Plugin, Some("Spending by category"))
+        (AccessWho::Plugin, Some("Photo memories"))
     );
     assert_eq!(items.iter().filter(|i| i.who == AccessWho::You).count(), 1);
 }
@@ -3046,7 +2913,33 @@ async fn a_plugin_source_records_its_collection_table_and_capability() {
 async fn a_source_pauses_and_comes_back_into_its_collection() {
     let n = node();
     n.api
-        .add_examples(&OWNER, AddExamples::default())
+        .create_space(
+            &OWNER,
+            NewSpace {
+                name: "spending".into(),
+                kind: Some(SpaceKind::Transactional),
+                storage: None,
+            },
+        )
+        .await
+        .unwrap();
+    let csv = std::path::PathBuf::from(n.catalog.root_path()).join("spending.csv");
+    std::fs::write(
+        &csv,
+        "what,day,euros\nBread,2026-01-02,2.40\nBus,2026-01-02,1.85\nBooks,2026-01-03,16.90\n",
+    )
+    .unwrap();
+    n.api
+        .add_source(
+            &OWNER,
+            NewSource {
+                kind: SourceKind::Csv,
+                path: csv.to_string_lossy().into_owned(),
+                space: Some("spending".into()),
+                table: None,
+                name: None,
+            },
+        )
         .await
         .unwrap();
     let guide = |sources: &[SourceSummary]| sources.iter().find(|s| s.name == "spending").cloned();
@@ -3127,13 +3020,8 @@ async fn a_source_pauses_and_comes_back_into_its_collection() {
     // Added back, then read twice: three times nothing new.
     assert_eq!(runs[0].count, 3, "{runs:?}");
     assert!(runs[0].first_ms < runs[0].at_ms, "{runs:?}");
-    assert!(runs.iter().any(|r| r.upserted == 29), "{runs:?}");
-    let root = std::path::PathBuf::from(n.catalog.root_path());
-    std::fs::write(
-        root.join("Examples/spending/spending.csv"),
-        "what,day\nonly,two\n",
-    )
-    .unwrap();
+    assert!(runs.iter().any(|r| r.upserted == 3), "{runs:?}");
+    std::fs::write(&csv, "what,day\nonly,two\n").unwrap();
     let spending = || SourceRef {
         source: "spending".into(),
     };
@@ -3148,10 +3036,7 @@ async fn a_source_pauses_and_comes_back_into_its_collection() {
 #[tokio::test]
 async fn search_finds_what_sources_bring_in() {
     let n = node();
-    n.api
-        .add_examples(&OWNER, AddExamples::default())
-        .await
-        .unwrap();
+    n.api.add_examples(&OWNER, Empty {}).await.unwrap();
     let search = |query: &str, collection: Option<&str>| Search {
         query: query.into(),
         collection: collection.map(Into::into),
@@ -3168,16 +3053,16 @@ async fn search_finds_what_sources_bring_in() {
     // A photo by its caption, case and accents aside; opened by its key.
     let found = n
         .api
-        .search(&OWNER, search("pasteis BELEM", None))
+        .search(&OWNER, search("musee ORSAY", None))
         .await
         .unwrap();
     let photo = found
         .hits
         .iter()
-        .find(|h| h.collection == "lisbon-photos")
+        .find(|h| h.collection == "photo-library")
         .unwrap_or_else(|| panic!("{found:?}"));
     assert_eq!(photo.table, "files");
-    assert!(marked(photo).contains(&"Pastéis".to_string()), "{photo:?}");
+    assert!(marked(photo).contains(&"Musée".to_string()), "{photo:?}");
     let row = n
         .api
         .read_row(
@@ -3197,7 +3082,7 @@ async fn search_finds_what_sources_bring_in() {
         .list_tables(
             &OWNER,
             SpaceRef {
-                space: "lisbon-photos".into(),
+                space: "photo-library".into(),
             },
         )
         .await
@@ -3207,20 +3092,33 @@ async fn search_finds_what_sources_bring_in() {
     // Rows of a table, in the one collection asked for.
     let found = n
         .api
-        .search(&OWNER, search("groceries", Some("spending")))
+        .search(&OWNER, search("brand deal", Some("tiktok-analytics")))
         .await
         .unwrap();
-    assert!(found.hits.len() >= 3, "{found:?}");
-    assert!(found.hits.iter().all(|h| h.collection == "spending"));
+    assert!(found.hits.len() >= 8, "{found:?}");
+    assert!(found
+        .hits
+        .iter()
+        .all(|h| h.collection == "tiktok-analytics"));
+    // Everywhere: the note beside the rows.
+    let found = n
+        .api
+        .search(&OWNER, search("brand deal", None))
+        .await
+        .unwrap();
+    assert!(
+        found.hits.iter().any(|h| h.collection == "brand-deals"),
+        "{found:?}"
+    );
 
     // A note written and read again: words of three characters or more
     // through the index, shorter ones too (Chinese has no spaces).
-    let guide = std::path::PathBuf::from(n.catalog.root_path()).join("Examples/oikome-guide");
-    let lisbon = guide.join("9 Lisbon.md");
+    let notes_dir = std::path::PathBuf::from(n.catalog.root_path()).join("Examples/brand-deals");
+    let lisbon = notes_dir.join("Lisbon.md");
     std::fs::write(&lisbon, "今天在里斯本吃了蛋挞, and a bica at Brasileira.").unwrap();
     // The folder is read again on its schedule, or now when asked.
     let pull = || SpaceRef {
-        space: "oikome-guide".into(),
+        space: "brand-deals".into(),
     };
     n.api.refresh_space(&OWNER, pull()).await.unwrap();
     for query in ["里斯本", "蛋挞", "brasileira bica"] {
@@ -3228,7 +3126,7 @@ async fn search_finds_what_sources_bring_in() {
         let note = found
             .hits
             .iter()
-            .find(|h| h.collection == "oikome-guide")
+            .find(|h| h.collection == "brand-deals")
             .unwrap_or_else(|| panic!("{query}: {found:?}"));
         assert_eq!(note.column, "text");
         assert!(!note.marks.is_empty(), "{query}: {note:?}");
@@ -3241,7 +3139,7 @@ async fn search_finds_what_sources_bring_in() {
         let api = &n.api;
         let query = query.to_string();
         async move {
-            api.search(&OWNER, search(&query, Some("oikome-guide")))
+            api.search(&OWNER, search(&query, Some("brand-deals")))
                 .await
                 .unwrap()
                 .hits
@@ -3297,7 +3195,7 @@ async fn search_finds_what_sources_bring_in() {
         .unwrap()
         .hits
         .iter()
-        .any(|h| h.collection == "oikome-guide"));
+        .any(|h| h.collection == "getting-started"));
 
     // Only the owner searches.
     let stranger = Caller::Principal { did: did(9) };
@@ -3470,10 +3368,7 @@ async fn a_principal_searches_only_what_it_may_read() {
 #[tokio::test]
 async fn an_assistant_reads_only_the_collections_it_is_given() {
     let n = logged_node();
-    n.api
-        .add_examples(&OWNER, AddExamples::default())
-        .await
-        .unwrap();
+    n.api.add_examples(&OWNER, Empty {}).await.unwrap();
     let q = |query: &str, collection: Option<&str>| Search {
         query: query.into(),
         collection: collection.map(Into::into),
@@ -3490,14 +3385,14 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
                 app: AssistantApp::ClaudeCode,
                 plugin: None,
                 client: None,
-                collections: vec!["oikome-guide".into()],
+                collections: vec!["getting-started".into()],
             },
         )
         .await
         .unwrap();
     let id = connected.assistant.id.clone();
     assert!(connected.token.starts_with("oik_"));
-    assert_eq!(connected.assistant.collections, vec!["oikome-guide"]);
+    assert_eq!(connected.assistant.collections, vec!["getting-started"]);
     assert_eq!(connected.assistant.last_used_ms, None);
     let kept = std::fs::read_to_string(n.catalog.oikome_dir().join("assistants.json")).unwrap();
     assert!(!kept.contains(&connected.token));
@@ -3512,13 +3407,14 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
     // It is told of its collection only, and does none of the owner's things.
     let readable = n.api.assistant_collections(&me, Empty {}).await.unwrap();
     assert_eq!(readable.len(), 1);
-    assert_eq!(readable[0].name, "oikome-guide");
-    // The guide is a folder viewed in place: its files, keyed by path.
+    assert_eq!(readable[0].name, "getting-started");
+    // The guide is a folder viewed in place: its files, keyed by path (its
+    // five articles and the fourteen pictures they show).
     let table = &readable[0].tables[0];
     assert_eq!(table.name, "files");
     assert!(table.columns.contains(&"text".to_string()));
     assert_eq!(table.key, vec!["path".to_string()]);
-    assert_eq!(table.rows, Some(7));
+    assert_eq!(table.rows, Some(19));
     assert!(n.api.list_spaces(&me, Empty {}).await.is_err());
     assert!(n.api.search(&me, q("welcome", None)).await.is_err());
     assert!(n.api.assistant_collections(&OWNER, Empty {}).await.is_err());
@@ -3527,13 +3423,13 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         .assistant_describe_table(
             &me,
             TableRef {
-                space: "oikome-guide".into(),
+                space: "getting-started".into(),
                 table: "files".into(),
             },
         )
         .await
         .unwrap();
-    assert_eq!(described.space, "oikome-guide");
+    assert_eq!(described.space, "getting-started");
     assert_eq!(described.table, "files");
     assert_eq!(described.table_type, "managed");
     assert_eq!(described.format.as_deref(), Some("parquet"));
@@ -3545,7 +3441,7 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         .assistant_describe_table(
             &me,
             TableRef {
-                space: "lisbon-photos".into(),
+                space: "photo-library".into(),
                 table: "files".into(),
             },
         )
@@ -3559,17 +3455,17 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         .await
         .unwrap();
     assert!(!found.hits.is_empty());
-    assert!(found.hits.iter().all(|h| h.collection == "oikome-guide"));
+    assert!(found.hits.iter().all(|h| h.collection == "getting-started"));
     assert!(n
         .api
-        .assistant_search(&me, q("belem", None))
+        .assistant_search(&me, q("orsay", None))
         .await
         .unwrap()
         .hits
         .is_empty());
     let e = n
         .api
-        .assistant_search(&me, q("belem", Some("lisbon-photos")))
+        .assistant_search(&me, q("orsay", Some("photo-library")))
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
@@ -3592,7 +3488,7 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         .assistant_read_row(
             &me,
             ReadRow {
-                space: "lisbon-photos".into(),
+                space: "photo-library".into(),
                 table: "files".into(),
                 key: vec!["tram.jpg".into()],
             },
@@ -3607,18 +3503,18 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         collections: collections.iter().map(|c| c.to_string()).collect(),
     };
     n.api
-        .set_assistant_collections(&OWNER, give(&["oikome-guide", "lisbon-photos"]))
+        .set_assistant_collections(&OWNER, give(&["getting-started", "photo-library"]))
         .await
         .unwrap();
-    let photos = n.api.assistant_search(&me, q("belem", None)).await.unwrap();
-    assert!(photos.hits.iter().any(|h| h.collection == "lisbon-photos"));
+    let photos = n.api.assistant_search(&me, q("orsay", None)).await.unwrap();
+    assert!(photos.hits.iter().any(|h| h.collection == "photo-library"));
     n.api
-        .set_assistant_collections(&OWNER, give(&["oikome-guide"]))
+        .set_assistant_collections(&OWNER, give(&["getting-started"]))
         .await
         .unwrap();
     assert!(n
         .api
-        .assistant_search(&me, q("belem", None))
+        .assistant_search(&me, q("orsay", None))
         .await
         .unwrap()
         .hits
@@ -3640,7 +3536,7 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         .iter()
         .any(|l| l.method == "assistant_read" && l.outcome == AccessOutcome::Allowed));
     assert!(mine.iter().any(|l| l.method == "assistant_search"
-        && l.spaces == ["lisbon-photos"]
+        && l.spaces == ["photo-library"]
         && l.outcome == AccessOutcome::Denied));
 
     // Its access ended: the token stops working and the grants go at once.
@@ -3660,10 +3556,10 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         .assistant_search(&me, q("welcome", None))
         .await
         .is_err());
-    assert!(!n.catalog.has_space_grant(its_did, "oikome-guide"));
+    assert!(!n.catalog.has_space_grant(its_did, "getting-started"));
     assert!(n
         .api
-        .set_assistant_collections(&OWNER, give(&["oikome-guide"]))
+        .set_assistant_collections(&OWNER, give(&["getting-started"]))
         .await
         .is_err());
 
@@ -5603,17 +5499,14 @@ async fn a_folders_files_open_as_tables_read_where_they_are() {
     assert_eq!(row_count(&captions), 1);
 
     // The examples' captions, with their titles, places, times and credits.
-    n.api
-        .add_examples(&OWNER, AddExamples::default())
-        .await
-        .unwrap();
+    n.api.add_examples(&OWNER, Empty {}).await.unwrap();
     let captions = n
         .api
         .read_file_rows(
             &OWNER,
             ReadFileRows {
-                space: "lisbon-photos".into(),
-                path: "captions.csv".into(),
+                space: "photo-library".into(),
+                path: "Landscape/captions.csv".into(),
                 limit: Some(100),
                 offset: Some(0),
             },
@@ -6769,7 +6662,7 @@ async fn official_registry_packages_are_verified_before_installation() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let manifest: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/spending-by-category/oikome-plugin.json"
+        "../../../../plugins/photo-memories/oikome-plugin.json"
     ))
     .unwrap();
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -6781,15 +6674,15 @@ async fn official_registry_packages_are_verified_before_installation() {
     for (name, bytes) in [
         (
             "index.html",
-            &include_bytes!("../../../../plugins/spending-by-category/index.html")[..],
+            &include_bytes!("../../../../plugins/photo-memories/index.html")[..],
         ),
         (
             "main.js",
-            &include_bytes!("../../../../plugins/spending-by-category/main.js")[..],
+            &include_bytes!("../../../../plugins/photo-memories/main.js")[..],
         ),
         (
             "style.css",
-            &include_bytes!("../../../../plugins/spending-by-category/style.css")[..],
+            &include_bytes!("../../../../plugins/photo-memories/style.css")[..],
         ),
     ] {
         zip.start_file(name, options).unwrap();
@@ -6797,7 +6690,7 @@ async fn official_registry_packages_are_verified_before_installation() {
     }
     let package = zip.finish().unwrap().into_inner();
     let bad_manifest: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/photo-memories/oikome-plugin.json"
+        "../../../../plugins/flomo/oikome-plugin.json"
     ))
     .unwrap();
     let unsupported = match std::env::consts::OS {
@@ -6814,29 +6707,29 @@ async fn official_registry_packages_are_verified_before_installation() {
     future_manifest["minAppVersion"] = serde_json::Value::String("999.0.0".into());
     let index = serde_json::to_vec(&serde_json::json!({
         "schemaVersion": 1,
-        "categories": [{"id": "finance", "names": {"en": "Finance", "zh-Hans": "财务"}}],
+        "categories": [{"id": "photos", "names": {"en": "Photos", "zh-Hans": "照片"}}],
         "plugins": [
             {
                 "manifest": manifest,
-                "download": format!("http://{address}/spending-by-category.zip"),
+                "download": format!("http://{address}/photo-memories.zip"),
                 "sha256": format!("{:x}", sha2::Sha256::digest(&package)),
                 "bytes": package.len()
             },
             {
                 "manifest": bad_manifest,
-                "download": format!("http://{address}/spending-by-category.zip"),
+                "download": format!("http://{address}/photo-memories.zip"),
                 "sha256": "0".repeat(64),
                 "bytes": package.len()
             },
             {
                 "manifest": unsupported_manifest,
-                "download": format!("http://{address}/spending-by-category.zip"),
+                "download": format!("http://{address}/photo-memories.zip"),
                 "sha256": "0".repeat(64),
                 "bytes": package.len()
             },
             {
                 "manifest": future_manifest,
-                "download": format!("http://{address}/spending-by-category.zip"),
+                "download": format!("http://{address}/photo-memories.zip"),
                 "sha256": "0".repeat(64),
                 "bytes": package.len()
             }
@@ -6864,7 +6757,7 @@ async fn official_registry_packages_are_verified_before_installation() {
                 }
                 let body = if request.starts_with(b"GET /index.json ") {
                     index
-                } else if request.starts_with(b"GET /spending-by-category.zip ") {
+                } else if request.starts_with(b"GET /photo-memories.zip ") {
                     package
                 } else {
                     let response =
@@ -6889,29 +6782,9 @@ async fn official_registry_packages_are_verified_before_installation() {
     );
     let offered = n.api.list_registry_plugins(&OWNER, Empty {}).await.unwrap();
     assert_eq!(offered.plugins.len(), 2);
-    assert_eq!(offered.categories[0].names["zh-Hans"], "财务");
+    assert_eq!(offered.categories[0].names["zh-Hans"], "照片");
     assert!(offered.plugins[0].plugin.installed);
     let installed = n
-        .api
-        .install_registry_plugin(
-            &OWNER,
-            RegistryPluginRef {
-                id: "spending-by-category".into(),
-                version: "1.0.1".into(),
-            },
-        )
-        .await
-        .unwrap();
-    assert!(installed.installed && installed.collections.is_empty());
-    let page = String::from_utf8(
-        n.api
-            .plugin_file("spending-by-category", "index.html")
-            .unwrap(),
-    )
-    .unwrap();
-    assert!(page.contains("/plugins/sdk.js"));
-    let photo_before = n.api.plugin_file("photo-memories", "index.html").unwrap();
-    let error = n
         .api
         .install_registry_plugin(
             &OWNER,
@@ -6921,11 +6794,27 @@ async fn official_registry_packages_are_verified_before_installation() {
             },
         )
         .await
+        .unwrap();
+    assert!(installed.installed && installed.collections.is_empty());
+    let page =
+        String::from_utf8(n.api.plugin_file("photo-memories", "index.html").unwrap()).unwrap();
+    assert!(page.contains("/plugins/sdk.js"));
+    let flomo_before = n.api.plugin_file("flomo", "index.html").unwrap();
+    let error = n
+        .api
+        .install_registry_plugin(
+            &OWNER,
+            RegistryPluginRef {
+                id: "flomo".into(),
+                version: "1.0.1".into(),
+            },
+        )
+        .await
         .unwrap_err();
     assert_eq!(error.reason.as_deref(), Some("plugin_registry_checksum"));
     assert_eq!(
-        n.api.plugin_file("photo-memories", "index.html").unwrap(),
-        photo_before
+        n.api.plugin_file("flomo", "index.html").unwrap(),
+        flomo_before
     );
     server.abort();
 }
@@ -6937,7 +6826,7 @@ async fn the_official_registry_skips_what_this_oikome_cannot_read() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let readable: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/spending-by-category/oikome-plugin.json"
+        "../../../../plugins/photo-memories/oikome-plugin.json"
     ))
     .unwrap();
     // Written for a later Oikome: a manifest field this one does not know.
@@ -7019,7 +6908,7 @@ async fn the_official_registry_skips_what_this_oikome_cannot_read() {
         .iter()
         .map(|p| p.plugin.id.as_str())
         .collect();
-    assert_eq!(ids, ["spending-by-category"]);
+    assert_eq!(ids, ["photo-memories"]);
     let categories: Vec<&str> = offered.categories.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(categories, ["finance"]);
     server.abort();

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Four seasons</title>
+  <defs>
+    <clipPath id="round">
+      <circle cx="256" cy="256" r="240"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#round)">
+    <rect x="0" y="0" width="256" height="256" fill="#ecb1a8"/>
+    <rect x="256" y="0" width="256" height="256" fill="#3e9aa6"/>
+    <rect x="256" y="256" width="256" height="256" fill="#d9a03a"/>
+    <rect x="0" y="256" width="256" height="256" fill="#a9bfd0"/>
+    <path d="M0 430 L120 330 L180 372 L300 250 L400 350 L512 300 L512 512 L0 512 Z" fill="#1f2a33"/>
+    <path d="M300 250 L330 280 L314 288 L300 276 L284 290 L270 280 Z" fill="#fbfaf7"/>
+    <path d="M120 330 L146 348 L134 354 L120 344 L106 352 L96 350 Z" fill="#fbfaf7"/>
+  </g>
+  <circle cx="256" cy="256" r="240" fill="none" stroke="#1f2a33" stroke-width="12"/>
+</svg>

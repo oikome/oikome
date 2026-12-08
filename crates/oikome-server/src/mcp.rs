@@ -225,7 +225,7 @@ async fn serve(api: &Api, calls: &Calls, headers: &HeaderMap, body: Body) -> Rep
             StatusCode::UNAUTHORIZED,
             None,
             UNAUTHORIZED,
-            "this assistant isn't connected to Oikome: connect it again on the AI Assistants page",
+            "this agent isn't connected to Oikome: connect it again on the MCP Access page",
             None,
         );
     };

@@ -434,6 +434,7 @@ impl OikomeSession {
             &self.catalog,
             &location,
             &folder,
+            None,
             (crate::inplace::FileOrder::Name, false),
             0,
             limit as u64,

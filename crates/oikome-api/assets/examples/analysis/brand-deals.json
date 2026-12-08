@@ -1,0 +1,37 @@
+{
+  "tables": {
+    "brand_deals": {
+      "files": [],
+      "built_at_ms": 0,
+      "rows": 0,
+      "started": true,
+      "views": [
+        {
+          "id": "fees-by-brand",
+          "name": "Fees by brand",
+          "config": {
+            "chart": "bar",
+            "dimensions": [
+              {
+                "column": "brand"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "fee_usd",
+                "aggregate": "sum"
+              }
+            ],
+            "sort": [
+              {
+                "metric": 0,
+                "descending": true
+              }
+            ]
+          },
+          "saved_at_ms": 1796040000000
+        }
+      ]
+    }
+  }
+}

@@ -50,7 +50,6 @@ fn bindings() -> String {
         ErrorCode,
         ApiError,
         Empty,
-        AddExamples,
         NodeInfo,
         NodeName,
         HomeCard,

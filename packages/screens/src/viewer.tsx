@@ -451,6 +451,7 @@ export function FileView({
                       <MarkdownView
                         text={withoutTagLines(withoutFrontMatter(file.text)) ?? ""}
                         currentPath={file.path}
+                        imageSrc={(imagePath) => client.fileUrl("original", { space, path: imagePath })}
                         onOpen={(linkedPath) => void openLinkedFile(linkedPath)}
                         onAnchor={() => setLinkError(undefined)}
                         onUnavailable={(href, outside) =>

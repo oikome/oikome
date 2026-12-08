@@ -91,6 +91,8 @@ The first link opens a file in the same folder, the second a file in the Briefs 
 
 A link can't leave the collection. If it points outside, or to a file that doesn't exist, Oikome says so instead of opening it.
 
+A picture is written like a link with `!` in front, and shows in the note. This guide shows its screenshots that way, with lines such as `![Editing a note](images/notes-edit.png)`. As with links, only pictures in the same collection are shown. A picture on the web isn't loaded; the note shows its text instead.
+
 To try it, open **Deal checklist.md** in **brand-deals** and follow its links to the spreadsheet, the media kit, the logo and the briefs.
 
 ## Tags

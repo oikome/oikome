@@ -1,7 +1,7 @@
 // Copyright 2025 The Oikome Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { isValidElement } from "react";
+import { isValidElement, useState } from "react";
 import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
@@ -60,15 +60,47 @@ export function linkedFilePath(href: string, currentPath: string): string | unde
   return parts.length > 0 ? parts.join("/") : undefined;
 }
 
+/** What a picture says when it isn't shown: its text, else its file name. */
+function ImageAlt({ alt, src }: { alt?: string; src?: string }) {
+  const name = src?.split(/[?#]/, 1)[0]?.split("/").pop() ?? "";
+  let shown = name;
+  try {
+    shown = decodeURIComponent(name);
+  } catch {
+    // A name that is not valid percent-encoding is shown as written.
+  }
+  return <span className="screen-markdown__image-alt">{alt || shown}</span>;
+}
+
+/** A picture of the collection, or its text when it can't be read. */
+function CollectionImage({ src, alt, title, href }: { src: string; alt?: string; title?: string; href: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <ImageAlt alt={alt} src={href} />;
+  return (
+    <img
+      className="screen-markdown__image"
+      src={src}
+      alt={alt ?? ""}
+      title={title}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 export default function MarkdownView({
   text,
   currentPath,
+  imageSrc,
   onOpen,
   onAnchor,
   onUnavailable,
 }: {
   text: string;
   currentPath: string;
+  /** Where a file of the collection is read from, for its pictures. */
+  imageSrc: (path: string) => string;
   onOpen: (path: string) => void;
   onAnchor: () => void;
   onUnavailable: (href: string, outside: boolean) => void;
@@ -127,7 +159,18 @@ export default function MarkdownView({
               </a>
             );
           },
-          img: ({ alt }) => <span className="screen-markdown__image-alt">{alt}</span>,
+          // A picture in the same collection is shown, by the same rule as a
+          // link; one outside it or on the web is not loaded, only named.
+          img: ({ src, alt, title }) => {
+            const href = typeof src === "string" ? src : undefined;
+            const path =
+              href && !/^([a-z][a-z\d+.-]*:|\/\/)/i.test(href) ? linkedFilePath(href, currentPath) : undefined;
+            return path ? (
+              <CollectionImage key={path} src={imageSrc(path)} alt={alt} title={title} href={href ?? path} />
+            ) : (
+              <ImageAlt alt={alt} src={href} />
+            );
+          },
           input: ({ checked, type, ...props }) =>
             type === "checkbox" ? <input {...props} type="checkbox" checked={checked} disabled readOnly /> : null,
         }}

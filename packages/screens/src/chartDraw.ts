@@ -62,6 +62,22 @@ const PALETTES: Record<string, string[]> = {
   bold: ["#ff3d81", "#3ddc97", "#ffd23f", "#c8a2ff", "#ff6b5e", "#111111"],
 };
 
+/** A colour's relative luminance (WCAG), from `#rrggbb`. */
+function luminance(hex: string): number {
+  const channel = (i: number) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+/** `dark` or white, whichever contrasts more with `fill` (WCAG ratio). */
+function labelOn(fill: string, dark: string): string {
+  const l = luminance(fill);
+  const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  return ratio(l, luminance(dark)) >= ratio(l, 1) ? dark : "#ffffff";
+}
+
 /** The words a funnel's tooltip says. */
 const words = strings.explorer;
 
@@ -177,9 +193,14 @@ function option(drawing: Drawing, host: HTMLElement): echarts.EChartsCoreOption 
           itemStyle: { borderColor: token("--raised", "#ffffff"), borderWidth: 2, gapWidth: 2 },
           tooltip: { valueFormatter: written(formatOf(first)) },
           label: { fontFamily: style.fontFamily, fontSize: 12, formatter: (p: { name: string; value: number }) => `${p.name}\n${formatOf(first)(p.value)}` },
+          // Each tile its palette colour, and its label the one that reads on it.
           data: drawing.groups
             .map((name, i) => ({ name, value: Math.max(first?.values[i] ?? 0, 0), group: i }))
-            .filter((item) => item.value > 0),
+            .filter((item) => item.value > 0)
+            .map((item, k) => {
+              const fill = PALETTES[theme]![k % PALETTES[theme]!.length]!;
+              return { ...item, itemStyle: { color: fill }, label: { color: labelOn(fill, /^#[0-9a-f]{6}$/i.test(ink) ? ink : "#141310") } };
+            }),
         },
       ],
     };

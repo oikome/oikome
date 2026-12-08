@@ -41,6 +41,15 @@ export function itemDate(item: Item): string | undefined {
   return item.whenKind === "wall" ? wallTime(item.when) : dateTime(item.when);
 }
 
+/**
+ * The newest `n` of `items`, newest first: by their dates when they have
+ * them (the items come oldest first), else as listed (newest first).
+ */
+function newest(items: Item[], n: number): Item[] {
+  if (!items.some((item) => item.when !== undefined)) return items.slice(0, n);
+  return [...items].sort((a, b) => (b.when ?? 0) - (a.when ?? 0)).slice(0, n);
+}
+
 /** "6 photos", "7 notes", "10 rows": what a collection holds, when known. */
 export function countOf(preview: Preview | undefined): string | undefined {
   // Another data center's tables are not counted just to list them; when
@@ -120,7 +129,7 @@ function Art({
     );
   }
   if (shape.view === "photos") {
-    const photos = items.filter((item) => item.image).slice(0, 3);
+    const photos = newest(items.filter((item) => item.image), 3);
     return (
       <div aria-hidden="true" className={`screen-cover__art screen-collage screen-collage--${photos.length}`}>
         {photos.map((item, i) => (
@@ -130,7 +139,7 @@ function Art({
     );
   }
   if (shape.view === "notes") {
-    const first = items[0]!;
+    const first = newest(items, 1)[0]!;
     const more = Number(preview.table?.rows ?? items.length) - 1;
     return (
       <div aria-hidden="true" className="screen-cover__art screen-paper">

@@ -42,6 +42,8 @@ const SAME = new Set([
   "OK",
   "Ctrl",
   "flomo",
+  // Chinese keeps the English word for the role.
+  "Agent",
 ]);
 
 // German and French share many words with English (Plugins, Status,

@@ -124,7 +124,7 @@ fn name_of(name: &str) -> Result<String, ApiError> {
         || name.chars().any(char::is_control)
     {
         return Err(ApiError::invalid(format!(
-            "give the assistant a name of 1 to {MAX_NAME_CHARS} characters on one line"
+            "give the agent a name of 1 to {MAX_NAME_CHARS} characters on one line"
         )));
     }
     Ok(name.to_string())
@@ -149,7 +149,7 @@ impl Api {
         self.stored_assistants()?
             .into_iter()
             .find(|a| a.id == id)
-            .ok_or_else(|| ApiError::not_found(format!("there is no assistant {id}")))
+            .ok_or_else(|| ApiError::not_found(format!("there is no agent {id}")))
     }
 
     /// Assistant DIDs and names, for the access log.
@@ -211,7 +211,7 @@ impl Api {
             >= MAX_ASSISTANTS
         {
             return Err(ApiError::invalid(format!(
-                "up to {MAX_ASSISTANTS} assistants can be connected; end one's access first"
+                "up to {MAX_ASSISTANTS} agents can be connected; end one's access first"
             )));
         }
         let token = format!("{TOKEN_PREFIX}{}", URL_SAFE_NO_PAD.encode(random::<32>()?));
@@ -253,7 +253,7 @@ impl Api {
             || !token_matches(&blake3::hash(req.token.as_bytes()), &stored.token_hash)
         {
             return Err(ApiError::permission_denied(
-                "the assistant's one-time token does not match",
+                "the agent's one-time token does not match",
             ));
         }
         let capability = match (stored.plugin.as_deref(), stored.client.as_deref()) {
@@ -270,11 +270,7 @@ impl Api {
                 };
                 self.mcp_client(plugin, client)?
             }
-            _ => {
-                return Err(ApiError::internal(
-                    "an assistant's client record is incomplete",
-                ))
-            }
+            _ => return Err(ApiError::internal("an agent's client record is incomplete")),
         };
         let config = capability.config.ok_or_else(|| {
             ApiError::invalid("this client offers manual setup rather than one-click setup")
@@ -966,7 +962,7 @@ impl Api {
 
     /// The connected assistant `caller` is; anyone else is refused.
     fn assistant_of(&self, caller: &Caller) -> Result<Stored, ApiError> {
-        let refused = || ApiError::permission_denied("only a connected assistant may ask this");
+        let refused = || ApiError::permission_denied("only a connected agent may ask this");
         let Caller::Principal { did } = caller else {
             return Err(refused());
         };
@@ -1002,7 +998,7 @@ impl Api {
             let space = self.catalog.get_space(name)?;
             if space.kind == SpaceKind::Remote {
                 return Err(ApiError::invalid(format!(
-                    "{name} is shared with you; an assistant reads only your own collections"
+                    "{name} is shared with you; an agent reads only your own collections"
                 )));
             }
             if !out.contains(name) {

@@ -1264,7 +1264,7 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   await page.reload();
   await expect(page.getByText("Claude Code searched getting-started for “welcome”").first()).toBeVisible();
   await page.goto(`${base}/activity`);
-  await page.getByRole("radio", { name: "Assistants" }).click();
+  await page.getByRole("radio", { name: "Agents" }).click();
   await expect(page.getByText("searched getting-started for “welcome”").first()).toBeVisible();
   await expect(page.getByText("was turned away from photo-library").first()).toBeVisible();
 

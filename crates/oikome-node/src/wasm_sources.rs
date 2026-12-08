@@ -306,7 +306,7 @@ impl OikomeSession {
         result: PullResult,
         staging: Arc<std::sync::Mutex<Staging>>,
     ) -> Result<(), SessionError> {
-        let root = std::fs::canonicalize(root).map_err(metadata)?;
+        let root = oikome_core::paths::canonical(root).map_err(metadata)?;
         let files = staging.lock().unwrap_or_else(|e| e.into_inner());
         for write in &result.writes {
             let Some(file) = files.files.get(&write.id) else {
@@ -408,7 +408,7 @@ impl Staging {
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
         std::fs::create_dir_all(&root).map_err(metadata)?;
-        let root = std::fs::canonicalize(root).map_err(metadata)?;
+        let root = oikome_core::paths::canonical(root).map_err(metadata)?;
         Ok(Self {
             root,
             files: HashMap::new(),
@@ -661,7 +661,7 @@ mod tests {
     #[test]
     fn an_inventory_path_must_stay_inside_the_destination() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = oikome_core::paths::canonical(dir.path()).unwrap();
         for path in ["../outside.md", "/etc/hosts", "a/../../outside.md"] {
             let result = PullResult {
                 writes: Vec::new(),
@@ -681,7 +681,7 @@ mod tests {
     #[test]
     fn a_move_cannot_replace_an_unowned_file() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = oikome_core::paths::canonical(dir.path()).unwrap();
         std::fs::write(root.join("old.md"), "old").unwrap();
         std::fs::write(root.join("new.md"), "not this source's file").unwrap();
         let previous = FileState {

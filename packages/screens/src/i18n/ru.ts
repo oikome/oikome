@@ -710,6 +710,7 @@ export const ru: Strings = {
   palette: {
     title: "Поиск",
     open_: "Искать везде",
+    ctrl: "Ctrl",
     placeholder: "Искать в заметках, фото и строках",
     placeholderIn: (c: string) => `Искать в заметках, фото и строках коллекции ${c}`,
     in_: (c: string) => `в ${c}`,
@@ -1423,6 +1424,7 @@ export const ru: Strings = {
       "Oikome просит роутер открыть один порт для себя. Страницы Oikome и ваши ИИ-ассистенты остаются на этом компьютере.",
     desktopTitle: "Настольное приложение",
     desktopBody: "Эти параметры относятся к этому Mac.",
+    desktopBodyOther: "Эти параметры относятся к этому компьютеру.",
     desktopBackground: "Продолжать работу после закрытия окна",
     desktopLaunchAtLogin: "Запускать Oikome при входе в систему",
     desktopInstallCli: "Установить инструмент командной строки",

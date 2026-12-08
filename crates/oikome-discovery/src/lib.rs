@@ -231,19 +231,28 @@ impl DiscoveryConfig {
     }
 }
 
-#[derive(NetworkBehaviour)]
-struct Behaviour {
-    // First: a connection it turns away never reaches the others.
-    gate: Gate,
-    mdns: Toggle<mdns::tokio::Behaviour>,
-    identify: identify::Behaviour,
-    endpoint: json::Behaviour<EndpointRequest, EndpointResponse>,
-    introduction: json::Behaviour<IntroductionRequest, IntroductionResponse>,
-    relay: relay::Behaviour,
-    relay_client: relay::client::Behaviour,
-    dcutr: dcutr::Behaviour,
-    stream: libp2p_stream::Behaviour,
+/// The derived code hands each behaviour its connections' events. The
+/// gate's connections have none (`Infallible`), and Rust 1.100 calls handing
+/// on such an event unreachable code: allowed here, for the derive only.
+#[allow(unreachable_code)]
+mod behaviour {
+    use super::*;
+
+    #[derive(NetworkBehaviour)]
+    pub(super) struct Behaviour {
+        // First: a connection it turns away never reaches the others.
+        pub(super) gate: Gate,
+        pub(super) mdns: Toggle<mdns::tokio::Behaviour>,
+        pub(super) identify: identify::Behaviour,
+        pub(super) endpoint: json::Behaviour<EndpointRequest, EndpointResponse>,
+        pub(super) introduction: json::Behaviour<IntroductionRequest, IntroductionResponse>,
+        pub(super) relay: relay::Behaviour,
+        pub(super) relay_client: relay::client::Behaviour,
+        pub(super) dcutr: dcutr::Behaviour,
+        pub(super) stream: libp2p_stream::Behaviour,
+    }
 }
+use behaviour::{Behaviour, BehaviourEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MappingProtocol {

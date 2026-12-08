@@ -83,12 +83,14 @@ wasm-bindgen-futures = "0.4.58"
 js-sys = "0.3.85"
 # Lance manifests (crates/oikome-catalog, feature `lance`): which files make
 # up one version of a dataset. Pinned to the lance release inside DuckDB
-# 1.5.6's `lance` extension; protoc is built from source (`protoc`), so no
-# system protobuf compiler is needed. No cloud object stores.
-lance-table = { version = "=12.0.0", features = ["protoc"] }
+# 1.5.6's `lance` extension. protoc is built from source (`protoc`, turned on
+# by oikome-catalog), so no system protobuf compiler is needed, except on
+# Windows, where protobuf-src does not link: there the official protoc is
+# named by PROTOC. No cloud object stores.
+lance-table = "=12.0.0"
 lance-io = { version = "=12.0.0", default-features = false }
-lance-file = { version = "=12.0.0", features = ["protoc"] }
-lance-encoding = { version = "=12.0.0", features = ["protoc"] }
+lance-file = "=12.0.0"
+lance-encoding = "=12.0.0"
 # Text of PDF pages for knowledge (crates/oikome-node, feature `knowledge`;
 # pure Rust). Knowledge datasets are written and read through DuckDB's `lance`
 # extension: the `lance` crate needs `lance-index`, whose `dirs` dependency

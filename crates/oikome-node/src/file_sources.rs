@@ -247,7 +247,7 @@ pub(crate) fn safe_target(root: &Path, path: &str) -> Result<PathBuf, SessionErr
         .parent()
         .ok_or_else(|| SessionError::Unsupported("a file has no parent".into()))?;
     std::fs::create_dir_all(parent).map_err(internal)?;
-    let parent = std::fs::canonicalize(parent).map_err(internal)?;
+    let parent = oikome_core::paths::canonical(parent).map_err(internal)?;
     if !parent.starts_with(root) {
         return Err(SessionError::PermissionDenied(
             "a file connector's path resolves outside its destination".into(),
@@ -267,7 +267,7 @@ fn owned_file(root: &Path, path: &str) -> Result<Option<PathBuf>, SessionError> 
     let parent = target
         .parent()
         .ok_or_else(|| SessionError::Unsupported("a file has no parent".into()))?;
-    let parent = match std::fs::canonicalize(parent) {
+    let parent = match oikome_core::paths::canonical(parent) {
         Ok(parent) => parent,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(internal(e)),
@@ -301,7 +301,7 @@ pub(crate) fn remove_owned(root: &Path, path: &str) -> Result<(), SessionError> 
 
 fn clean_empty_parents(root: &Path, mut parent: Option<&Path>) -> Result<(), SessionError> {
     while let Some(directory) = parent.filter(|directory| *directory != root) {
-        let canonical = match std::fs::canonicalize(directory) {
+        let canonical = match oikome_core::paths::canonical(directory) {
             Ok(canonical) => canonical,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
             Err(e) => return Err(internal(e)),
@@ -407,8 +407,8 @@ impl OikomeSession {
                 def.name
             )));
         };
-        let root = std::fs::canonicalize(path).map_err(internal)?;
-        let target = std::fs::canonicalize(root.join(folder)).map_err(internal)?;
+        let root = oikome_core::paths::canonical(path).map_err(internal)?;
+        let target = oikome_core::paths::canonical(root.join(folder)).map_err(internal)?;
         if !target.starts_with(&root) || !target.is_dir() {
             return Err(SessionError::PermissionDenied(
                 "the file source's folder is outside its collection".into(),
@@ -505,7 +505,7 @@ impl OikomeSession {
     ) -> Result<(), SessionError> {
         self.deny_principal("pulling a file source")?;
         let _lock = lock_location(&self.catalog, &format!("source-{name}")).await?;
-        let root = std::fs::canonicalize(root).map_err(internal)?;
+        let root = oikome_core::paths::canonical(root).map_err(internal)?;
         if !root.is_dir() {
             return Err(SessionError::Unsupported(
                 "the file source's destination is not a folder".into(),
@@ -792,7 +792,7 @@ mod tests {
         std::fs::remove_file(root.join("linked/owned.md")).unwrap();
         std::fs::remove_dir(root.join("linked")).unwrap();
         symlink(&outside, root.join("linked")).unwrap();
-        let root = std::fs::canonicalize(root).unwrap();
+        let root = oikome_core::paths::canonical(root).unwrap();
 
         assert!(remove_owned(&root, "linked/owned.md").is_err());
         assert!(move_owned(
@@ -812,7 +812,7 @@ mod tests {
     #[test]
     fn moves_keep_bytes_and_clean_the_old_empty_folder() {
         let temporary = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(temporary.path()).unwrap();
+        let root = oikome_core::paths::canonical(temporary.path()).unwrap();
         std::fs::create_dir(root.join("old")).unwrap();
         std::fs::write(root.join("old/page.md"), "body").unwrap();
         move_owned(

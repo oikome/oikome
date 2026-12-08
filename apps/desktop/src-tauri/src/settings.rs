@@ -12,22 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The app's own settings, kept for this Mac in the app's configuration
-//! folder, and the commands Settings uses to show and change them.
+//! The app's own settings, kept for this computer in the app's
+//! configuration folder, and the commands Settings uses to show and change
+//! them.
 
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
-/// Where the command-line tool is linked: on every Mac's default `PATH`.
+/// Where the command-line tool is linked on macOS: on every Mac's default
+/// `PATH`.
+#[cfg(target_os = "macos")]
 const CLI_LINK: &str = "/usr/local/bin/oikome";
 
 #[derive(Deserialize, Serialize)]
 struct Preferences {
-    /// Closing the window leaves Oikome running in the menu bar.
+    /// Closing the window leaves Oikome running in the menu bar (the
+    /// notification area on Windows).
     #[serde(default = "default_true")]
     background: bool,
     /// The first launch asked about the command-line tool.
@@ -122,37 +128,64 @@ impl SettingsState {
 #[serde(rename_all = "camelCase")]
 pub struct DesktopInfo {
     version: String,
+    /// `macos` or `windows`, for the words Settings uses.
+    platform: &'static str,
     background: bool,
     launch_at_login: bool,
     cli_installed: bool,
 }
 
+/// The bundled `oikome`, beside the app's own program.
+fn bundled_cli() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    exe.parent()
+        .map(|directory| directory.join(format!("oikome{}", std::env::consts::EXE_SUFFIX)))
+        .filter(|node| node.is_file())
+        .ok_or_else(|| "The bundled command-line tool is missing.".to_string())
+}
+
+#[cfg(target_os = "macos")]
 fn cli_installed() -> bool {
     Path::new(CLI_LINK).exists()
 }
 
+/// On Windows the command is installed when the app's folder is on the
+/// account's own `PATH`.
+#[cfg(windows)]
+fn cli_installed() -> bool {
+    bundled_cli().is_ok_and(|node| {
+        node.parent().is_some_and(|folder| {
+            user_path::read().is_ok_and(|path| user_path::holds(&path, folder))
+        })
+    })
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn cli_installed() -> bool {
+    false
+}
+
 /// `'…'` for `/bin/sh`.
+#[cfg(target_os = "macos")]
 fn shell_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// `"…"` for AppleScript.
+#[cfg(target_os = "macos")]
 fn applescript_string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', r"\\").replace('"', "\\\""))
 }
 
-/// Link the bundled `oikome` into `/usr/local/bin`. macOS asks for an
+/// macOS: link the bundled `oikome` into `/usr/local/bin`. macOS asks for an
 /// administrator's password in its own dialog; the app never sees it.
+/// Windows: put the app's folder on the account's own `PATH`, which needs
+/// no administrator; terminals opened afterwards find `oikome`.
 pub fn install_cli() -> Result<(), String> {
     if cli_installed() {
         return Ok(());
     }
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let node = exe
-        .parent()
-        .map(|directory| directory.join("oikome"))
-        .filter(|node| node.is_file())
-        .ok_or_else(|| "The bundled command-line tool is missing.".to_string())?;
+    let node = bundled_cli()?;
     #[cfg(target_os = "macos")]
     {
         let command = format!(
@@ -173,10 +206,162 @@ pub fn install_cli() -> Result<(), String> {
         }
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let folder = node
+            .parent()
+            .ok_or_else(|| "The app has no folder.".to_string())?;
+        let path = user_path::read()?;
+        user_path::write(&user_path::with(&path, folder))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = node;
-        Err("The command-line tool can be installed on macOS only.".to_string())
+        Err("The command-line tool can be installed on macOS and Windows only.".to_string())
+    }
+}
+
+/// Windows: take the app's folder off the account's `PATH` again, as the
+/// uninstaller asks (`--remove-command-line`).
+#[cfg(windows)]
+pub fn remove_cli() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let folder = exe
+        .parent()
+        .ok_or_else(|| "The app has no folder.".to_string())?;
+    let path = user_path::read()?;
+    let without = user_path::without(&path, folder);
+    if without != path {
+        user_path::write(&without)?;
+    }
+    Ok(())
+}
+
+/// The account's own `PATH` (`HKEY_CURRENT_USER\Environment`), kept as
+/// written: `%USERPROFILE%` and the like stay unexpanded.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod user_path {
+    use std::path::Path;
+
+    fn same(entry: &str, folder: &Path) -> bool {
+        let folder = folder.to_string_lossy();
+        entry
+            .trim()
+            .trim_end_matches('\\')
+            .eq_ignore_ascii_case(folder.trim_end_matches('\\'))
+    }
+
+    /// Whether `path` lists `folder`.
+    pub fn holds(path: &str, folder: &Path) -> bool {
+        path.split(';').any(|entry| same(entry, folder))
+    }
+
+    /// `path` with `folder` added at the end, once.
+    pub fn with(path: &str, folder: &Path) -> String {
+        if holds(path, folder) {
+            return path.to_string();
+        }
+        let path = path.trim_end_matches(';');
+        let folder = folder.to_string_lossy();
+        if path.is_empty() {
+            folder.into_owned()
+        } else {
+            format!("{path};{folder}")
+        }
+    }
+
+    /// `path` without `folder`, the other entries as they were.
+    pub fn without(path: &str, folder: &Path) -> String {
+        path.split(';')
+            .filter(|entry| !same(entry, folder))
+            .collect::<Vec<_>>()
+            .join(";")
+    }
+
+    #[cfg(windows)]
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    #[cfg(windows)]
+    pub fn read() -> Result<String, String> {
+        use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA};
+        use windows_sys::Win32::System::Registry::{
+            RegGetValueW, HKEY_CURRENT_USER, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
+        };
+        let key = wide("Environment");
+        let name = wide("Path");
+        let mut buffer = vec![0_u16; 4096];
+        loop {
+            let mut bytes = (buffer.len() * 2) as u32;
+            // SAFETY: the names are null-terminated and `buffer` holds
+            // `bytes` bytes; the type is not asked for.
+            let error = unsafe {
+                RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    key.as_ptr(),
+                    name.as_ptr(),
+                    RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                    std::ptr::null_mut(),
+                    buffer.as_mut_ptr().cast(),
+                    &mut bytes,
+                )
+            };
+            match error {
+                0 => {
+                    let length = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+                    return Ok(String::from_utf16_lossy(&buffer[..length]));
+                }
+                ERROR_FILE_NOT_FOUND => return Ok(String::new()),
+                ERROR_MORE_DATA => buffer.resize((bytes as usize).div_ceil(2) + 1, 0),
+                error => return Err(std::io::Error::from_raw_os_error(error as i32).to_string()),
+            }
+        }
+    }
+
+    /// Write `path` and tell running programs the environment changed, so
+    /// terminals opened afterwards see it.
+    #[cfg(windows)]
+    pub fn write(path: &str) -> Result<(), String> {
+        use windows_sys::Win32::System::Registry::{
+            RegSetKeyValueW, HKEY_CURRENT_USER, REG_EXPAND_SZ,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+        };
+        let key = wide("Environment");
+        let name = wide("Path");
+        let value = wide(path);
+        // SAFETY: the names are null-terminated and `value` holds the size
+        // given, its terminating null included.
+        let error = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                REG_EXPAND_SZ,
+                value.as_ptr().cast(),
+                (value.len() * 2) as u32,
+            )
+        };
+        if error != 0 {
+            return Err(std::io::Error::from_raw_os_error(error as i32).to_string());
+        }
+        let mut result = 0_usize;
+        // SAFETY: the message's text is null-terminated and outlives the
+        // call, which waits at most five seconds for each window.
+        unsafe {
+            SendMessageTimeoutW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                0,
+                key.as_ptr() as isize,
+                SMTO_ABORTIFHUNG,
+                5_000,
+                &mut result,
+            )
+        };
+        Ok(())
     }
 }
 
@@ -184,6 +369,7 @@ pub fn install_cli() -> Result<(), String> {
 pub fn info(app: AppHandle, state: State<'_, SettingsState>) -> Result<DesktopInfo, String> {
     Ok(DesktopInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
+        platform: std::env::consts::OS,
         background: state.background(),
         launch_at_login: app
             .autolaunch()
@@ -221,6 +407,7 @@ pub async fn install_command_line(state: State<'_, SettingsState>) -> Result<(),
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn the_link_command_quotes_the_path_for_the_shell_then_applescript() {
         let path = r#"/Users/a "b"/it's\Oikome.app/Contents/MacOS/oikome"#;
@@ -233,5 +420,24 @@ mod tests {
             applescript_string(&command),
             r#""/bin/ln -sf '/Users/a \"b\"/it'\\''s\\Oikome.app/Contents/MacOS/oikome' /usr/local/bin/oikome""#
         );
+    }
+
+    #[test]
+    fn the_app_folder_is_added_to_and_taken_off_the_path_once() {
+        let folder = std::path::Path::new(r"C:\Users\a\AppData\Local\Oikome");
+        let path = r"%USERPROFILE%\bin;C:\Tools\";
+        let added = user_path::with(path, folder);
+        assert_eq!(
+            added,
+            r"%USERPROFILE%\bin;C:\Tools\;C:\Users\a\AppData\Local\Oikome"
+        );
+        assert!(user_path::holds(&added, folder));
+        assert_eq!(user_path::with(&added, folder), added);
+        assert!(user_path::holds(
+            r"c:\users\a\appdata\local\oikome\",
+            folder
+        ));
+        assert_eq!(user_path::without(&added, folder), path);
+        assert_eq!(user_path::with("", folder), folder.to_string_lossy());
     }
 }

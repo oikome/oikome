@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The Oikome Mac app: a thin shell around the data center, which runs as a
-//! background service of its own (`oikome serve --web`). The shell starts it
-//! or attaches to the one already serving the data directory, shows its web
-//! app in a window, keeps a menu-bar icon, and stops the service on quit only
-//! when the app started it.
+//! The Oikome desktop app, for macOS and Windows: a thin shell around the
+//! data center, which runs as a background service of its own (`oikome
+//! serve --web`). The shell starts it or attaches to the one already serving
+//! the data directory, shows its web app in a window, keeps an icon in the
+//! menu bar (the notification area on Windows), and stops the service on
+//! quit only when the app started it.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -33,6 +34,8 @@ use std::time::Duration;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
+#[cfg(not(target_os = "macos"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
@@ -44,6 +47,17 @@ use settings::SettingsState;
 
 /// Passed by the login item: start in the menu bar, without a window.
 const BACKGROUND: &str = "--background";
+/// Quit the running app, as its Quit menu item does: for scripts, and the
+/// Windows smoke test (`e2e/windows-smoke.mjs`).
+const QUIT: &str = "--quit";
+/// Passed by the Windows uninstaller: take the app's folder off the
+/// account's `PATH`, then exit.
+#[cfg(windows)]
+const REMOVE_COMMAND_LINE: &str = "--remove-command-line";
+/// Passed by the Windows installer and uninstaller: stop the data center
+/// serving the data directory, then exit (`installer-hooks.nsh`).
+#[cfg(windows)]
+const STOP_DATA_CENTER: &str = "--stop-data-center";
 const WINDOW: &str = "main";
 /// How often the menu's status line looks at the data center.
 const HEALTH_EVERY: Duration = Duration::from_secs(3);
@@ -186,12 +200,23 @@ fn same_node(url: &Url, port: Option<u16>) -> bool {
         && url.port() == port
 }
 
+/// Open a link in the default browser (or mail app), passing it as one
+/// argument, never through a shell.
 fn open_outside(url: &Url) {
-    if matches!(url.scheme(), "http" | "https" | "mailto") {
-        let _ = std::process::Command::new("/usr/bin/open")
-            .arg(url.as_str())
-            .spawn();
+    if !matches!(url.scheme(), "http" | "https" | "mailto") {
+        return;
     }
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("/usr/bin/open");
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = std::process::Command::new("rundll32");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let mut command = std::process::Command::new("xdg-open");
+    let _ = command.arg(url.as_str()).spawn();
 }
 
 fn show_window(app: &AppHandle, login: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -374,27 +399,52 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         item: status,
         text: Mutex::new(words.starting.to_string()),
     });
-    const SIZE: u32 = 44;
-    TrayIconBuilder::with_id("oikome")
-        .icon_templated(Image::new_owned(
-            glyph::template_icon(SIZE as usize),
-            SIZE,
-            SIZE,
-        ))
+    let builder = TrayIconBuilder::with_id("oikome")
         .tooltip("Oikome")
         .menu(&menu)
-        .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => open(app),
             "quit" => app.exit(0),
             _ => {}
-        })
-        .build(app)?;
+        });
+    // macOS: a template glyph the menu bar tints, its menu on a click.
+    #[cfg(target_os = "macos")]
+    let builder = {
+        const SIZE: u32 = 44;
+        builder
+            .icon_templated(Image::new_owned(
+                glyph::template_icon(SIZE as usize),
+                SIZE,
+                SIZE,
+            ))
+            .show_menu_on_left_click(true)
+    };
+    // Windows: the app icon in colour, as the notification area shows apps;
+    // a click opens the window and the menu is on the right button.
+    #[cfg(not(target_os = "macos"))]
+    let builder = {
+        const SIZE: u32 = 32;
+        builder
+            .icon(Image::new_owned(glyph::app_icon(SIZE as usize), SIZE, SIZE))
+            .show_menu_on_left_click(false)
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    open(tray.app_handle());
+                }
+            })
+    };
+    builder.build(app)?;
     Ok(())
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let background = std::env::args().any(|arg| arg == BACKGROUND);
+    let quit = std::env::args().any(|arg| arg == QUIT);
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             settings::info,
@@ -402,8 +452,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             settings::set_launch_at_login,
             settings::install_command_line
         ])
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            open(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|arg| arg == QUIT) {
+                app.exit(0);
+            } else {
+                open(app);
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(
@@ -416,6 +470,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Some(vec![BACKGROUND]),
         ))
         .setup(move |app| {
+            // Asked to quit, and no app was running to pass it on to.
+            if quit {
+                app.handle().exit(0);
+                return Ok(());
+            }
             let settings = SettingsState::load(app.handle())?;
             if settings.first_login_item()? {
                 if let Err(error) = app.autolaunch().enable() {
@@ -447,6 +506,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if std::env::args().any(|arg| arg == STOP_DATA_CENTER) {
+        node::stop_running(&node::root());
+        return;
+    }
+    #[cfg(windows)]
+    if std::env::args().any(|arg| arg == REMOVE_COMMAND_LINE) {
+        if let Err(error) = settings::remove_cli() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Err(error) = run() {
         eprintln!("{error}");
         std::process::exit(1);

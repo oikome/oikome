@@ -167,7 +167,7 @@ fn local_root(location: &Location) -> Result<PathBuf, ApiError> {
             "this file's place is read-only in Oikome",
         ));
     };
-    let root = std::fs::canonicalize(path)
+    let root = oikome_core::paths::canonical(path)
         .map_err(|e| ApiError::invalid(format!("this folder cannot be reached: {e}")))?;
     if !root.is_dir() {
         return Err(ApiError::invalid("this collection's folder is unavailable"));
@@ -208,7 +208,7 @@ fn existing_file(root: &Path, relative: &str) -> Result<PathBuf, ApiError> {
             candidate.display()
         )));
     }
-    let path = std::fs::canonicalize(&candidate)
+    let path = oikome_core::paths::canonical(&candidate)
         .map_err(|e| ApiError::invalid(format!("{} cannot be read: {e}", candidate.display())))?;
     if !path.starts_with(root) {
         return Err(ApiError::permission_denied(

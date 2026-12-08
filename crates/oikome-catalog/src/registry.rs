@@ -327,7 +327,17 @@ struct RegistryLock {
 impl RegistryLock {
     fn acquire(root: &Path, exclusive: bool) -> Result<Self, CatalogError> {
         let dir = root.join(OIKOME_DIR);
+        #[cfg(windows)]
+        let made = !dir.exists();
         std::fs::create_dir_all(&dir)?;
+        // Windows has no mode 0600: the node's folder gets an access list of
+        // its own when it is made (`oikome serve` checks it on every start).
+        #[cfg(windows)]
+        if made {
+            if let Err(error) = oikome_core::owner_only::protect_folder(&dir) {
+                tracing::warn!(%error, folder = %dir.display(), "other accounts on this computer may read the node's private files");
+            }
+        }
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)

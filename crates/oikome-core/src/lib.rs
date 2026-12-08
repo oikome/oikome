@@ -12,13 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Core types shared by every Oikome crate: errors, Space identity and constants.
+//! Core types shared by every Oikome crate: errors, Space identity,
+//! constants and paths on this computer.
 //!
-//! This crate is deliberately dependency-free (apart from `thiserror`) so that
-//! it can be used by engines, the catalog and the federation layer alike.
+//! This crate is deliberately dependency-free (apart from `thiserror`, and
+//! Microsoft's `windows-sys` bindings on Windows) so that it can be used by
+//! engines, the catalog and the federation layer alike.
 
 pub mod constants;
 pub mod error;
+#[cfg(windows)]
+pub mod owner_only;
+pub mod paths;
 pub mod space;
 
 pub use constants::*;

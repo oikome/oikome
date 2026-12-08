@@ -293,7 +293,7 @@ impl EngineRegistry {
             return Some(dialer.clone());
         }
         let socket = peer_socket_path(&self.catalog.oikome_dir());
-        if cfg!(unix) && socket.exists() {
+        if cfg!(any(unix, windows)) && socket.exists() {
             return Some(Arc::new(SocketDialer::new(socket)));
         }
         None
@@ -521,6 +521,16 @@ impl EngineRegistry {
     #[cfg(not(feature = "engine-sqlite"))]
     pub fn sqlite_private_for(&self, _space: &Space) -> Result<Arc<dyn QueryEngine>, SessionError> {
         Err(SessionError::EngineNotRegistered(EngineKind::Sqlite))
+    }
+
+    /// Close the shared SQLite connection of the Space `space`, before its
+    /// database file is removed: Windows deletes no file a connection holds
+    /// open. A later use opens it again.
+    pub fn close_sqlite(&self, space: &str) {
+        self.sqlite
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(space);
     }
 
     /// The engine a Space is declared to use.

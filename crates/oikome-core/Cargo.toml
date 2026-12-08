@@ -9,5 +9,14 @@ authors.workspace = true
 thiserror = { workspace = true }
 serde = { workspace = true }
 
+# Access lists that keep the node's files and pipe to its account (owner_only).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 serde_json = { workspace = true }

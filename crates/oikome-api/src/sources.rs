@@ -66,7 +66,8 @@ fn kind_and_place(config: &SourceConfig) -> (SourceKind, String) {
 /// A source's file or folder as its removed collection is kept by: the
 /// real path, so `/var/x` and `/private/var/x` are one place.
 fn place_key(place: &str) -> String {
-    std::fs::canonicalize(place).map_or_else(|_| place.to_string(), |p| p.display().to_string())
+    oikome_core::paths::canonical(place)
+        .map_or_else(|_| place.to_string(), |p| p.display().to_string())
 }
 
 fn summary(
@@ -620,8 +621,7 @@ impl Api {
                 "choose a folder or file on this computer",
             ));
         }
-        let path: PathBuf = given
-            .canonicalize()
+        let path: PathBuf = oikome_core::paths::canonical(given)
             .map_err(|_| ApiError::invalid(format!("{} is not there", given.display())))?;
         let stem = path
             .file_stem()
@@ -958,8 +958,7 @@ impl Api {
         let Ok(SourceConfig::Csv { path, .. }) = serde_json::from_value(def.config.clone()) else {
             return Err(ApiError::invalid("only a CSV source can become its file"));
         };
-        let file = Path::new(&path)
-            .canonicalize()
+        let file = oikome_core::paths::canonical(&path)
             .ok()
             .filter(|file| file.is_file())
             .ok_or_else(|| ApiError::invalid(format!("{path} is not there any more")))?;

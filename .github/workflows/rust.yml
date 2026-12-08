@@ -75,6 +75,14 @@ jobs:
           cargo build --workspace --bin generate-test-data --locked
           target/debug/generate-test-data --scale-factor 0.001 --force
 
+      # RustFS, the object storage Oikome supports, for the storage tests
+      # (3.4e): its official tap, whose formula checks each binary's SHA-256.
+      - name: Install RustFS
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew install rustfs/tap/rustfs
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+
       - name: Run all Rust tests
         run: cargo test --workspace --locked
 

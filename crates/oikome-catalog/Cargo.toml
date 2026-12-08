@@ -18,9 +18,17 @@ serde_json = { workspace = true }
 uuid = { workspace = true }
 lance-table = { workspace = true, optional = true }
 lance-io = { workspace = true, optional = true }
-# Only to build their protobuf definitions with the vendored protoc.
+# Only to build their protobuf definitions.
 lance-file = { workspace = true, optional = true }
 lance-encoding = { workspace = true, optional = true }
+
+# protoc built from source. On Windows protobuf-src's protoc does not link
+# (its abseil and protoc take different C runtimes): the build uses the
+# official prebuilt protoc that PROTOC names (.github/workflows/windows.yml).
+[target.'cfg(not(windows))'.dependencies]
+lance-table = { workspace = true, optional = true, features = ["protoc"] }
+lance-file = { workspace = true, optional = true, features = ["protoc"] }
+lance-encoding = { workspace = true, optional = true, features = ["protoc"] }
 
 [features]
 default = ["lance"]

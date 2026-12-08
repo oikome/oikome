@@ -167,19 +167,21 @@ From the Notion data source on, stages are not numbered ahead: a stage is named,
 | 36 | Comparisons over time drawn as BI tools draw them |
 | #44 | A Notion data source |
 
-## Priorities (2026-12-01)
+## Priorities (2026-12-01, updated 2026-12-07)
 
 | Priority | Stage | Issue |
 |---|---|---|
 | P0 | Prepare DuckDB 2.0 before 1.5's support ends (March 2027) | #39 |
 | Done | Charts on Home: saved charts as Home cards | #45 |
-| Done | Desktop app: install and run Oikome without a command line. Apple-silicon Mac delivered: a thin Tauri shell and bundled background service over loopback HTTP, single app and data-directory locks, menu-bar background running, login launch, CLI installation, signed updates and terminal installation. Windows and Linux remain later | #46 |
+| Done | Desktop app: install and run Oikome without a command line. Apple-silicon Mac delivered: a thin Tauri shell and bundled background service over loopback HTTP, single app and data-directory locks, menu-bar background running, login launch, CLI installation, signed updates and terminal installation. Windows is under way (#48), then Linux | #46 |
 | Done | Plugins may reach the network, as the owner allows (#42): Notion runs in the source WebAssembly world with exact declared HTTPS 443 domains and secret bindings, owner consent and re-approval on expansion, public-IP/DNS/redirect checks, node-held secrets, rate/size limits, cancellation, network pause, and ten-minute Activity merging. `build.rs` compiles the component from source (362,378 bytes); no component is committed. External images stay links; real native/component comparisons cover all other files byte for byte | #42 |
-| P1 | Notion and flomo as true plugins: Notion now runs in the plugin sandbox, but its complete package still lives here; flomo remains in-process. Move both complete packages to the plugin repository and take bundled plugins from its releases, pinned by version and SHA-256, instead of copies kept by hand | #42 |
-| Done | Phone app and device pairing: iPhone delivered with same-Wi-Fi QR pairing and read-only Home, collections, files and search; official iOS card plugins bundled with the app. Android later | #40, #47 |
+| P1 | Notion's complete package to the plugin repository. Notion is done (syncing, the plugin sandbox, network access as the owner allows), but its package still lives here; bundled plugins then come from the plugin repository's releases, pinned by version and SHA-256, instead of copies kept by hand | #42 |
+| P1 | flomo as a true plugin. What exists imports a flomo HTML export and shows the Recent flomo notes card, bundled and run in the data center, outside the sandbox. Syncing from flomo online is not done: `plugins/flomo/connector/src/mcp.rs` is a draft over flomo's MCP interface, never run against a real account and with no place in the app | #42 |
+| Done | Phone app and device pairing: iPhone delivered with same-Wi-Fi QR pairing and read-only Home, collections, files and search; official iOS card plugins bundled with the app. Android after the Linux desktop app, then HarmonyOS | #40, #47 |
+| P0 | Desktop app for Windows (x64): the Mac app's features in a per-user NSIS installer. Code written; every pull request builds it, runs the Rust tests on Windows and smoke-tests the installer (`windows.yml`). Next: the real-computer checklist (`docs/windows-acceptance.md`) | #48 |
 | P1 | Table semantics, then tables as knowledge (K3) | |
-| P1 | Share invites delivered to contacts directly | #37 |
-| P1 | docker-e2e: router-a does not route home-a (fixed alongside the next stage) | |
+| P1 | Share invites delivered to contacts directly: the next stage, after Windows | #37 |
+| P1 | docker-e2e: hole punching fails when both data centers are behind routers. `router-a routes home-a` passes since #45, and the image builds again since #53 (fixed alongside the next stage) | |
 | P2 | Dark mode: the app follows the system's light or dark appearance, as Settings in the PRD describes; the desktop, web and phone apps are light only so far | |
 | P2 | Contact groups | #38 |
 | P2 | Big screen, a plugin | #41 |
@@ -189,6 +191,11 @@ From the Notion data source on, stages are not numbered ahead: a stage is named,
 
 Issues are opened only for stages decided but not started that have decisions or open questions to keep; stages about to start go straight to their PRD.
 
+- **Platforms, decided 2026-12-07.** Windows (#48) now; then share invites delivered directly (#37); then the Linux desktop app, Android and HarmonyOS, in that order, none started ahead of its turn.
+  - **Linux desktop first:** most of the Mac and Windows code serves it, CI already compiles the shells on Linux, and it completes the three computer systems. Few will use it: Linux data centers are mostly NAS and servers, which already have the command line and Docker.
+  - **Android:** Tauri supports it, so the iPhone app's screens and the Rust core mostly carry over; new are the system keystore, QR pairing and the permissions local-network discovery needs.
+  - **HarmonyOS only as an extension of Tauri, never a fork of it:** Tauri serves every platform, and a fork would tie all of them to it. Tauri has no plan for HarmonyOS; a community command-line extension (`cargo tauri ohos`) exists, though apps built so far also forked Tauri and its plugins. A study of two or three days comes first, to see whether the extension alone is enough. If not, wait, or write a thin ArkTS shell around the same screens and Rust core. Rust supports the target (`aarch64-unknown-linux-ohos`, Tier 2).
+  - **Not now:** Intel Macs (DuckDB's Lance extension has no Intel Mac build), an iPad layout, Windows on ARM.
 - **Left by PR 32, not numbered:** RAW samples from real cameras of several makers (none tried yet; the tests make their own files), a small PR of its own once there are samples. RAW Preview offers RW2 files, and `note-count`, which only demonstrated the catalog, leaves it (oikome-plugins, 2026-12-07). The withdrawn plugin-origins code is kept on the local branch `spike/plugin-origins`.
 - **Perspective, tried first (2026-11-25), was replaced** by chart descriptions the data center turns into SQL, drawn with ECharts (PR 33): it needed a looser page policy (`'wasm-unsafe-eval'`, `blob:` scripts) and wrote its own SQL; the app's policy stays unchanged (architecture, Analysis).
 - **PR 33 delivers (2026-11-27).** A chart is a description (`ChartSpec`), never SQL; the data center writes one plain DuckDB query from it (a first step only to pick the top groups when there are pivots), runs it and answers in JSON with the query as it ran, and Apache ECharts draws it under the app's own policy (Ink and Bold). Dimensions go along (a chart's X-Axis, a bar chart's Y-Axis, a table's Rows; the time first, at a grain from year to second for a timestamp) or across as pivots (a chart's Color, a table's Columns); metrics are aggregate functions; filters are values, a range or a period, and the time's range; the groups are in the time's order or sorted by a metric, with a row limit (10 to 1000, all, or any number; 1000 unless chosen). Periods are written in a standard way (2026, 2026Q3, 2026-10, 2026-W40, 2026-10-05, down to 2026-10-05 22:05:30). A click drills down to a period or by a column of kinds, as an edit of the description, with a path that steps back. A table starts with an ordinary Default Chart; charts are kept as views (named when first saved, then saved in place) and made by assistants over MCP (`list_charts`, `chart`, `save_chart`, recorded in Activity). Show SQL; full screen; zooming and a slider on every axis chart; the newest periods when there are more than are shown. A column can be read as another type (only what it can become), a decimal with its digits and places, charts fitted to the change. `oiql`, a prompt in `oikome sql` (also `oikome oiql` and `npm run oiql`). The acceptance workspace has two years of a household's spending, a five-year weather log and a smart plug's typed Iceberg readings, its file tables made when started by hand. Withdrawn: Perspective and the page under a looser policy; preset charts; the dimensions as a hidden drill path; "Compare By" and "Legend" (now pivots); column roles in the Analysis view; the More (⋯) menu; the grid of table facts. The prototype is frozen from 2026-11-26: design changes go into the app. Not built: a chart on Home, left for a later stage.
@@ -231,7 +238,7 @@ Issues are opened only for stages decided but not started that have decisions or
 
 ## Later phases
 
-Priorities are in the table above (2026-12-01), with the desktop app (#46) and iPhone app (#47) delivered on 2026-12-03; payments, plugins from others and teams are P2. Security mode (3.7), serving over WebDAV (3.13) and family (M9) are not planned (below).
+Priorities are in the table above (2026-12-01, updated 2026-12-07), with the desktop app (#46) and iPhone app (#47) delivered on 2026-12-03 and the platforms after Windows listed below it; payments, plugins from others and teams are P2. Security mode (3.7), serving over WebDAV (3.13) and family (M9) are not planned (below).
 
 ## Review gates
 

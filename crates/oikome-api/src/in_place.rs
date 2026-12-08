@@ -65,7 +65,7 @@ fn canonical_files(files: &[String], private: &Path) -> Result<Vec<std::path::Pa
     if files.is_empty() {
         return Err(ApiError::invalid("choose at least one file"));
     }
-    let private = std::fs::canonicalize(private).map_err(ApiError::internal)?;
+    let private = oikome_core::paths::canonical(private).map_err(ApiError::internal)?;
     files
         .iter()
         .map(|path| {
@@ -79,7 +79,7 @@ fn canonical_files(files: &[String], private: &Path) -> Result<Vec<std::path::Pa
             }
             let meta = std::fs::symlink_metadata(path)
                 .map_err(|e| ApiError::invalid(format!("{path} cannot be read: {e}")))?;
-            let file = std::fs::canonicalize(path)
+            let file = oikome_core::paths::canonical(path)
                 .map_err(|e| ApiError::invalid(format!("{path} cannot be read: {e}")))?;
             if !meta.file_type().is_file()
                 || !file.is_file()
@@ -608,7 +608,7 @@ impl Api {
                     LocationFormat::InPlace {
                         place: None, path, ..
                     } => {
-                        let root = std::fs::canonicalize(path).map_err(|e| {
+                        let root = oikome_core::paths::canonical(path).map_err(|e| {
                             ApiError::invalid(format!("this folder cannot be reached: {e}"))
                         })?;
                         let within = req.folder.unwrap_or_default();
@@ -617,9 +617,10 @@ impl Api {
                                 "choose a folder inside this collection",
                             ));
                         }
-                        let folder = std::fs::canonicalize(root.join(within)).map_err(|e| {
-                            ApiError::invalid(format!("this folder cannot be reached: {e}"))
-                        })?;
+                        let folder =
+                            oikome_core::paths::canonical(root.join(within)).map_err(|e| {
+                                ApiError::invalid(format!("this folder cannot be reached: {e}"))
+                            })?;
                         if !folder.starts_with(&root) || !folder.is_dir() {
                             return Err(ApiError::invalid(
                                 "choose a folder inside this collection",
@@ -938,7 +939,7 @@ impl Api {
                 if !given.is_absolute() {
                     return Err(ApiError::invalid("choose a folder on this computer"));
                 }
-                let root = given.canonicalize().map_err(|e| {
+                let root = oikome_core::paths::canonical(given).map_err(|e| {
                     ApiError::invalid(format!("{} cannot be read: {e}", given.display()))
                 })?;
                 if !root.is_dir()
@@ -969,8 +970,7 @@ impl Api {
         if !given.is_absolute() {
             return Err(ApiError::invalid("choose a folder on this computer"));
         }
-        let folder = given
-            .canonicalize()
+        let folder = oikome_core::paths::canonical(given)
             .map_err(|e| ApiError::invalid(format!("{} cannot be read: {e}", given.display())))?;
         if !folder.is_dir()
             || folder.starts_with(self.catalog.oikome_dir())
@@ -1175,7 +1175,7 @@ impl Api {
                 if !given.is_absolute() {
                     return Err(ApiError::invalid("choose a folder on this computer"));
                 }
-                let folder = given.canonicalize().map_err(|e| {
+                let folder = oikome_core::paths::canonical(given).map_err(|e| {
                     ApiError::invalid(format!("{} cannot be read: {e}", given.display()))
                 })?;
                 let name = folder
@@ -1251,8 +1251,7 @@ impl Api {
             return Ok(added.mount.clone().unwrap_or_default());
         }
         if place.is_none() {
-            let own = Path::new(path)
-                .canonicalize()
+            let own = oikome_core::paths::canonical(path)
                 .ok()
                 .and_then(|root| file.strip_prefix(root).ok().map(Path::to_path_buf));
             if let Some(own) = own {
@@ -1771,6 +1770,7 @@ impl Api {
             if let Ok(space) = self.catalog.get_space(&name) {
                 let location = self.catalog.get_location(&space.location)?;
                 session.drop_space(&name).await?;
+                self.engines.close_sqlite(&name);
                 if let Ok(file) = self.catalog.sqlite_path(&location) {
                     for suffix in ["", "-wal", "-shm"] {
                         let mut path = file.clone().into_os_string();

@@ -16,6 +16,10 @@
 //! serving the data directory, or the bundled one started as a background
 //! service of its own. The shell knows it only as any other client does:
 //! by its lock file and login link under `.oikome/`, and loopback HTTP.
+//!
+//! macOS stops it with SIGTERM; Windows, which has no signals, sets its stop
+//! event (`oikome_server::runtime::stop_event_name`). Either way it stops
+//! cleanly, and is killed if it has not after [`STOP_TIMEOUT`].
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -171,12 +175,14 @@ pub struct Service {
     session: Option<String>,
 }
 
-/// The data directory: `OIKOME_ROOT`, as for the command line, or `~/Oikome`.
+/// The data directory: `OIKOME_ROOT`, as for the command line, or `Oikome`
+/// in the home folder (`~/Oikome`, `C:\Users\<name>\Oikome`).
 pub fn root() -> PathBuf {
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var_os("OIKOME_ROOT")
         .filter(|root| !root.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Oikome")))
+        .or_else(|| std::env::var_os(home).map(|home| PathBuf::from(home).join("Oikome")))
         .unwrap_or_else(|| PathBuf::from("Oikome"))
 }
 
@@ -338,14 +344,43 @@ impl Service {
         if !holds_lock {
             return;
         }
-        signal(self.pid, libc::SIGTERM);
+        request_stop(self.pid);
         let deadline = Instant::now() + STOP_TIMEOUT;
         while alive(self.pid) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
         if alive(self.pid) {
-            signal(self.pid, libc::SIGKILL);
+            kill(self.pid);
         }
+    }
+}
+
+/// Stop the data center serving `root`, whoever started it, and wait until
+/// it has ended: Windows cannot replace or delete a running program, so the
+/// installer runs this first (`--stop-data-center`).
+#[cfg(windows)]
+pub fn stop_running(root: &Path) {
+    let path = root.join(LOCK_FILE);
+    let Ok(file) = File::open(&path) else {
+        return;
+    };
+    if !locked(&file) {
+        return;
+    }
+    let pid = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<LockInfo>(&text).ok())
+        .map_or(0, |info| info.pid);
+    if pid == 0 {
+        return;
+    }
+    request_stop(pid);
+    let deadline = Instant::now() + STOP_TIMEOUT;
+    while alive(pid) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if alive(pid) {
+        kill(pid);
     }
 }
 
@@ -400,6 +435,35 @@ fn locked(file: &File) -> bool {
         return false;
     }
     std::io::Error::last_os_error().raw_os_error() == Some(libc::EWOULDBLOCK)
+}
+
+/// Where `oikome serve` takes its lock on Windows, past the file's content
+/// (`oikome_server::runtime::LOCK_OFFSET`): Windows locks are mandatory.
+#[cfg(windows)]
+const LOCK_OFFSET: u64 = 1 << 62;
+
+/// As on Unix: a shared lock on the byte `oikome serve` locks, for a moment.
+#[cfg(windows)]
+fn locked(file: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::ERROR_LOCK_VIOLATION;
+    use windows_sys::Win32::Storage::FileSystem::{
+        LockFileEx, UnlockFileEx, LOCKFILE_FAIL_IMMEDIATELY,
+    };
+    use windows_sys::Win32::System::IO::OVERLAPPED;
+
+    let handle = file.as_raw_handle();
+    let mut at = OVERLAPPED::default();
+    at.Anonymous.Anonymous.Offset = LOCK_OFFSET as u32;
+    at.Anonymous.Anonymous.OffsetHigh = (LOCK_OFFSET >> 32) as u32;
+    // SAFETY: the handle is open for the call and `at` lives through it;
+    // with LOCKFILE_FAIL_IMMEDIATELY the call returns at once.
+    if unsafe { LockFileEx(handle, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &mut at) } != 0 {
+        // SAFETY: as above; releases the lock just taken.
+        unsafe { UnlockFileEx(handle, 0, 1, 0, &mut at) };
+        return false;
+    }
+    std::io::Error::last_os_error().raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32)
 }
 
 fn loopback(web: &str) -> Option<SocketAddr> {
@@ -466,7 +530,7 @@ fn spawn(root: &Path, log: &Path) -> Result<(Child, u64), String> {
     let directory = exe
         .parent()
         .ok_or_else(|| "The app has no directory.".to_string())?;
-    let program = directory.join("oikome");
+    let program = directory.join(format!("oikome{}", std::env::consts::EXE_SUFFIX));
     let output = open_log(log)?;
     let log_from = output.metadata().map_or(0, |metadata| metadata.len());
     let mut command = Command::new(&program);
@@ -474,12 +538,18 @@ fn spawn(root: &Path, log: &Path) -> Result<(Child, u64), String> {
         .arg("--root")
         .arg(root)
         .args(["serve", "--web", "--desktop-shell"]);
-    // Inside the app the web build sits in Resources; elsewhere (a build in
-    // `target/`) the node takes it from OIKOME_WEB_ROOT.
-    if let Some(web) = directory
-        .parent()
-        .map(|contents| contents.join("Resources").join("web"))
-        .filter(|web| web.join("index.html").is_file())
+    // Inside the Mac app the web build sits in Resources, beside the
+    // Windows app's files in the folder it is installed in; elsewhere (a
+    // build in `target/`) the node takes it from OIKOME_WEB_ROOT.
+    if let Some(web) = [
+        directory
+            .parent()
+            .map(|contents| contents.join("Resources").join("web")),
+        Some(directory.join("web")),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|web| web.join("index.html").is_file())
     {
         command.arg("--web-root").arg(web);
     }
@@ -492,6 +562,15 @@ fn spawn(root: &Path, log: &Path) -> Result<(Child, u64), String> {
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
+    }
+    // No console window for it, and a process group of its own: Windows
+    // leaves it running when the shell ends.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
     let child = command
         .spawn()
@@ -544,6 +623,19 @@ fn without_web(root: &Path, info: &LockInfo) -> String {
     )
 }
 
+/// Ask the process `pid` to stop cleanly: SIGTERM, which the node takes as
+/// Ctrl-C.
+#[cfg(unix)]
+fn request_stop(pid: u32) {
+    signal(pid, libc::SIGTERM);
+}
+
+#[cfg(unix)]
+fn kill(pid: u32) {
+    signal(pid, libc::SIGKILL);
+}
+
+#[cfg(unix)]
 fn signal(pid: u32, signal: libc::c_int) {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return;
@@ -555,6 +647,7 @@ fn signal(pid: u32, signal: libc::c_int) {
     }
 }
 
+#[cfg(unix)]
 fn alive(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;
@@ -565,9 +658,76 @@ fn alive(pid: u32) -> bool {
             || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
 }
 
-/// SIGTERM, which the node takes as Ctrl-C, then a kill after the timeout.
+/// `text` as a null-terminated UTF-16 string.
+#[cfg(windows)]
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Ask the node with process id `pid` to stop cleanly: set its stop event
+/// (`oikome_server::runtime::stop_event_name`). A process without one is
+/// left to the kill after the timeout.
+#[cfg(windows)]
+fn request_stop(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+    let name = wide(&format!(r"Local\oikome-stop-{pid}"));
+    // SAFETY: `name` is null-terminated; the handle is closed below.
+    let event = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
+    if event.is_null() {
+        return;
+    }
+    // SAFETY: `event` was opened above with the right to set it.
+    unsafe {
+        SetEvent(event);
+        CloseHandle(event);
+    }
+}
+
+#[cfg(windows)]
+fn kill(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    // SAFETY: the handle is closed below.
+    let process = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+    if process.is_null() {
+        return;
+    }
+    // SAFETY: `process` was opened above with the right to end it.
+    unsafe {
+        TerminateProcess(process, 1);
+        CloseHandle(process);
+    }
+}
+
+#[cfg(windows)]
+fn alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    };
+    // SAFETY: the handle is closed below.
+    let process = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        )
+    };
+    if process.is_null() {
+        // One this account may not open still exists.
+        return std::io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
+    }
+    // SAFETY: `process` was opened above with the right to wait on it.
+    let running = unsafe { WaitForSingleObject(process, 0) } == WAIT_TIMEOUT;
+    // SAFETY: as above.
+    unsafe { CloseHandle(process) };
+    running
+}
+
+/// A clean stop, then a kill after the timeout.
 fn stop_child(child: &mut Child) {
-    signal(child.id(), libc::SIGTERM);
+    request_stop(child.id());
     let deadline = Instant::now() + STOP_TIMEOUT;
     while Instant::now() < deadline {
         if !matches!(child.try_wait(), Ok(None)) {
@@ -605,7 +765,10 @@ mod tests {
         let mut file = OpenOptions::new().append(true).open(&log).unwrap();
         writeln!(file, "INFO starting").unwrap();
         writeln!(file, "error: Address already in use (os error 48)").unwrap();
+        #[cfg(unix)]
         let status = Command::new("/usr/bin/false").status().unwrap();
+        #[cfg(windows)]
+        let status = Command::new("cmd").args(["/C", "exit 1"]).status().unwrap();
         let message = failure(&log, from, status);
         assert!(
             message.starts_with("Address already in use (os error 48)"),

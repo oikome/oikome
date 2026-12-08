@@ -517,8 +517,13 @@ mod tests {
         ] {
             assert!(validate_webdav_endpoint(bad).is_err(), "{bad}");
         }
-        validate_folder("/Volumes/nas/oikome").unwrap();
-        for bad in ["relative", "/a/../b", "/a/./b"] {
+        // Absolute as this system writes paths: Windows's start with a drive.
+        #[cfg(not(windows))]
+        let (folder, bad_folders) = ("/Volumes/nas/oikome", ["relative", "/a/../b", "/a/./b"]);
+        #[cfg(windows)]
+        let (folder, bad_folders) = (r"Z:\nas\oikome", ["relative", r"C:\a\..\b", r"C:\a\.\b"]);
+        validate_folder(folder).unwrap();
+        for bad in bad_folders {
             assert!(validate_folder(bad).is_err(), "{bad}");
         }
     }

@@ -25,7 +25,8 @@
 //! Only the serving process holds the peer-to-peer connections. Other
 //! processes of the node (`oikome sql`) borrow them through a socket in the
 //! node's directory that only the owner can open ([`serve_peer_socket`],
-//! [`SocketDialer`]).
+//! [`SocketDialer`]); on Windows, through a named pipe only the owner's
+//! account can open, which a file at the socket's path names.
 
 use std::fmt;
 use std::io;
@@ -193,40 +194,24 @@ impl PeerDialer for SocketDialer {
         let path = self.path.clone();
         let line = format!("{peer}\n");
         Box::pin(async move {
-            let socket = tokio::net::UnixStream::connect(&path).await.map_err(|e| {
-                io::Error::new(
-                    e.kind(),
-                    format!(
-                        "the node isn't serving, so it can't reach peers on other networks ({e})"
-                    ),
-                )
-            })?;
-            let mut socket = BufReader::new(socket);
-            socket.get_mut().write_all(line.as_bytes()).await?;
-            let mut answer = String::new();
-            tokio::time::timeout(
-                DIAL_TIMEOUT + Duration::from_secs(5),
-                (&mut socket)
-                    .take(MAX_SOCKET_LINE as u64)
-                    .read_line(&mut answer),
-            )
-            .await
-            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no answer from the node"))??;
-            match answer.trim_end().strip_prefix("err ") {
-                None if answer.trim_end() == "ok" => Ok(Box::new(socket) as PeerIo),
-                Some(message) => Err(io::Error::new(
-                    io::ErrorKind::NotConnected,
-                    message.to_string(),
-                )),
-                None => Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "an unexpected answer from the node",
-                )),
-            }
+            let socket = tokio::net::UnixStream::connect(&path)
+                .await
+                .map_err(not_serving)?;
+            ask_for_peer(socket, line).await
         })
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    fn open(&self, peer: &Did) -> BoxFuture<'static, io::Result<PeerIo>> {
+        let path = self.path.clone();
+        let line = format!("{peer}\n");
+        Box::pin(async move {
+            let pipe = connect_pipe(&path).await.map_err(not_serving)?;
+            ask_for_peer(pipe, line).await
+        })
+    }
+
+    #[cfg(not(any(unix, windows)))]
     fn open(&self, _: &Did) -> BoxFuture<'static, io::Result<PeerIo>> {
         Box::pin(async {
             Err(io::Error::new(
@@ -234,6 +219,77 @@ impl PeerDialer for SocketDialer {
                 "reaching peers on other networks works from the serving process only here",
             ))
         })
+    }
+}
+
+#[cfg(any(unix, windows))]
+fn not_serving(e: io::Error) -> io::Error {
+    io::Error::new(
+        e.kind(),
+        format!("the node isn't serving, so it can't reach peers on other networks ({e})"),
+    )
+}
+
+/// Name `line`'s peer to the serving process over `socket`, then hand over
+/// the stream to that peer.
+#[cfg(any(unix, windows))]
+async fn ask_for_peer<S: PeerStream>(socket: S, line: String) -> io::Result<PeerIo> {
+    let mut socket = BufReader::new(socket);
+    socket.get_mut().write_all(line.as_bytes()).await?;
+    let mut answer = String::new();
+    tokio::time::timeout(
+        DIAL_TIMEOUT + Duration::from_secs(5),
+        (&mut socket)
+            .take(MAX_SOCKET_LINE as u64)
+            .read_line(&mut answer),
+    )
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no answer from the node"))??;
+    match answer.trim_end().strip_prefix("err ") {
+        None if answer.trim_end() == "ok" => Ok(Box::new(socket) as PeerIo),
+        Some(message) => Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            message.to_string(),
+        )),
+        None => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "an unexpected answer from the node",
+        )),
+    }
+}
+
+/// Windows has no Unix sockets to give tokio: the serving process takes a
+/// named pipe instead, and the file at [`peer_socket_path`] names it. The
+/// pipe lets in the account running the node only.
+#[cfg(windows)]
+const PIPE_PREFIX: &str = r"\\.\pipe\oikome-peers-";
+
+/// Open the pipe the file at `path` names, waiting a moment while every
+/// instance of it is busy.
+#[cfg(windows)]
+async fn connect_pipe(path: &Path) -> io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    use tokio::net::windows::named_pipe::ClientOptions;
+    // ERROR_PIPE_BUSY: the server has not made the next instance yet.
+    const PIPE_BUSY: i32 = 231;
+    let name = std::fs::read_to_string(path)?;
+    let name = name.trim();
+    if !name.starts_with(PIPE_PREFIX) || name.contains(['/', '\n']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} does not name an Oikome pipe", path.display()),
+        ));
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match ClientOptions::new().open(name) {
+            Err(e)
+                if e.raw_os_error() == Some(PIPE_BUSY)
+                    && tokio::time::Instant::now() < deadline =>
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            opened => return opened,
+        }
     }
 }
 
@@ -270,8 +326,54 @@ pub async fn serve_peer_socket(
     Ok(())
 }
 
-#[cfg(unix)]
-async fn proxy(socket: tokio::net::UnixStream, dialer: Arc<dyn PeerDialer>) -> io::Result<()> {
+/// As on Unix, over a named pipe that only the account running the node
+/// can open; the file at `path` names the pipe for the other processes.
+#[cfg(windows)]
+pub async fn serve_peer_socket(
+    path: &Path,
+    dialer: Arc<dyn PeerDialer>,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> io::Result<()> {
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let name = format!("{PIPE_PREFIX}{}-{nanos:x}", std::process::id());
+    let mut access = oikome_core::owner_only::Descriptor::current_user_only()?;
+    let mut create = |first: bool| {
+        let mut options = ServerOptions::new();
+        options
+            .first_pipe_instance(first)
+            .reject_remote_clients(true);
+        // SAFETY: the attributes and the descriptor they point to live in
+        // `access`, which outlives every call.
+        unsafe { options.create_with_security_attributes_raw(&name, access.attributes()) }
+    };
+    let mut server = create(true)?;
+    let temporary = path.with_extension("tmp");
+    std::fs::write(&temporary, &name)?;
+    std::fs::rename(&temporary, path)?;
+    tokio::pin!(shutdown);
+    loop {
+        tokio::select! {
+            connected = server.connect() => connected?,
+            () = &mut shutdown => break,
+        }
+        let pipe = std::mem::replace(&mut server, create(false)?);
+        let dialer = dialer.clone();
+        tokio::spawn(async move {
+            if let Err(e) = proxy(pipe, dialer).await {
+                tracing::debug!(error = %e, "a peer stream for another process ended");
+            }
+        });
+    }
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[cfg(any(unix, windows))]
+async fn proxy<S: PeerStream>(socket: S, dialer: Arc<dyn PeerDialer>) -> io::Result<()> {
     let mut socket = BufReader::new(socket);
     let mut line = String::new();
     (&mut socket)
@@ -341,7 +443,7 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[tokio::test]
     async fn other_processes_reach_peers_through_the_socket() {
         let unreachable = oikome_identity::NodeIdentity::from_seed(&[4; 32])
@@ -365,11 +467,18 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        #[cfg(windows)]
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .starts_with(PIPE_PREFIX));
 
         let peer = oikome_identity::NodeIdentity::from_seed(&[3; 32])
             .did()

@@ -693,6 +693,7 @@ export const ko: Strings = {
   palette: {
     title: "검색",
     open_: "전체 검색",
+    ctrl: "Ctrl",
     placeholder: "메모, 사진, 행 검색",
     placeholderIn: (c: string) => `${c}의 메모, 사진, 행 검색`,
     in_: (c: string) => `${c}에서`,
@@ -1392,6 +1393,7 @@ export const ko: Strings = {
       "Oikome는 라우터에 Oikome용 포트 하나만 열어 달라고 요청해요. Oikome의 페이지와 AI 어시스턴트는 이 컴퓨터에 머물러요.",
     desktopTitle: "데스크톱 앱",
     desktopBody: "이 Mac에 적용되는 설정이에요.",
+    desktopBodyOther: "이 컴퓨터에 적용되는 설정이에요.",
     desktopBackground: "창을 닫은 후에도 백그라운드에서 실행",
     desktopLaunchAtLogin: "로그인할 때 Oikome 시작",
     desktopInstallCli: "명령줄 도구 설치",

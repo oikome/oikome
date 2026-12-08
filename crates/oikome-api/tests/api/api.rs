@@ -1055,6 +1055,15 @@ async fn a_data_center_is_turned_back_to_a_backup_of_its_own_folder() {
     assert!(restored.files > 0);
     let root = n._dir.path().to_path_buf();
     let did = n.api.node_info(&OWNER, Empty {}).await.unwrap().did;
+    // Put in place as at the next start, the node closed first: Windows
+    // moves no file a database still holds open, as `ledger`'s SQLite is.
+    let Node {
+        _dir,
+        catalog,
+        engines,
+        api,
+    } = n;
+    drop((api, engines, catalog));
     assert!(apply_pending_restore(&root).unwrap());
     let catalog =
         Arc::new(OikomeCatalog::open(FileIO::new_with_fs(), root.to_str().unwrap()).unwrap());
@@ -1196,7 +1205,7 @@ async fn a_new_data_center_gets_examples_once() {
     let viewed = lisbon.in_place.as_ref().expect("viewed in place");
     assert!(viewed.place.is_none());
     assert!(
-        viewed.path.ends_with("Examples/lisbon-photos"),
+        std::path::Path::new(&viewed.path).ends_with("Examples/lisbon-photos"),
         "{}",
         viewed.path
     );
@@ -1416,7 +1425,7 @@ async fn a_folder_the_owner_picks_keeps_new_collections() {
     assert_eq!(added.name.as_deref(), Some("documents"));
     assert_eq!(added.label, "Documents");
     assert!(added.is_default);
-    assert!(added.place.ends_with("/Oikome"));
+    assert!(std::path::Path::new(&added.place).ends_with("Oikome"));
     assert!(picked.path().join("Oikome").is_dir());
 
     // The examples' files go into the picked folder; their collections,
@@ -1929,7 +1938,12 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
     assert_eq!(e.reason.as_deref(), Some("plugin_no_manifest"));
     assert_eq!(
         e.params.get("path").map(String::as_str),
-        Some(bad.path().canonicalize().unwrap().to_str().unwrap())
+        Some(
+            oikome_core::paths::canonical(bad.path())
+                .unwrap()
+                .to_str()
+                .unwrap()
+        )
     );
     std::fs::write(
         bad.path().join("oikome-plugin.json"),
@@ -4010,7 +4024,7 @@ async fn imported_files_become_a_new_local_folder_without_overwriting() {
     assert_eq!(place.files, 2);
     assert_eq!(
         std::path::PathBuf::from(place.path),
-        std::fs::canonicalize(root.join("Imports").join("imported")).unwrap()
+        oikome_core::paths::canonical(root.join("Imports").join("imported")).unwrap()
     );
     assert_eq!(
         std::fs::read_to_string(root.join("Imports/imported/note.md")).unwrap(),

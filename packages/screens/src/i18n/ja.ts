@@ -668,6 +668,7 @@ export const ja: Strings = {
   palette: {
     title: "検索",
     open_: "すべてを検索",
+    ctrl: "Ctrl",
     placeholder: "メモ、写真、行を検索",
     placeholderIn: (c: string) => `${c} のメモ、写真、行を検索`,
     in_: (c: string) => `${c} 内`,
@@ -1365,6 +1366,7 @@ export const ja: Strings = {
       "Oikome はルーターに Oikome 用のポートを 1 つだけ開くよう求めます。Oikome のページと AIアシスタントはこのコンピュータにとどまります。",
     desktopTitle: "デスクトップアプリ",
     desktopBody: "これらの設定はこの Mac に適用されます。",
+    desktopBodyOther: "これらの設定はこのコンピューターに適用されます。",
     desktopBackground: "ウインドウを閉じた後もバックグラウンドで実行",
     desktopLaunchAtLogin: "ログイン時に Oikome を起動",
     desktopInstallCli: "コマンドラインツールをインストール",

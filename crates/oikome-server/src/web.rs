@@ -242,7 +242,7 @@ impl WebApp {
     /// Serve the app's files from `root` (the `apps/web` build), which must
     /// hold an `index.html`.
     pub fn with_web_root(mut self, root: &Path) -> std::io::Result<Self> {
-        let root = root.canonicalize()?;
+        let root = oikome_core::paths::canonical(root)?;
         if !root.join("index.html").is_file() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
@@ -992,7 +992,7 @@ fn app_file(root: &Path, path: &str) -> Option<PathBuf> {
         }
         _ => root.join("index.html"),
     };
-    let file = file.canonicalize().ok()?;
+    let file = oikome_core::paths::canonical(file).ok()?;
     (file.starts_with(root) && file.is_file()).then_some(file)
 }
 
@@ -1216,7 +1216,7 @@ mod tests {
     #[test]
     fn app_files_stay_inside_the_root() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = oikome_core::paths::canonical(dir.path()).unwrap();
         std::fs::write(root.join("index.html"), "<!doctype html>").unwrap();
         std::fs::create_dir(root.join("assets")).unwrap();
         std::fs::write(root.join("assets/app-1a2b.js"), "").unwrap();

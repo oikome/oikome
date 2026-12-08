@@ -13,6 +13,7 @@ apps/mobile/dist/
 apps/mobile/public/
 apps/desktop/src-tauri/binaries/
 apps/desktop/src-tauri/icons/icon.png
+apps/desktop/src-tauri/icons/icon.ico
 apps/desktop/src-tauri/gen/schemas/
 e2e/harness/dist/
 e2e/test-results/

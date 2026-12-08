@@ -644,12 +644,12 @@ async fn credentials_given_to_the_node_stay_with_the_node() {
         .unwrap();
     n.sql("CREATE SPACE photos WITH STORAGE = 'nas'").await;
     // Only the secret store holds the password, readable by this user only.
-    let store = identity.path().join("storage_access.json");
     assert!(any_file_contains(identity.path(), nas.password.as_bytes()));
     assert!(!any_file_contains(n.dir.path(), nas.password.as_bytes()));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let store = identity.path().join("storage_access.json");
         assert_eq!(
             std::fs::metadata(&store).unwrap().permissions().mode() & 0o777,
             0o600

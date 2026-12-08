@@ -11,6 +11,7 @@ import { Button, Card, EmptyState, ErrorText, Icon, Menu, Status, ToastProvider 
 import type { IconName } from "@oikome/ui";
 import type { NodeClient, NodeInfo, StorageSummary } from "@oikome/client";
 import { collectionTitle } from "./covers";
+import { onApple } from "./desktop";
 import { folderOf, folderPath } from "./item";
 import { CapabilitiesProvider, ClientProvider, useClient, useLoad } from "./data";
 import { usedOfTotal } from "./format";
@@ -473,7 +474,7 @@ function Shell({
           <button type="button" className="screen-search" onClick={() => setSearching(true)}>
             <Icon name="search" />
             <span>{strings.palette.open_}</span>
-            <kbd>⌘K</kbd>
+            <kbd>{onApple() ? "⌘K" : `${strings.palette.ctrl}+K`}</kbd>
           </button>
           <nav className="screen-sidebar__nav" aria-label={strings.nav.label}>
             <NavList

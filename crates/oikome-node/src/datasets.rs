@@ -577,9 +577,9 @@ fn iceberg_local(path: &str, dir: &Path, cache: &Path) -> Result<DatasetRead, Se
         .ok_or_else(|| refused(path, "it has no metadata file"))?;
     let chain = chain(path, metadata, |rel| read_local(dir, rel))?;
     // Written here: every path in it is one of its own files already.
-    let written_here = std::fs::canonicalize(plain(&chain.location))
+    let written_here = oikome_core::paths::canonical(plain(&chain.location))
         .ok()
-        .zip(std::fs::canonicalize(dir).ok())
+        .zip(oikome_core::paths::canonical(dir).ok())
         .is_some_and(|(a, b)| a == b);
     let metadata = if written_here {
         dir.join(&chain.metadata)

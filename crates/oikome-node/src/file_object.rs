@@ -283,10 +283,19 @@ pub(crate) fn location_of(location: &Location, path: &str) -> (String, Option<St
             relative
         ))
     } else {
-        let full = PathBuf::from(root).join(relative);
-        Some(format!("file://{}", full.display()))
+        Some(file_uri(&PathBuf::from(root).join(relative)))
     };
     (storage, uri)
+}
+
+/// `path` on this computer as a `file://` URI. A Windows path is written
+/// with `/` after a third slash, as a URI's path is: `file:///C:/Users/…`.
+fn file_uri(path: &Path) -> String {
+    if cfg!(windows) {
+        format!("file:///{}", path.display().to_string().replace('\\', "/"))
+    } else {
+        format!("file://{}", path.display())
+    }
 }
 
 #[cfg(test)]

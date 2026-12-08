@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The shell's own words: the menu-bar menu and the native dialogs, in the
-//! system's language (the screens pick theirs in Settings). The screens'
-//! eight languages; any other is English.
+//! The shell's own words: the menu-bar (notification-area) menu and the
+//! native dialogs, in the system's language (the screens pick theirs in
+//! Settings). The screens' eight languages; any other is English.
 
 use std::sync::OnceLock;
 
@@ -219,8 +219,8 @@ fn locale_variable(name: &str) -> Option<String> {
         .filter(|value| !value.is_empty() && value != "C" && value != "POSIX")
 }
 
-/// The first of the languages picked in System Settings: an app opened from
-/// Finder or at login has no `LANG`.
+/// The first of the languages picked in System Settings (Settings on
+/// Windows): an app opened from Finder or at login has no `LANG`.
 fn system_language() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
@@ -235,7 +235,31 @@ fn system_language() -> Option<String> {
             .find(|line| !line.is_empty() && *line != "(" && *line != ")")
             .map(str::to_string)
     }
-    #[cfg(not(target_os = "macos"))]
+    // The display languages picked in Settings, first one first: an app
+    // opened from the Start menu has no `LANG` either.
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+        let mut count = 0_u32;
+        let mut buffer = [0_u16; 512];
+        let mut length = buffer.len() as u32;
+        // SAFETY: `buffer` holds `length` characters; the call writes
+        // null-separated names into it.
+        let read = unsafe {
+            GetUserPreferredUILanguages(
+                MUI_LANGUAGE_NAME,
+                &mut count,
+                buffer.as_mut_ptr(),
+                &mut length,
+            )
+        };
+        if read == 0 {
+            return None;
+        }
+        let end = buffer.iter().position(|&c| c == 0).unwrap_or(0);
+        Some(String::from_utf16_lossy(&buffer[..end])).filter(|tag| !tag.is_empty())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     None
 }
 

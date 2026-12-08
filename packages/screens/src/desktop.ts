@@ -3,6 +3,8 @@
 
 export type DesktopInfo = {
   version: string;
+  /** `macos` or `windows`. */
+  platform: string;
   background: boolean;
   launchAtLogin: boolean;
   cliInstalled: boolean;
@@ -20,6 +22,12 @@ declare global {
 
 function core() {
   return window.__TAURI__?.core;
+}
+
+/** Whether the device showing the page is an Apple one, whose keyboards
+ * have ⌘ where others have Ctrl. */
+export function onApple() {
+  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
 }
 
 /** The desktop app's window; the iPhone app has the Tauri bridge too. */

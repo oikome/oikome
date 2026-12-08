@@ -3089,17 +3089,33 @@ async fn search_finds_what_sources_bring_in() {
         .unwrap();
     assert_eq!(tables[0].key, vec!["path".to_string()]);
 
-    // Rows of a table, in the one collection asked for.
+    // Rows of a table, in the one collection asked for, each once: the
+    // eight brand deals of revenue.csv are its own rows, not again its text
+    // or the analysis table made of it.
     let found = n
         .api
         .search(&OWNER, search("brand deal", Some("tiktok-analytics")))
         .await
         .unwrap();
-    assert!(found.hits.len() >= 8, "{found:?}");
+    assert_eq!(found.hits.len(), 8, "{found:?}");
     assert!(found
         .hits
         .iter()
-        .all(|h| h.collection == "tiktok-analytics"));
+        .all(|h| h.collection == "tiktok-analytics" && h.table == "revenue.csv"));
+    // A file is still found by its name.
+    let found = n
+        .api
+        .search(&OWNER, search("revenue", Some("tiktok-analytics")))
+        .await
+        .unwrap();
+    assert!(
+        found
+            .hits
+            .iter()
+            .any(|h| h.table == "files"
+                && h.key.as_deref() == Some(&["revenue.csv".to_string()][..])),
+        "{found:?}"
+    );
     // Everywhere: the note beside the rows.
     let found = n
         .api

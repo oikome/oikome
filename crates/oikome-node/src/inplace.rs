@@ -2782,6 +2782,7 @@ pub fn search(
                 key: Some(vec![path]),
                 texts,
                 score: ranked.then(|| r.get::<_, f64>(4)).transpose()?,
+                source_file: None,
             })
         })
         .map_err(sql)?;

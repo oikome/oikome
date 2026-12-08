@@ -17,7 +17,9 @@
 //! with an excerpt of each row and where the words are in it; `read_row`
 //! opens one row of a hit by its key.
 
-use oikome_catalog::Space;
+use std::collections::{BTreeMap, BTreeSet};
+
+use oikome_catalog::{LocationFormat, Space};
 use oikome_core::SpaceKind;
 use oikome_node::{OikomeSession, QueryResult, SearchMatch};
 
@@ -176,6 +178,69 @@ fn hit_of(collection: String, found: SearchMatch, terms: &[String]) -> SearchHit
     }
 }
 
+/// Each row of a data file once. A folder viewed in place finds a data
+/// file's rows up to three ways: the file's text in its index, the file read
+/// as a table (named after the whole file), and the analysis table made of
+/// it, whose rows name their file (`_source_file`). The file's own rows are
+/// kept; an analysis table's row is left out when its file's own rows were
+/// found, and the file's text when its rows were, unless its name has every
+/// word. A file whose words only meet across rows is still found as a file.
+/// `analysed` holds, for each folder viewed in place, its analysis tables
+/// made of files.
+fn once_per_row(
+    found: Vec<(String, SearchMatch)>,
+    analysed: &BTreeMap<String, BTreeSet<String>>,
+    terms: &[String],
+) -> Vec<(String, SearchMatch)> {
+    let files = oikome_node::inplace::FILES;
+    let is_analysis =
+        |space: &str, m: &SearchMatch| analysed.get(space).is_some_and(|t| t.contains(&m.table));
+    // Files whose own rows were found: a table that is neither the index
+    // nor an analysis table is a data file read where it is, by its name.
+    let own: BTreeSet<(String, String)> = found
+        .iter()
+        .filter(|(space, m)| {
+            analysed.contains_key(space) && m.table != files && !is_analysis(space, m)
+        })
+        .map(|(space, m)| (space.clone(), m.table.clone()))
+        .collect();
+    let found: Vec<(String, SearchMatch)> = found
+        .into_iter()
+        .filter(|(space, m)| {
+            !(is_analysis(space, m)
+                && m.source_file
+                    .as_ref()
+                    .is_some_and(|path| own.contains(&(space.clone(), path.clone()))))
+        })
+        .collect();
+    let mut rows = own;
+    rows.extend(
+        found
+            .iter()
+            .filter(|(space, m)| is_analysis(space, m))
+            .filter_map(|(space, m)| m.source_file.clone().map(|path| (space.clone(), path))),
+    );
+    let named = |m: &SearchMatch| {
+        m.texts.iter().any(|(column, name)| {
+            let name: Vec<char> = name.chars().collect();
+            column == "name"
+                && terms
+                    .iter()
+                    .all(|t| !find_all(&name, std::slice::from_ref(t)).is_empty())
+        })
+    };
+    found
+        .into_iter()
+        .filter(|(space, m)| {
+            let path = m.key.as_ref().and_then(|k| k.first());
+            !(analysed.contains_key(space)
+                && m.table == files
+                && path.is_some_and(|p| rows.contains(&(space.clone(), p.clone())))
+                && !named(m))
+        })
+        .collect()
+}
+
 impl Api {
     /// Search the owner's collections, or one of them, for rows with every
     /// word of the query in their text, best first. Collections shared with
@@ -213,7 +278,15 @@ impl Api {
             return results;
         }
         let mut found: Vec<(String, SearchMatch)> = Vec::new();
+        let mut analysed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for space in spaces {
+            let in_place = self
+                .catalog
+                .get_location(&space.location)
+                .is_ok_and(|l| matches!(l.format, LocationFormat::InPlace { .. }));
+            if in_place {
+                analysed.insert(space.name.clone(), self.analysis_of_files(&space.name));
+            }
             if space.kind == SpaceKind::Remote {
                 results.skipped.push(SearchSkipped {
                     collection: space.name,
@@ -234,6 +307,7 @@ impl Api {
                 }
             }
         }
+        let mut found = once_per_row(found, &analysed, terms);
         // Ranked hits (BM25, lower is better) first, then the rest in the
         // order their collections gave them.
         found.sort_by(|(_, a), (_, b)| match (a.score, b.score) {
@@ -301,6 +375,7 @@ mod tests {
                 ("note".into(), "🙂 Coffee at the\n Café Brasileira".into()),
             ],
             score: None,
+            source_file: None,
         };
         let hit = hit_of("notes".into(), found, &["cafe".into()]);
         assert_eq!(hit.column, "note");
@@ -323,6 +398,7 @@ mod tests {
                 ),
             ],
             score: Some(-1.0),
+            source_file: None,
         };
         let hit = hit_of("lisbon-photos".into(), found, &["belem".into()]);
         assert_eq!(hit.column, "title");
@@ -342,6 +418,7 @@ mod tests {
                 ),
             ],
             score: Some(-1.0),
+            source_file: None,
         };
         let hit = hit_of("guide".into(), found, &["welcome".into()]);
         assert_eq!(hit.column, "note");
@@ -356,6 +433,7 @@ mod tests {
             key: None,
             texts: vec![("note".into(), text)],
             score: Some(-1.0),
+            source_file: None,
         };
         let hit = hit_of("notes".into(), found, &["needle".into()]);
         assert!(hit.excerpt.starts_with('…') && hit.excerpt.ends_with('…'));

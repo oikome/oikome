@@ -9,7 +9,8 @@
 // is, and each goes in one of two places, as in Tableau or Power BI: along
 // (a chart's axis, a table's rows), the time first at its grain, then the
 // others; or across, pivoted (a chart's colour, a table's columns: one for
-// each value). A pie or a treemap has only its slices. The time keeps its
+// each value). A pie, a treemap or a funnel has only its slices: a funnel's
+// stages are its dimension's values or, with none, its metrics. The time keeps its
 // own order; its range is a filter; an order by a metric and a number of
 // groups are for the dimensions. A click on a group zooms a period into its next grain or
 // breaks the group down by another column: either is an edit of the
@@ -79,7 +80,7 @@ import type { Drawing } from "../chartDraw";
 
 const x = strings.explorer;
 
-const CHARTS: ChartKind[] = ["table", "column", "bar", "line", "area", "pie", "treemap"];
+const CHARTS: ChartKind[] = ["table", "column", "bar", "line", "area", "pie", "treemap", "funnel"];
 const GRAINS: DateGrain[] = ["year", "quarter", "month", "week", "day"];
 /** A timestamp's grains, finer than a day. */
 const TIMES_OF_DAY: DateGrain[] = ["hour", "minute", "second"];
@@ -104,11 +105,11 @@ const OFFERED = 500;
 /** The chart being made with + New Chart, not saved yet. */
 const UNTITLED = "untitled";
 /** A chart whose groups are its slices, with nothing laid across them. */
-const sliced = (chart: ChartKind) => chart === "pie" || chart === "treemap";
+const sliced = (chart: ChartKind) => chart === "pie" || chart === "treemap" || chart === "funnel";
 /** Where dimensions go, as the chart names the place: along it, and across it (none for slices). */
 function placesOf(chart: ChartKind): { along: string; across?: string; acrossNote?: string } {
   if (chart === "table") return { along: x.rows, across: x.columns, acrossNote: x.columnsNote };
-  if (sliced(chart)) return { along: chart === "pie" ? x.slices : x.tiles };
+  if (sliced(chart)) return { along: chart === "pie" ? x.slices : chart === "funnel" ? x.stages : x.tiles };
   return { along: chart === "bar" ? x.yAxis : x.xAxis, across: x.color, acrossNote: x.colorNote };
 }
 
@@ -215,8 +216,8 @@ function comparisonOf(show: MetricShow | null | undefined): { against: Against; 
  * by the day, the day before, the same day a week, a month and a year
  * before; by the week, month or quarter, the one before and the same one a
  * year before; by the year, the year before. A day is the finest: none by
- * the hour or finer, none without the time along, none on a pie or a
- * treemap.
+ * the hour or finer, none without the time along, none on a pie, a
+ * treemap or a funnel.
  */
 function comparisonsFor(spec: ChartSpec): Against[] {
   if (!spec.time || sliced(spec.chart)) return [];
@@ -740,7 +741,8 @@ export function DrillPath({ steps, onBack }: { steps: { label: string }[]; onBac
 
 /**
  * A description made whole: an order and a number for what is along; rows
- * counted when grouped; a pie's or a treemap's pivots among its slices.
+ * counted when grouped; a pie's, a treemap's or a funnel's pivots among its
+ * slices.
  */
 export function settle(made: ChartSpec): ChartSpec {
   const next = { ...made };

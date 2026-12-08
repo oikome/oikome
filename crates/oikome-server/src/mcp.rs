@@ -624,7 +624,7 @@ fn chart_spec_schema() -> Value {
         "type": "object",
         "description": "A chart, described. The rows are grouped by the time at its grain and every dimension together; the groups are in the time's own order unless sort orders them (by metrics or columns along, rule by rule), and limit (1000 when left out) cuts them. To look into a period, filter on it (period) and choose a finer grain; to break a group down, filter on its values and group by another column.",
         "properties": {
-            "chart": { "enum": ["table", "column", "bar", "line", "area", "pie", "treemap"], "description": "How the owner sees it drawn." },
+            "chart": { "enum": ["table", "column", "bar", "line", "area", "pie", "treemap", "funnel"], "description": "How the owner sees it drawn. A funnel's stages are the values of its one dimension (its first metric, the largest first) or, with no dimension, its metrics in their order." },
             "time": {
                 "type": "object",
                 "description": "The chart's time: a column of time (a date or a timestamp), at a grain, over a range. Its grain is how finely time is seen, not another dimension.",

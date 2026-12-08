@@ -50,7 +50,7 @@ export interface HomeChartAnalysis {
 export function homeChartWidth(chart: HomeChart): number {
   try {
     const spec = chartOf(JSON.parse(chart.config));
-    return spec?.chart === "pie" || spec?.chart === "treemap" ? 4 : 6;
+    return spec?.chart === "pie" || spec?.chart === "treemap" || spec?.chart === "funnel" ? 4 : 6;
   } catch {
     return 6;
   }
@@ -181,7 +181,7 @@ export function HomeChartCard({
   const rowCount = result?.rows?.rows.length ?? result?.groups.length ?? 0;
   const moreRows = spec?.chart === "table" ? Math.max(0, rowCount - TABLE_ROWS) : 0;
   // Only the marks drawn are cut to what fits; a table says how many rows are left.
-  const clipped = axis && drawing && !["line", "area", "pie", "treemap"].includes(drawing.kind) && axis.labels.length > SEEN;
+  const clipped = axis && drawing && !["line", "area", "pie", "treemap", "funnel"].includes(drawing.kind) && axis.labels.length > SEEN;
   const facts = result && table
     ? [
         result.matched === table.rows ? undefined : x.matched(result.matched, table.rows),

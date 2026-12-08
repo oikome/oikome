@@ -3,18 +3,19 @@
 //
 // Drawing a chart's result with ECharts (Apache-2.0). Loaded on demand, when
 // an Analysis view first shows a chart. Only the pieces used are bundled
-// (bars, lines, pie, treemap; axes, legend, tooltip, zooming along the axis;
+// (bars, lines, pie, treemap, funnel; axes, legend, tooltip, zooming along the axis;
 // the canvas renderer). It
 // draws what the node computed and nothing else: no data is fetched or
 // totalled here. ECharts needs no script from strings, no WebAssembly and no
 // workers, so it runs under the app's own policy.
 
 import * as echarts from "echarts/core";
-import { BarChart, LineChart, PieChart, TreemapChart } from "echarts/charts";
+import { BarChart, FunnelChart, LineChart, PieChart, TreemapChart } from "echarts/charts";
 import { DataZoomComponent, GraphicComponent, GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
+import { strings } from "./strings";
 
-echarts.use([BarChart, LineChart, PieChart, TreemapChart, DataZoomComponent, GraphicComponent, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
+echarts.use([BarChart, FunnelChart, LineChart, PieChart, TreemapChart, DataZoomComponent, GraphicComponent, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
 /** More groups than this along the axis, and a slider under it shows which part is seen (always on the whole screen). */
 const ZOOMED = 40;
@@ -23,7 +24,7 @@ const SEEN = 120;
 
 /** What to draw: the groups along the axis, and a value of each for every series. */
 export interface Drawing {
-  kind: "column" | "bar" | "line" | "area" | "pie" | "treemap";
+  kind: "column" | "bar" | "line" | "area" | "pie" | "treemap" | "funnel";
   groups: string[];
   /** Each series' values, and how they are written when not as `format` writes them (a share as a percentage). */
   series: {
@@ -60,6 +61,14 @@ const PALETTES: Record<string, string[]> = {
   ink: ["#141310", "#8b8a86", "#c9c8c4", "#4a4944", "#e2e1dd", "#6f6e6a", "#a7a6a2", "#2f2e2a"],
   bold: ["#ff3d81", "#3ddc97", "#ffd23f", "#c8a2ff", "#ff6b5e", "#111111"],
 };
+
+/** The words a funnel's tooltip says. */
+const words = strings.explorer;
+
+/** Text made safe to put in a tooltip's HTML. */
+function escaped(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
 
 /** A round step for about `parts` intervals over `span`: 1, 2, 2.5 or 5 times a power of ten. */
 function niceStep(span: number, parts: number, whole: boolean): number {
@@ -171,6 +180,70 @@ function option(drawing: Drawing, host: HTMLElement): echarts.EChartsCoreOption 
           data: drawing.groups
             .map((name, i) => ({ name, value: Math.max(first?.values[i] ?? 0, 0), group: i }))
             .filter((item) => item.value > 0),
+        },
+      ],
+    };
+  }
+  // A funnel, as Quick BI draws one: with a dimension, each of its values a
+  // stage of the first series, the largest first; with none, each metric a
+  // stage, in the order they were chosen. Each stage says its share of the
+  // first; its tooltip, also its share of the stage before.
+  if (drawing.kind === "funnel") {
+    const byMetric = drawing.groups.length <= 1 && drawing.series.length > 1;
+    const stages = (
+      byMetric
+        ? drawing.series.map((series) => ({ name: series.name, value: series.values[0] ?? 0, format: formatOf(series), group: undefined }))
+        : drawing.groups
+            .map((name, i) => ({ name, value: drawing.series[0]?.values[i] ?? 0, format: formatOf(drawing.series[0]), group: i as number | undefined }))
+            .sort((a, b) => b.value - a.value)
+    ).filter((stage) => stage.value > 0);
+    const largest = Math.max(0, ...stages.map((stage) => stage.value));
+    const share = (part: number, whole: number | undefined) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : undefined);
+    const ofFirst = (i: number) => share(stages[i]!.value, stages[0]?.value) ?? "–";
+    return {
+      ...common,
+      legend: { show: false },
+      tooltip: {
+        ...tooltip,
+        trigger: "item",
+        formatter: (p: { dataIndex: number; marker: string }) => {
+          const stage = stages[p.dataIndex];
+          if (!stage) return "";
+          const before = p.dataIndex > 0 ? share(stage.value, stages[p.dataIndex - 1]?.value) : undefined;
+          const lines = [stage.format(stage.value), words.ofFirstStage(ofFirst(p.dataIndex)), ...(before ? [words.ofStageBefore(before)] : [])];
+          return `${p.marker}${escaped(stage.name)}<br/>${lines.map(escaped).join("<br/>")}`;
+        },
+      },
+      series: [
+        {
+          type: "funnel",
+          name: byMetric ? undefined : drawing.series[0]?.name,
+          left: "2%",
+          top: 8,
+          bottom: 8,
+          width: "58%",
+          min: 0,
+          max: largest || 1,
+          // A stage far smaller than the first still shows.
+          minSize: "12%",
+          maxSize: "100%",
+          sort: "none",
+          gap: 2,
+          cursor: !byMetric && drawing.onPick ? "pointer" : "default",
+          itemStyle: { borderColor: token("--raised", "#ffffff"), borderWidth: theme === "bold" ? 2 : 1 },
+          label: {
+            position: "right",
+            fontFamily: style.fontFamily,
+            fontSize: 12,
+            color: ink,
+            formatter: (p: { dataIndex: number }) => {
+              const stage = stages[p.dataIndex];
+              return stage ? `${stage.name}\n${stage.format(stage.value)} · ${ofFirst(p.dataIndex)}` : "";
+            },
+          },
+          labelLine: { length: 12, lineStyle: { color: rule } },
+          labelLayout: { hideOverlap: true },
+          data: stages.map((stage) => ({ name: stage.name, value: stage.value, ...(stage.group === undefined ? {} : { group: stage.group }) })),
         },
       ],
     };
@@ -333,7 +406,7 @@ export function mount(host: HTMLElement): { draw(drawing: Drawing): void; dispos
   });
   chart.getZr().on("click", (event) => {
     const kind = shown?.kind;
-    if (!shown?.onPick || kind === "pie" || kind === "treemap") return;
+    if (!shown?.onPick || kind === "pie" || kind === "treemap" || kind === "funnel") return;
     const at = [event.offsetX, event.offsetY];
     if (!chart.containPixel({ gridIndex: 0 }, at)) return;
     const [x, y] = chart.convertFromPixel({ gridIndex: 0 }, at) as number[];
@@ -342,7 +415,7 @@ export function mount(host: HTMLElement): { draw(drawing: Drawing): void; dispos
   });
   // A hand over what drills in.
   chart.getZr().on("mousemove", (event) => {
-    if (shown?.kind === "pie" || shown?.kind === "treemap") return;
+    if (shown?.kind === "pie" || shown?.kind === "treemap" || shown?.kind === "funnel") return;
     const over = Boolean(shown?.onPick) && chart.containPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY]);
     chart.getZr().setCursorStyle(over ? "pointer" : "default");
   });

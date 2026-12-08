@@ -1045,6 +1045,13 @@ export const zhHant: Strings = {
     share: "分享",
     needContact: "請先新增聯絡人：分享的對象是你認識的人。",
     needCollection: "請先建立資料庫。",
+    sending: "正在傳送…",
+    sentTitle: (name: string) => `已傳給 ${name}`,
+    sentBody: (name: string, space: string) =>
+      `邀請已在 ${name} 的 Oikome 裡等待。對方接受後，${space} 會出現在「分享給你的」裡。`,
+    notReached: (name: string) =>
+      `目前連不上 ${name} 的 Oikome，請用其他方式把這個邀請碼傳給對方，例如訊息或電子郵件。`,
+    waitingAccept: "對方尚未接受",
     inviteTitle: (name: string) => `把這個邀請碼傳給 ${name}`,
     inviteBody: (name: string, space: string) =>
       `用任何方式傳給 ${name} 都可以。對方在 Oikome 中加入後，${space} 會出現在「分享給你的」裡。只有 ${name} 的資料中心能使用它，而且只會顯示這一次。`,
@@ -1054,6 +1061,9 @@ export const zhHant: Strings = {
     inviteCodeRequired: "請貼上對方傳給你的邀請碼。",
     addInviteYes: "加入邀請",
     invitesLabel: "邀請",
+    invitesWaiting: (n: number) => `${num(n)} 個邀請等待處理`,
+    newInvites: (n: number) => `${num(n)} 個新邀請`,
+    viewInvites: "查看",
     invitedYou: (from: string, space: string) => `${from} 邀請你查看「${space}」`,
     inviteEnded: (from: string, space: string) => `${from} 分享「${space}」的邀請已結束`,
     inviteEndedBody: "請對方再分享一次。",
@@ -1100,6 +1110,10 @@ export const zhHant: Strings = {
     lendCodesTitle: (names: string[]) => (names.length === 1 ? `把這個邀請碼傳給 ${names[0]}` : "傳送這些邀請碼"),
     lendCodesBody:
       "對方在 Oikome 的「分享」中加入後，就能在這些限制內使用這台電腦。每個邀請碼只適用於對應的人，而且只會顯示這一次。",
+    lendSentTitle: (names: string[]) => (names.length === 1 ? `已傳給 ${names[0]}` : "邀請已送出"),
+    lendSentBody: "邀請已在對方的 Oikome 裡等待。對方接受後，就能在這些限制內使用這台電腦。",
+    lendSentTo: (name: string) => `已傳到 ${name} 的 Oikome。`,
+    lendNotReached: "目前連不上這些資料中心，請用其他方式把各自的邀請碼傳給對方，例如訊息或電子郵件。",
     borrowedTitle: (name: string) => `${name} 的電腦`,
     lendsYouMeta: (parts: string[]) => `借給你：${parts.join(" · ")}`,
     borrowStatus: {
@@ -1236,6 +1250,11 @@ export const zhHant: Strings = {
     pluginNetworkRefused: (who: string, domain: string, reason: string) => `${who} · 連接 ${domain} 遭拒（${reason}）`,
     pluginNetworkFailed: (who: string, domain: string, reason: string) => `${who} · 無法連接 ${domain}（${reason}）`,
     detailPluginNetwork: (who: string, domain: string) => `${who} 要求 Oikome 連接 ${domain}。只能存取已宣告並獲准的網站。這裡不顯示完整網址、查詢參數或憑證。`,
+    sentInvite: (who: string) => `${who} 傳來一個邀請`,
+    inviteTurnedAway: (who: string) => `${who} 傳來的邀請遭拒`,
+    detailInvite: (who: string) => `${who} 的資料中心送來一個邀請，可以在「分享」中接受或拒絕。`,
+    detailInviteRefused: (who: string) =>
+      `這裡只接收聯絡人送來的邀請，所以 ${who} 的邀請遭拒。對方可以改為把邀請碼傳給你。`,
     ranTask: (who: string) => `${who} 在這台電腦上執行了一項工作`,
     checkedLending: (who: string) => `${who} 查看了這台電腦是否出借給自己`,
     turnedAwayCompute: (who: string) => `${who} 使用這台電腦遭拒`,

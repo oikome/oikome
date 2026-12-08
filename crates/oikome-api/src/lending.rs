@@ -207,24 +207,31 @@ impl Api {
         let keys: Vec<String> = people.iter().map(|d| lend_key(d)).collect();
         self.reach_for(req.reach.filter(|_| req.on), &keys).await?;
         let record = self.address_record();
-        let invites = issued_to
-            .into_iter()
-            .map(|(did, token)| LendInvite {
-                name: self
-                    .catalog
-                    .get_contact(&did)
-                    .map(|c| c.name)
-                    .unwrap_or_default(),
-                invite: invite_code(
-                    &token,
-                    self.flight_url.as_deref(),
-                    &from,
-                    Some(lends),
-                    record.clone(),
-                ),
-                did,
-            })
-            .collect();
+        // Each handed to its contact's node when it can be reached (#37),
+        // all at once.
+        let invites = futures::future::join_all(issued_to.into_iter().map(|(did, token)| {
+            let invite = invite_code(
+                &token,
+                self.flight_url.as_deref(),
+                &from,
+                Some(lends),
+                record.clone(),
+            );
+            async move {
+                let delivered = self.deliver_invite(&did, &token, &invite).await;
+                LendInvite {
+                    name: self
+                        .catalog
+                        .get_contact(&did)
+                        .map(|c| c.name)
+                        .unwrap_or_default(),
+                    invite,
+                    delivered,
+                    did,
+                }
+            }
+        }))
+        .await;
         Ok(LendingSaved {
             lending: self.lending(caller, Empty {}).await?,
             invites,

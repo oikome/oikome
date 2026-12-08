@@ -36,10 +36,11 @@ use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 use tonic::Code;
 
 use crate::protocol::{
-    decode_device_reply, digest, ComputeMethod, ComputeRequest, DeviceCall, DeviceFailure,
-    DeviceReply, FetchFileRequest, SnapshotRequest, SnapshotResponse, ACTION_COMPUTE_METHODS,
-    ACTION_DEVICE, ACTION_FETCH_FILE, ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, DEVICE_PROTOCOL_VERSION,
-    HEADER_AUTH, HEADER_UCAN, METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_DEVICE,
+    decode_device_reply, digest, ComputeMethod, ComputeRequest, DeliverInviteRequest, DeviceCall,
+    DeviceFailure, DeviceReply, FetchFileRequest, SnapshotRequest, SnapshotResponse,
+    ACTION_COMPUTE_METHODS, ACTION_DELIVER_INVITE, ACTION_DEVICE, ACTION_FETCH_FILE,
+    ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, DEVICE_PROTOCOL_VERSION, HEADER_AUTH, HEADER_UCAN,
+    METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_DELIVER_INVITE, METHOD_DEVICE,
     METHOD_FETCH_FILE, METHOD_PAIR_DEVICE, METHOD_SNAPSHOT,
 };
 use crate::route::{PeerDialer, PeerRoute, RouteConnector, CONNECT_TIMEOUT, DIAL_TIMEOUT};
@@ -390,6 +391,22 @@ impl PeerClient {
             .ok_or_else(|| EngineError::Remote("empty compute_methods response".to_string()))?;
         serde_json::from_slice(&first)
             .map_err(|e| EngineError::Remote(format!("compute_methods response: {e}")))
+    }
+
+    /// Hand the peer an invite this node made for it: `code`, whose token
+    /// is the one this client presents. The peer keeps it waiting, or
+    /// refuses it (not a contact of its owner's, not for it).
+    pub async fn deliver_invite(&self, code: &str) -> Result<(), EngineError> {
+        let body = serde_json::to_vec(&DeliverInviteRequest {
+            code: code.to_string(),
+        })
+        .map_err(|e| EngineError::Remote(e.to_string()))?;
+        let mut results = self
+            .action(METHOD_DELIVER_INVITE, ACTION_DELIVER_INVITE, body)
+            .await?;
+        // Kept once the reply is read: an empty one is a yes too.
+        while results.try_next().await?.is_some() {}
+        Ok(())
     }
 
     /// Stream one data file of a snapshot. The caller checks size and hash.

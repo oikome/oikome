@@ -386,11 +386,18 @@ Tauri (tauri, tauri-build, @tauri-apps/cli; the desktop application shell)
   https://github.com/tauri-apps/tauri  -  MIT License or Apache License 2.0
   Copyright Tauri Programme within The Commons Conservancy
 
-Tauri official plugins (dialog, single-instance, autostart, updater and
-  window-state; native dialogs, one app instance, launch at login, updates and
-  the window's size and place)
+Tauri official plugins (dialog, single-instance, autostart, updater,
+  window-state and notification; native dialogs, one app instance, launch at
+  login, updates, the window's size and place, and the system notification
+  of an invite that arrives while the window is away)
   https://github.com/tauri-apps/plugins-workspace  -  MIT License or Apache License 2.0
   Copyright Tauri Programme within The Commons Conservancy
+
+notify-rust, mac-notification-sys and tauri-winrt-notification (the system
+  notifications the notification plugin shows on macOS and Windows)
+  https://github.com/hoodie/notify-rust, https://github.com/h4llow3En/mac-notification-sys,
+  https://github.com/tauri-apps/winrt-notification  -  MIT License or Apache License 2.0
+  Copyright the notify-rust, mac-notification-sys and winrt-notification contributors
 
 Servo CSS crates (cssparser, cssparser-macros, dtoa-short, selectors; used by
   tauri-build unmodified and only at compile time, not distributed in the app)

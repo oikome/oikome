@@ -64,11 +64,12 @@ use oikome_network::protocol::webrtc::{encode_reply, Envelope, ReplyHeader};
 use oikome_network::protocol::{
     digest, encode_stream, is_file_hash, is_identifier, parse_schema_payload, schema_payload,
     FetchFileRequest, ListTablesRequest, ListTablesResponse, QueryTicket, SnapshotRequest,
-    SnapshotResponse, ACTION_COMPUTE_METHODS, ACTION_DEVICE, ACTION_FETCH_FILE, ACTION_LIST_TABLES,
-    ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, FILE_CHUNK_BYTES, HEADER_AUTH, HEADER_UCAN, MAX_SQL_BYTES,
-    METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_DEVICE, METHOD_DO_GET, METHOD_FETCH_FILE,
-    METHOD_GET_SCHEMA, METHOD_LIST_TABLES, METHOD_PAIR_DEVICE, METHOD_PUBLIC_CHALLENGE,
-    METHOD_PUBLIC_QUERY, METHOD_PUBLIC_VERIFY, METHOD_SNAPSHOT,
+    SnapshotResponse, ACTION_COMPUTE_METHODS, ACTION_DELIVER_INVITE, ACTION_DEVICE,
+    ACTION_FETCH_FILE, ACTION_LIST_TABLES, ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, FILE_CHUNK_BYTES,
+    HEADER_AUTH, HEADER_UCAN, MAX_SQL_BYTES, METHOD_COMPUTE, METHOD_COMPUTE_METHODS,
+    METHOD_DELIVER_INVITE, METHOD_DEVICE, METHOD_DO_GET, METHOD_FETCH_FILE, METHOD_GET_SCHEMA,
+    METHOD_LIST_TABLES, METHOD_PAIR_DEVICE, METHOD_PUBLIC_CHALLENGE, METHOD_PUBLIC_QUERY,
+    METHOD_PUBLIC_VERIFY, METHOD_SNAPSHOT,
 };
 use oikome_node::access_log::entry_now;
 use oikome_node::snapshot::table_snapshot;
@@ -85,6 +86,7 @@ use crate::replay::{ReplayError, ReplayGuard};
 
 mod compute;
 mod device;
+mod invite;
 
 const DENIED: &str = "permission denied";
 const MAX_ACTION_BODY_BYTES: usize = 4096;
@@ -110,6 +112,8 @@ pub struct OikomeFlightService {
     replay: ReplayGuard,
     access_log: Option<AccessLog>,
     public_api: Option<Api>,
+    /// The node's API: for an owner's devices, and for invites contacts
+    /// deliver (#37).
     device_api: Option<Api>,
 }
 
@@ -942,6 +946,12 @@ impl FlightService for OikomeFlightService {
                 self.audit(entry, &result);
                 single_result(result?)
             }
+            ACTION_DELIVER_INVITE => {
+                let mut entry = entry_now(METHOD_DELIVER_INVITE);
+                let result = self.deliver_invite(&mut entry, request).await;
+                self.audit(entry, &result);
+                single_result(result?)
+            }
             ACTION_LIST_TABLES => {
                 let mut entry = entry_now(METHOD_LIST_TABLES);
                 let result = self.list_tables(&mut entry, request).await;
@@ -991,6 +1001,10 @@ impl FlightService for OikomeFlightService {
                 "Pair an owner's device with a one-time secret",
             ),
             action(ACTION_DEVICE, "Read-only API of an owner's paired device"),
+            action(
+                ACTION_DELIVER_INVITE,
+                "Hand a contact an invite made for it",
+            ),
             action(
                 ACTION_LIST_TABLES,
                 "Relations of a Space the caller may read",

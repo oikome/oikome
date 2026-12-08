@@ -38,6 +38,15 @@ pub struct Words {
     pub update_body: &'static str,
     pub restart: &'static str,
     pub later: &'static str,
+    /// The system notification of an invite that arrived while the window
+    /// was away, worded as the screens word it: who, and to which collection.
+    pub invited: fn(&str, &str) -> String,
+    /// Of an invite to use someone's computer.
+    pub lends: fn(&str) -> String,
+    /// Of several at once.
+    pub new_invites: fn(usize) -> String,
+    /// Under it: where they are answered.
+    pub invite_where: &'static str,
 }
 
 static EN: Words = Words {
@@ -58,6 +67,10 @@ static EN: Words = Words {
     update_body: "A new version of Oikome has been downloaded. Restart Oikome now to finish updating?",
     restart: "Restart",
     later: "Later",
+    invited: |from, space| format!("{from} invited you to \u{201c}{space}\u{201d}"),
+    lends: |from| format!("{from} lends you their computer"),
+    new_invites: |n| format!("{n} new invites"),
+    invite_where: "Accept or decline under Sharing.",
 };
 
 static ZH_HANS: Words = Words {
@@ -78,6 +91,10 @@ static ZH_HANS: Words = Words {
     update_body: "Oikome 的新版本已下载。现在重启 Oikome 以完成更新吗？",
     restart: "重启",
     later: "稍后",
+    invited: |from, space| format!("{from} 邀请你查看“{space}”"),
+    lends: |from| format!("{from} 把电脑借给你"),
+    new_invites: |n| format!("{n} 个新邀请"),
+    invite_where: "可以在“分享”中接受或拒绝。",
 };
 
 static ZH_HANT: Words = Words {
@@ -98,6 +115,10 @@ static ZH_HANT: Words = Words {
     update_body: "Oikome 的新版本已下載。現在重新啟動 Oikome 以完成更新嗎？",
     restart: "重新啟動",
     later: "稍後",
+    invited: |from, space| format!("{from} 邀請你查看「{space}」"),
+    lends: |from| format!("{from} 把電腦借給你"),
+    new_invites: |n| format!("{n} 個新邀請"),
+    invite_where: "可以在「分享」中接受或拒絕。",
 };
 
 static JA: Words = Words {
@@ -118,6 +139,10 @@ static JA: Words = Words {
     update_body: "Oikome の新しいバージョンをダウンロードしました。今すぐ Oikome を再起動してアップデートを完了しますか？",
     restart: "再起動",
     later: "後で",
+    invited: |from, space| format!("{from} が「{space}」に招待しています"),
+    lends: |from| format!("{from} がコンピュータを貸してくれています"),
+    new_invites: |n| format!("新しい招待が {n} 件あります"),
+    invite_where: "「共有」で承諾または辞退できます。",
 };
 
 static KO: Words = Words {
@@ -138,6 +163,10 @@ static KO: Words = Words {
     update_body: "Oikome의 새 버전을 다운로드했어요. 지금 Oikome를 재시동해 업데이트를 마칠까요?",
     restart: "재시동",
     later: "나중에",
+    invited: |from, space| format!("{from} 님이 ‘{space}’ 컬렉션에 초대했어요"),
+    lends: |from| format!("{from} 님이 컴퓨터를 빌려줘요"),
+    new_invites: |n| format!("새 초대 {n}개"),
+    invite_where: "공유 화면에서 수락하거나 거절하세요.",
 };
 
 static DE: Words = Words {
@@ -158,6 +187,10 @@ static DE: Words = Words {
     update_body: "Eine neue Version von Oikome wurde geladen. Oikome jetzt neu starten, um die Aktualisierung abzuschließen?",
     restart: "Neu starten",
     later: "Später",
+    invited: |from, space| format!("{from} hat dich zu „{space}“ eingeladen"),
+    lends: |from| format!("{from} leiht dir einen Computer"),
+    new_invites: |n| format!("{n} neue Einladungen"),
+    invite_where: "Annehmen oder ablehnen kannst du unter Freigaben.",
 };
 
 static FR: Words = Words {
@@ -178,6 +211,10 @@ static FR: Words = Words {
     update_body: "Une nouvelle version d’Oikome a été téléchargée. Redémarrer Oikome maintenant pour terminer la mise à jour ?",
     restart: "Redémarrer",
     later: "Plus tard",
+    invited: |from, space| format!("{from} vous invite à «\u{a0}{space}\u{a0}»"),
+    lends: |from| format!("{from} vous prête son ordinateur"),
+    new_invites: |n| format!("{n} nouvelles invitations"),
+    invite_where: "À accepter ou refuser sur la page Partage.",
 };
 
 static RU: Words = Words {
@@ -198,6 +235,10 @@ static RU: Words = Words {
     update_body: "Новая версия Oikome загружена. Перезапустить Oikome сейчас, чтобы завершить обновление?",
     restart: "Перезапустить",
     later: "Позже",
+    invited: |from, space| format!("{from} приглашает вас в коллекцию «{space}»"),
+    lends: |from| format!("{from} одалживает вам компьютер"),
+    new_invites: |n| format!("Новых приглашений: {n}"),
+    invite_where: "Принять или отклонить можно в разделе «Общий доступ».",
 };
 
 pub fn words() -> &'static Words {
@@ -307,6 +348,19 @@ mod tests {
             let status = (words.syncing)("Photos");
             assert!(status.contains("Photos"), "{status}");
             assert_ne!(status, "Photos");
+        }
+    }
+
+    #[test]
+    fn every_language_names_who_invited_and_to_what() {
+        for words in [&EN, &ZH_HANS, &ZH_HANT, &JA, &KO, &DE, &FR, &RU] {
+            let invited = (words.invited)("Alice", "brand-deals");
+            assert!(
+                invited.contains("Alice") && invited.contains("brand-deals"),
+                "{invited}"
+            );
+            assert!((words.lends)("Alice").contains("Alice"));
+            assert!((words.new_invites)(3).contains('3'));
         }
     }
 }

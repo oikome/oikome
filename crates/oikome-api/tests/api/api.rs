@@ -524,6 +524,8 @@ async fn an_invite_is_added_then_accepted_renewed_or_declined() {
         .unwrap();
     let made = share_for(&rosh_api, &sam_did, 30).await;
     assert!(made.invite.starts_with("oik1-"));
+    // Sam's data center can't be reached from here: Rosh sends the code.
+    assert!(!made.delivered);
 
     // It is not for the one who made it, nor for anyone but Sam, and it
     // has to be whole.
@@ -643,6 +645,32 @@ async fn an_invite_is_added_then_accepted_renewed_or_declined() {
         let mode = std::fs::metadata(path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+}
+
+#[tokio::test]
+async fn a_newer_invite_for_the_same_collection_takes_the_waiting_ones_place() {
+    let rosh = node();
+    notes(&rosh).await;
+    let sam = node();
+    let sam_did = sam.api.node_info(&OWNER, Empty {}).await.unwrap().did;
+    rosh.api
+        .add_contact(
+            &OWNER,
+            ContactInput {
+                did: sam_did.clone(),
+                name: "Sam".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let first = share_for(&rosh.api, &sam_did, 30).await;
+    let second = share_for(&rosh.api, &sam_did, 60).await;
+    add(&sam, &first.invite).await.unwrap();
+    let kept = add(&sam, &second.invite).await.unwrap();
+    let invites = sam.api.list_invites(&OWNER, Empty {}).await.unwrap();
+    assert_eq!(invites.len(), 1);
+    assert_eq!(invites[0].id, kept.id);
+    assert_eq!(invites[0].expires_at, second.expires_at);
 }
 
 #[tokio::test]

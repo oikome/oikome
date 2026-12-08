@@ -1091,6 +1091,13 @@ export const en = {
     share: "Share",
     needContact: "Add a contact first: sharing is with people you know.",
     needCollection: "Create a collection first.",
+    sending: "Sending…",
+    sentTitle: (name: string) => `Sent to ${name}`,
+    sentBody: (name: string, space: string) =>
+      `The invite is waiting in ${name}'s Oikome. When they accept it, ${space} shows up under Shared With You.`,
+    notReached: (name: string) =>
+      `${name}'s Oikome can't be reached right now, so send this code another way, such as a message or an email.`,
+    waitingAccept: "Hasn't accepted yet",
     inviteTitle: (name: string) => `Send ${name} This Invite Code`,
     inviteBody: (name: string, space: string) =>
       `Send it to ${name} any way you like. When they add it in Oikome, ${space} shows up under Shared With You. Only ${name}'s data center can use it, and it is shown only now.`,
@@ -1100,6 +1107,9 @@ export const en = {
     inviteCodeRequired: "Paste the invite code you were sent.",
     addInviteYes: "Add Invite",
     invitesLabel: "Invites",
+    invitesWaiting: (n: number) => (n === 1 ? "1 invite waiting" : `${n} invites waiting`),
+    newInvites: (n: number) => `${n} new invites`,
+    viewInvites: "View",
     invitedYou: (from: string, space: string) => `${from} invited you to \u201c${space}\u201d`,
     inviteEnded: (from: string, space: string) => `${from}'s invite to \u201c${space}\u201d has ended`,
     inviteEndedBody: "Ask them to share it again.",
@@ -1148,6 +1158,12 @@ export const en = {
       names.length === 1 ? `Send ${names[0]} This Invite Code` : "Send These Invite Codes",
     lendCodesBody:
       "When they add it in Oikome, under Sharing, they can use this computer within these limits. Each code works only for its person and is shown only now.",
+    lendSentTitle: (names: string[]) => (names.length === 1 ? `Sent to ${names[0]}` : "Invites Sent"),
+    lendSentBody:
+      "The invites are waiting in their Oikome. When they accept, they can use this computer within these limits.",
+    lendSentTo: (name: string) => `Sent to ${name}'s Oikome.`,
+    lendNotReached:
+      "These data centers can't be reached right now, so send each code another way, such as a message or an email.",
     borrowedTitle: (name: string) => `${name}'s computer`,
     lendsYouMeta: (parts: string[]) => `Lends you ${parts.join(" · ")}`,
     borrowStatus: {
@@ -1289,6 +1305,11 @@ export const en = {
       `${who} couldn't connect to ${domain} (${reason})`,
     detailPluginNetwork: (who: string, domain: string) =>
       `${who} asked Oikome to connect to ${domain}. Only declared and allowed sites can be reached. Full URLs, query strings and credentials are not shown here.`,
+    sentInvite: (who: string) => `${who} sent you an invite`,
+    inviteTurnedAway: (who: string) => `${who}'s invite was turned away`,
+    detailInvite: (who: string) => `${who}'s data center handed this one an invite. Accept or decline it on Sharing.`,
+    detailInviteRefused: (who: string) =>
+      `Only your contacts' invites are delivered here, so ${who}'s was turned away. They can send you the code instead.`,
     ranTask: (who: string) => `${who} ran a task on this computer`,
     checkedLending: (who: string) => `${who} checked whether this computer lends to them`,
     turnedAwayCompute: (who: string) => `${who} was turned away from this computer`,

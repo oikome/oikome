@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Sharing: what you share and with whom, and your contacts. New Share opens
-// the same share dialog as a collection's Share button. An invite someone
-// sent is added here (Add an Invite) and waits at the top, as the
-// prototype's notice, until it is accepted or declined. Compute lends this
+// the same share dialog as a collection's Share button. An invite a
+// contact's data center delivered (#37), or one someone sent as a code and
+// added here (Add an Invite), waits at the top, as the prototype's notice,
+// until it is accepted or declined. Compute lends this
 // computer to contacts, and lists the computers lent to you.
 
 import { useEffect, useId, useState } from "react";
@@ -41,6 +42,7 @@ import { asSentence, useAction, useClient, useLoad } from "../data";
 import { toastReach, useReachPrompt } from "../reach";
 import type { ReachFor } from "../reach";
 import { ago, dateFromSeconds, fullId, shortId } from "../format";
+import { INVITES_ARRIVED, invitesHandled } from "../invites";
 import { ScreenHeader } from "../parts";
 import { navigate } from "../router";
 import { strings } from "../strings";
@@ -103,7 +105,15 @@ export function Sharing({
     invites.reload();
     lending.reload();
     borrowed.reload();
+    // The sidebar's count of invites follows at once.
+    invitesHandled();
   };
+  // An invite a contact delivered while this page is open shows up in it.
+  useEffect(() => {
+    const arrived = () => invites.reload();
+    window.addEventListener(INVITES_ARRIVED, arrived);
+    return () => window.removeEventListener(INVITES_ARRIVED, arrived);
+  }, [invites.reload]);
   // The same colors as on Collections: built from the same list of names.
   const toneOf = collectionTones((spaces.data ?? []).map((space) => space.name));
 
@@ -178,6 +188,7 @@ export function Sharing({
                             <Avatar name={name} small />
                             {name}
                           </span>
+                          {on && share.waiting && <span className="screen-cell-sub">{s.waitingAccept}</span>}
                           {on && !share.reachOutside && (
                             <span className="screen-cell-sub">{strings.reach.onlyOnNetwork(name)}</span>
                           )}
@@ -627,9 +638,13 @@ function LendDialog({
   const eachHourChoices = [...new Set([...EACH_HOUR, eachHour])].sort((a, b) => Number(a) - Number(b));
 
   if (codes) {
+    // Handed to their data centers where they could be reached (#37); the
+    // others' codes, to send another way.
+    const sent = codes.filter((code) => code.delivered);
+    const unsent = codes.filter((code) => !code.delivered);
     return (
       <Dialog
-        title={s.lendCodesTitle(codes.map((c) => c.name))}
+        title={unsent.length > 0 ? s.lendCodesTitle(unsent.map((c) => c.name)) : s.lendSentTitle(sent.map((c) => c.name))}
         closeLabel={strings.common.close}
         onClose={onClose}
         footer={
@@ -638,15 +653,27 @@ function LendDialog({
           </Button>
         }
       >
-        {codes.map((code) => (
-          <div key={code.did} className="screen-lend-code">
-            {codes.length > 1 && <h3 className="oik-label">{code.name}</h3>}
-            <InsetWell>
-              <CopyField value={code.invite} copyLabel={strings.common.copy} copiedLabel={strings.common.copied} />
-            </InsetWell>
-          </div>
-        ))}
-        <p className="screen-help">{s.lendCodesBody}</p>
+        {unsent.length === 0 ? (
+          <p className="oik-dialog__text">{s.lendSentBody}</p>
+        ) : (
+          <>
+            {sent.map((code) => (
+              <p key={code.did} className="oik-dialog__text">
+                {s.lendSentTo(code.name)}
+              </p>
+            ))}
+            <p className="oik-dialog__text">{s.lendNotReached}</p>
+            {unsent.map((code) => (
+              <div key={code.did} className="screen-lend-code">
+                {unsent.length > 1 && <h3 className="oik-label">{code.name}</h3>}
+                <InsetWell>
+                  <CopyField value={code.invite} copyLabel={strings.common.copy} copiedLabel={strings.common.copied} />
+                </InsetWell>
+              </div>
+            ))}
+            <p className="screen-help">{s.lendCodesBody}</p>
+          </>
+        )}
       </Dialog>
     );
   }

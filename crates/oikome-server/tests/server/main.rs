@@ -24,6 +24,7 @@ mod across;
 mod compute;
 mod device;
 mod discovery;
+mod invites;
 mod lance_subscription;
 mod runtime;
 mod subscription;

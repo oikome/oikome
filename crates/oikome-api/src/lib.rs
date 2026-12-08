@@ -95,6 +95,8 @@ const DEFAULT_PAGE_ROWS: u32 = 100;
 const DEFAULT_ACCESS_ROWS: u32 = 100;
 const DEFAULT_SHARE_DAYS: u32 = 365;
 const MAX_SHARE_DAYS: u32 = 366;
+/// The shares a contact has used (accepted), by id, kept once seen (#37).
+const USED_SHARES_FILE: &str = "shares-used.json";
 /// The data center's name and whether its recovery key was stored, under
 /// `.oikome/`.
 const NODE_SETTINGS_FILE: &str = "node.json";
@@ -1803,6 +1805,7 @@ impl Api {
             let reach_outside = status == ShareStatus::Active
                 && network::allowed(&settings, &network::share_key(&ucan.id));
             shares.push(Share {
+                waiting: false,
                 reach_outside,
                 contact_name: names.get(&ucan.audience).cloned(),
                 id: ucan.id,
@@ -1816,6 +1819,65 @@ impl Api {
         }
         shares.sort_by(|a, b| b.issued_at_ms.cmp(&a.issued_at_ms).then(a.id.cmp(&b.id)));
         Ok(shares)
+    }
+
+    /// Which of the active shares `active` (all of them, each with when it
+    /// was made) the contact has used, so has accepted (#37): seen allowed in the
+    /// access log once, and kept from then on, so a share stays accepted
+    /// after its first use leaves the log. One made before what the log
+    /// keeps is taken as used, as is every one when there is no log:
+    /// nothing says otherwise.
+    async fn shares_in_use(&self, active: &[(String, u64)]) -> BTreeSet<String> {
+        let path = self
+            .catalog
+            .oikome_dir()
+            .join("identity")
+            .join(USED_SHARES_FILE);
+        let kept: BTreeSet<String> = invites::read_private::<String>(&path)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let Some(log) = self.access_log.clone() else {
+            return active.iter().map(|(id, _)| id.clone()).collect();
+        };
+        let kept_from = now_ms().saturating_sub(
+            u64::try_from(oikome_node::access_log::RETENTION.as_millis()).unwrap_or(u64::MAX),
+        );
+        let mut in_use: BTreeSet<String> = active
+            .iter()
+            .filter(|(id, issued_at_ms)| kept.contains(id) || *issued_at_ms < kept_from)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let unknown: Vec<String> = active
+            .iter()
+            .filter(|(id, _)| !in_use.contains(id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let found = tokio::task::spawn_blocking(move || log.used_tokens(&unknown))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|read| read.map_err(|e| e.to_string()));
+        let found = match found {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::warn!(%error, "could not read which shares are in use");
+                return active.iter().map(|(id, _)| id.clone()).collect();
+            }
+        };
+        if !found.is_empty() {
+            let live: BTreeSet<&str> = active.iter().map(|(id, _)| id.as_str()).collect();
+            let kept = self.change_private(&path, |all: &mut Vec<String>| {
+                all.extend(found.iter().cloned());
+                all.retain(|id| live.contains(id.as_str()));
+                all.sort();
+                all.dedup();
+            });
+            if let Err(e) = kept {
+                tracing::warn!(error = %e, "could not keep which shares are in use");
+            }
+            in_use.extend(found);
+        }
+        in_use
     }
 
     /// Share a whole Space with a contact: grant them every table of it
@@ -1877,6 +1939,15 @@ impl Api {
         };
         self.reach_for(req.reach, &[network::share_key(&issued.id)])
             .await?;
+        let invite = invites::invite_code(
+            &issued.token,
+            self.flight_url.as_deref(),
+            &self.settings()?.name,
+            None,
+            self.address_record(),
+        );
+        // Handed to the contact's node when it can be reached (#37).
+        let delivered = self.deliver_invite(&did, &issued.token, &invite).await;
         Ok(NewShare {
             id: issued.id,
             space: req.space,
@@ -1887,13 +1958,8 @@ impl Api {
                 ShareAccess::Query
             },
             expires_at: issued.expires_at,
-            invite: invites::invite_code(
-                &issued.token,
-                self.flight_url.as_deref(),
-                &self.settings()?.name,
-                None,
-                self.address_record(),
-            ),
+            delivered,
+            invite,
             token: issued.token,
         })
     }
@@ -1906,8 +1972,18 @@ impl Api {
     ) -> Result<Vec<Share>, ApiError> {
         caller.require_read()?;
         self.refresh()?;
-        Ok(self
-            .shares()?
+        // Over every share, so what is kept of the others stays.
+        let mut shares = self.shares()?;
+        let active: Vec<(String, u64)> = shares
+            .iter()
+            .filter(|s| s.status == ShareStatus::Active)
+            .map(|s| (s.id.clone(), s.issued_at_ms))
+            .collect();
+        let in_use = self.shares_in_use(&active).await;
+        for share in &mut shares {
+            share.waiting = share.status == ShareStatus::Active && !in_use.contains(&share.id);
+        }
+        Ok(shares
             .into_iter()
             .filter(|s| req.space.as_ref().is_none_or(|space| &s.space == space))
             .collect())

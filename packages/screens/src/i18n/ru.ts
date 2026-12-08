@@ -1112,6 +1112,13 @@ export const ru: Strings = {
     share: "Поделиться",
     needContact: "Сначала добавьте контакт: делиться можно с теми, кого вы знаете.",
     needCollection: "Сначала создайте коллекцию.",
+    sending: "Отправка…",
+    sentTitle: (name: string) => `Отправлено контакту ${name}`,
+    sentBody: (name: string, space: string) =>
+      `Приглашение ждёт в Oikome контакта ${name}. Когда его примут, коллекция ${space} появится в разделе «Доступные вам».`,
+    notReached: (name: string) =>
+      `Сейчас не удаётся связаться с Oikome контакта ${name}, поэтому отправьте этот код другим способом, например сообщением или по почте.`,
+    waitingAccept: "Ещё не принято",
     inviteTitle: (name: string) => `Отправьте код приглашения контакту ${name}`,
     inviteBody: (name: string, space: string) =>
       `Отправьте его контакту ${name} любым удобным способом. Когда код добавят в Oikome, коллекция ${space} появится в разделе «Доступные вам». Использовать его может только дата-центр контакта ${name}, и показан он только сейчас.`,
@@ -1121,6 +1128,9 @@ export const ru: Strings = {
     inviteCodeRequired: "Вставьте код приглашения, который вам прислали.",
     addInviteYes: "Добавить",
     invitesLabel: "Приглашения",
+    invitesWaiting: (k: number) => `Ожидающих приглашений: ${n(k)}`,
+    newInvites: (k: number) => `Новых приглашений: ${n(k)}`,
+    viewInvites: "Открыть",
     invitedYou: (from: string, space: string) => `${from} приглашает вас в коллекцию «${space}»`,
     inviteEnded: (from: string, space: string) => `${from}: приглашение в коллекцию «${space}» больше не действует`,
     inviteEndedBody: "Попросите поделиться снова.",
@@ -1170,6 +1180,13 @@ export const ru: Strings = {
       names.length === 1 ? `Отправьте код приглашения контакту ${names[0]}` : "Отправьте эти коды приглашения",
     lendCodesBody:
       "Когда код добавят в Oikome в разделе «Общий доступ», этим компьютером можно будет пользоваться в этих пределах. Каждый код работает только для своего человека и показан только сейчас.",
+    lendSentTitle: (names: string[]) =>
+      names.length === 1 ? `Отправлено контакту ${names[0]}` : "Приглашения отправлены",
+    lendSentBody:
+      "Приглашения ждут в их Oikome. Когда их примут, этим компьютером можно будет пользоваться в этих пределах.",
+    lendSentTo: (name: string) => `Отправлено в Oikome контакта ${name}.`,
+    lendNotReached:
+      "Сейчас не удаётся связаться с этими дата-центрами, поэтому отправьте каждый код другим способом, например сообщением или по почте.",
     borrowedTitle: (name: string) => `Компьютер контакта ${name}`,
     lendsYouMeta: (parts: string[]) => `Одалживает вам: ${parts.join(" · ")}`,
     borrowStatus: {
@@ -1312,6 +1329,12 @@ export const ru: Strings = {
     pluginNetworkRefused: (who: string, domain: string, reason: string) => `${who} было отказано в подключении к ${domain} (${reason})`,
     pluginNetworkFailed: (who: string, domain: string, reason: string) => `${who} не удалось подключиться к ${domain} (${reason})`,
     detailPluginNetwork: (who: string, domain: string) => `${who} запросил у Oikome подключение к ${domain}. Доступны только объявленные и разрешённые сайты. Полные URL, параметры запроса и учётные данные здесь не показываются.`,
+    sentInvite: (who: string) => `${who} отправил(а) вам приглашение`,
+    inviteTurnedAway: (who: string) => `${who}: приглашение отклонено`,
+    detailInvite: (who: string) =>
+      `Дата-центр контакта ${who} передал сюда приглашение. Примите или отклоните его в разделе «Общий доступ».`,
+    detailInviteRefused: (who: string) =>
+      `Сюда доставляются только приглашения от ваших контактов. ${who} не в их числе, поэтому приглашение отклонено; вместо этого вам можно прислать код.`,
     ranTask: (who: string) => `${who} запустил(а) задачу на этом компьютере`,
     checkedLending: (who: string) => `${who} проверил(а), доступен ли этот компьютер`,
     turnedAwayCompute: (who: string) => `${who} не получил(а) доступа к этому компьютеру`,

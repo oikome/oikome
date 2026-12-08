@@ -1059,6 +1059,13 @@ export const ja: Strings = {
     share: "共有",
     needContact: "先に連絡先を追加してください。共有は知っている人とだけ行います。",
     needCollection: "先にコレクションを作成してください。",
+    sending: "送信中…",
+    sentTitle: (name: string) => `${name} に送信しました`,
+    sentBody: (name: string, space: string) =>
+      `招待は ${name} の Oikome で待っています。相手が承諾すると、${space} が「あなたと共有」に表示されます。`,
+    notReached: (name: string) =>
+      `${name} の Oikome に今は接続できません。メッセージやメールなど、別の方法でこのコードを送ってください。`,
+    waitingAccept: "まだ承諾されていません",
     inviteTitle: (name: string) => `${name} にこの招待コードを送る`,
     inviteBody: (name: string, space: string) =>
       `好きな方法で ${name} に送ってください。相手が Oikome で追加すると、${space} が「あなたと共有」に表示されます。使えるのは ${name} のデータセンターだけで、表示されるのは今だけです。`,
@@ -1068,6 +1075,9 @@ export const ja: Strings = {
     inviteCodeRequired: "送られてきた招待コードを貼り付けてください。",
     addInviteYes: "招待を追加",
     invitesLabel: "招待",
+    invitesWaiting: (n: number) => `${num(n)} 件の招待が届いています`,
+    newInvites: (n: number) => `新しい招待が ${num(n)} 件あります`,
+    viewInvites: "表示",
     invitedYou: (from: string, space: string) => `${from} が「${space}」に招待しています`,
     inviteEnded: (from: string, space: string) => `${from} からの「${space}」への招待は終了しました`,
     inviteEndedBody: "もう一度共有するよう相手に頼んでください。",
@@ -1117,6 +1127,11 @@ export const ja: Strings = {
       names.length === 1 ? `${names[0]} にこの招待コードを送る` : "これらの招待コードを送る",
     lendCodesBody:
       "相手が Oikome の「共有」で追加すると、この範囲内でこのコンピュータを使えます。各コードはその人だけが使え、表示されるのは今だけです。",
+    lendSentTitle: (names: string[]) => (names.length === 1 ? `${names[0]} に送信しました` : "招待を送信しました"),
+    lendSentBody: "招待は相手の Oikome で待っています。相手が承諾すると、この範囲内でこのコンピュータを使えます。",
+    lendSentTo: (name: string) => `${name} の Oikome に送信しました。`,
+    lendNotReached:
+      "これらのデータセンターには今は接続できません。メッセージやメールなど、別の方法でそれぞれのコードを送ってください。",
     borrowedTitle: (name: string) => `${name} のコンピュータ`,
     lendsYouMeta: (parts: string[]) => `提供: ${parts.join(" · ")}`,
     borrowStatus: {
@@ -1257,6 +1272,12 @@ export const ja: Strings = {
     pluginNetworkRefused: (who: string, domain: string, reason: string) => `${who} の ${domain} への接続が拒否されました（${reason}）`,
     pluginNetworkFailed: (who: string, domain: string, reason: string) => `${who} は ${domain} に接続できませんでした（${reason}）`,
     detailPluginNetwork: (who: string, domain: string) => `${who} が Oikome に ${domain} への接続を求めました。宣言され、許可されたサイトにのみ接続できます。完全な URL、クエリ、認証情報はここに表示されません。`,
+    sentInvite: (who: string) => `${who} から招待が届きました`,
+    inviteTurnedAway: (who: string) => `${who} からの招待を受け付けませんでした`,
+    detailInvite: (who: string) =>
+      `${who} のデータセンターがこのデータセンターに招待を届けました。「共有」で承諾または辞退できます。`,
+    detailInviteRefused: (who: string) =>
+      `ここに届くのは連絡先からの招待だけなので、${who} からの招待は受け付けませんでした。相手は代わりにコードを送ることができます。`,
     ranTask: (who: string) => `${who} がこのコンピュータでタスクを実行しました`,
     checkedLending: (who: string) => `${who} がこのコンピュータを借りられるか確認しました`,
     turnedAwayCompute: (who: string) => `${who} はこのコンピュータの利用を拒否されました`,

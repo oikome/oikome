@@ -16,8 +16,9 @@
 //! data center, which runs as a background service of its own (`oikome
 //! serve --web`). The shell starts it or attaches to the one already serving
 //! the data directory, shows its web app in a window, keeps an icon in the
-//! menu bar (the notification area on Windows), and stops the service on
-//! quit only when the app started it.
+//! menu bar (the notification area on Windows), tells of an invite that
+//! arrives while its window is away with the system's notification, and
+//! stops the service on quit only when the app started it.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -27,6 +28,7 @@ mod settings;
 mod text;
 mod updates;
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -40,9 +42,10 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_window_state::StateFlags;
 
-use node::{Health, Service};
+use node::{Health, Service, WaitingInvite};
 use settings::SettingsState;
 
 /// Passed by the login item: start in the menu bar, without a window.
@@ -61,6 +64,8 @@ const STOP_DATA_CENTER: &str = "--stop-data-center";
 const WINDOW: &str = "main";
 /// How often the menu's status line looks at the data center.
 const HEALTH_EVERY: Duration = Duration::from_secs(3);
+/// Invites are looked for every this many looks: every 15 seconds.
+const INVITES_EVERY: u32 = 5;
 /// How long quitting waits for a connection under way to give up: longer
 /// than a sidecar takes to stop.
 const QUIT_WAIT: Duration = Duration::from_secs(15);
@@ -323,30 +328,99 @@ pub fn stop_service(app: &AppHandle) {
 }
 
 /// Keep the status line true: the data center may stop on its own, or be
-/// stopped from the command line.
+/// stopped from the command line. Every [`INVITES_EVERY`] looks, tell of
+/// invites that arrived.
 fn watch(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(HEALTH_EVERY);
-        let state = app.state::<NodeState>();
-        if state.connecting.load(Ordering::Acquire) {
-            continue;
-        }
-        let health = state.lock().as_mut().map(Service::check);
-        match health {
-            Some(Health::Running) => {
-                let collection = state.lock().as_mut().and_then(Service::syncing);
-                if let Some(collection) = collection {
-                    set_status(&app, &(text::words().syncing)(&collection));
-                } else {
-                    set_status(&app, text::words().running);
-                }
+    std::thread::spawn(move || {
+        let mut looks = 0_u32;
+        // The invites already seen; none before the first look, which tells
+        // of nothing, as the page's first look does not.
+        let mut seen: Option<HashSet<String>> = None;
+        loop {
+            std::thread::sleep(HEALTH_EVERY);
+            let state = app.state::<NodeState>();
+            if state.connecting.load(Ordering::Acquire) {
+                continue;
             }
-            Some(Health::Stopped(Some(reason))) => set_status(&app, &error_status(&reason)),
-            Some(Health::Stopped(None)) => set_status(&app, text::words().stopped),
-            None => {}
+            let health = state.lock().as_mut().map(Service::check);
+            match health {
+                Some(Health::Running) => {
+                    let collection = state.lock().as_mut().and_then(Service::syncing);
+                    if let Some(collection) = collection {
+                        set_status(&app, &(text::words().syncing)(&collection));
+                    } else {
+                        set_status(&app, text::words().running);
+                    }
+                    looks = looks.wrapping_add(1);
+                    if looks.is_multiple_of(INVITES_EVERY) {
+                        // The node is asked under the lock; the window, which
+                        // waits on the main thread, after it is let go.
+                        let invites = state.lock().as_mut().and_then(Service::invites);
+                        if let Some(invites) = invites {
+                            tell_of_invites(&app, &mut seen, invites);
+                        }
+                    }
+                }
+                Some(Health::Stopped(Some(reason))) => set_status(&app, &error_status(&reason)),
+                Some(Health::Stopped(None)) => set_status(&app, text::words().stopped),
+                None => {}
+            }
         }
     });
+}
+
+/// Invites that arrived since the last look, which become the ones seen.
+fn arrived(seen: &mut Option<HashSet<String>>, invites: Vec<WaitingInvite>) -> Vec<WaitingInvite> {
+    let now = invites.iter().map(|invite| invite.id.clone()).collect();
+    match seen.replace(now) {
+        Some(before) => invites
+            .into_iter()
+            .filter(|invite| !before.contains(&invite.id))
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
+/// What the notification says of the invites that arrived.
+fn invites_title(arrived: &[WaitingInvite]) -> Option<String> {
+    let words = text::words();
+    match arrived {
+        [] => None,
+        [one] if one.kind == "compute" => Some((words.lends)(&one.from_name)),
+        [one] => Some((words.invited)(&one.from_name, &one.space)),
+        many => Some((words.new_invites)(many.len())),
+    }
+}
+
+/// With the system's notification, unless the window is in front, where the
+/// page tells of them itself. A click only brings Oikome forward: the desktop
+/// notification takes no action; the sidebar's Sharing shows how many wait.
+fn tell_of_invites(
+    app: &AppHandle,
+    seen: &mut Option<HashSet<String>>,
+    invites: Vec<WaitingInvite>,
+) {
+    let Some(title) = invites_title(&arrived(seen, invites)) else {
+        return;
+    };
+    let in_front = app.get_webview_window(WINDOW).is_some_and(|window| {
+        window.is_visible().unwrap_or(false)
+            && window.is_focused().unwrap_or(false)
+            && !window.is_minimized().unwrap_or(false)
+    });
+    if in_front {
+        return;
+    }
+    let shown = app
+        .notification()
+        .builder()
+        .title(title)
+        .body(text::words().invite_where)
+        .show();
+    if let Err(error) = shown {
+        eprintln!("could not show a notification: {error}");
+    }
 }
 
 /// SIGTERM (`kill`, or a logout that the app did not answer) quits as Quit
@@ -460,6 +534,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
@@ -522,5 +597,27 @@ fn main() {
     if let Err(error) = run() {
         eprintln!("{error}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn invite(id: &str) -> WaitingInvite {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "kind": "collection", "fromName": "Alice", "space": "brand-deals"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_invites_after_the_first_look_are_told_of() {
+        let mut seen = None;
+        assert!(arrived(&mut seen, vec![invite("a")]).is_empty());
+        let new = arrived(&mut seen, vec![invite("a"), invite("b")]);
+        assert_eq!(new.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert!(arrived(&mut seen, vec![invite("b")]).is_empty());
+        assert_eq!(arrived(&mut seen, vec![invite("a")]).len(), 1);
     }
 }

@@ -2483,6 +2483,9 @@ pub struct NewShare {
     /// The invite code: the token, where this data center is reached and
     /// what it is called.
     pub invite: String,
+    /// The contact's data center was reached and keeps the invite waiting
+    /// (#37); otherwise the owner sends the code.
+    pub delivered: bool,
 }
 
 /// `add_invite`: an invite code someone sent, as pasted.
@@ -2731,6 +2734,9 @@ pub struct LendInvite {
     pub did: String,
     pub name: String,
     pub invite: String,
+    /// Their data center was reached and keeps the invite waiting (#37);
+    /// otherwise the owner sends the code.
+    pub delivered: bool,
 }
 
 /// Whether a computer lent to you can be used now.
@@ -3340,6 +3346,9 @@ pub struct Share {
     /// The owner allowed it to be reached from outside this computer's
     /// network (for this share, or always).
     pub reach_outside: bool,
+    /// Active, and the contact's data center hasn't used it yet: they
+    /// haven't accepted the invite (#37). Declining isn't told.
+    pub waiting: bool,
 }
 
 /// `list_shares`.

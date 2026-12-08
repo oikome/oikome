@@ -38,6 +38,7 @@ mod file_object;
 mod file_sources;
 mod graph;
 pub mod inplace;
+mod invite;
 #[cfg(feature = "knowledge")]
 pub mod knowledge;
 mod lance;

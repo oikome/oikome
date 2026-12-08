@@ -1036,7 +1036,12 @@ expiresAt: number, token: string,
  * The invite code: the token, where this data center is reached and
  * what it is called.
  */
-invite: string, };
+invite: string,
+/**
+ * The contact's data center was reached and keeps the invite waiting
+ * (#37); otherwise the owner sends the code.
+ */
+delivered: boolean, };
 
 /**
  * `add_invite`: an invite code someone sent, as pasted.
@@ -1176,7 +1181,12 @@ export type LendingSaved = { lending: Lending, invites: Array<LendInvite>, };
 /**
  * The code to send someone newly lent to.
  */
-export type LendInvite = { did: string, name: string, invite: string, };
+export type LendInvite = { did: string, name: string, invite: string,
+/**
+ * Their data center was reached and keeps the invite waiting (#37);
+ * otherwise the owner sends the code.
+ */
+delivered: boolean, };
 
 /**
  * What Oikome does when something needs this computer reached from
@@ -2973,7 +2983,12 @@ expiresAt: number, status: ShareStatus,
  * The owner allowed it to be reached from outside this computer's
  * network (for this share, or always).
  */
-reachOutside: boolean, };
+reachOutside: boolean,
+/**
+ * Active, and the contact's data center hasn't used it yet: they
+ * haven't accepted the invite (#37). Declining isn't told.
+ */
+waiting: boolean, };
 
 /**
  * `list_shares`.

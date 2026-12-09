@@ -22,7 +22,8 @@ use arrow_ipc::reader::StreamReader;
 use iceberg::io::FileIO;
 use oikome_api::*;
 use oikome_catalog::OikomeCatalog;
-use oikome_identity::NodeIdentity;
+use oikome_identity::ucan::{token_id, ABILITY_QUERY};
+use oikome_identity::{Capability, Did, NodeIdentity, UcanBuilder};
 use oikome_node::{EngineRegistry, MemorySecrets, NodeConfig};
 
 /// A node's settings for a test: credentials in memory, never in the
@@ -484,6 +485,15 @@ async fn share_for(n: &Api, did: &str, days: u32) -> NewShare {
     .unwrap()
 }
 
+/// Every invite here, in the order a list of them shows.
+async fn invites(n: &Node) -> Vec<Invite> {
+    n.api
+        .list_invites(&OWNER, ListInvites::default())
+        .await
+        .unwrap()
+        .invites
+}
+
 async fn add(n: &Node, invite: &str) -> Result<Invite, ApiError> {
     n.api
         .add_invite(
@@ -524,6 +534,8 @@ async fn an_invite_is_added_then_accepted_renewed_or_declined() {
         .unwrap();
     let made = share_for(&rosh_api, &sam_did, 30).await;
     assert!(made.invite.starts_with("oik1-"));
+    // Sam's data center can't be reached from here: Rosh sends the code.
+    assert!(!made.delivered);
 
     // It is not for the one who made it, nor for anyone but Sam, and it
     // has to be whole.
@@ -550,10 +562,7 @@ async fn an_invite_is_added_then_accepted_renewed_or_declined() {
     assert_eq!(invite.name, "notes");
     assert!(!invite.renews && !invite.ended);
     add(&sam, &made.invite).await.unwrap();
-    assert_eq!(
-        sam.api.list_invites(&OWNER, Empty {}).await.unwrap().len(),
-        1
-    );
+    assert_eq!(invites(&sam).await.len(), 1);
 
     // Accepted: notes is here, from Rosh, who is a contact now.
     let added = sam
@@ -580,12 +589,7 @@ async fn an_invite_is_added_then_accepted_renewed_or_declined() {
     assert_eq!(notes.from_did.as_deref(), Some(invite.from_did.as_str()));
     assert_eq!(notes.from_name.as_deref(), Some("Rosh's data center"));
     assert_eq!(notes.expires_at, Some(made.expires_at));
-    assert!(sam
-        .api
-        .list_invites(&OWNER, Empty {})
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(invites(&sam).await.is_empty());
     let e = add(&sam, &made.invite).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::Conflict);
 
@@ -624,12 +628,11 @@ async fn an_invite_is_added_then_accepted_renewed_or_declined() {
     // Declined: forgotten here.
     let third = share_for(&rosh_api, &sam_did, 7).await;
     let waiting = add(&sam, &third.invite).await.unwrap();
-    let left = sam
-        .api
+    sam.api
         .decline_invite(&OWNER, InviteRef { id: waiting.id })
         .await
         .unwrap();
-    assert!(left.is_empty());
+    assert!(invites(&sam).await.is_empty());
 
     // Invites hold tokens: only the owner may read the file.
     #[cfg(unix)]
@@ -643,6 +646,150 @@ async fn an_invite_is_added_then_accepted_renewed_or_declined() {
         let mode = std::fs::metadata(path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+}
+
+#[tokio::test]
+async fn a_newer_invite_for_the_same_collection_takes_the_waiting_ones_place() {
+    let rosh = node();
+    notes(&rosh).await;
+    let sam = node();
+    let sam_did = sam.api.node_info(&OWNER, Empty {}).await.unwrap().did;
+    rosh.api
+        .add_contact(
+            &OWNER,
+            ContactInput {
+                did: sam_did.clone(),
+                name: "Sam".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let first = share_for(&rosh.api, &sam_did, 30).await;
+    let second = share_for(&rosh.api, &sam_did, 60).await;
+    add(&sam, &first.invite).await.unwrap();
+    let kept = add(&sam, &second.invite).await.unwrap();
+    let invites = invites(&sam).await;
+    assert_eq!(invites.len(), 1);
+    assert_eq!(invites[0].id, kept.id);
+    assert_eq!(invites[0].expires_at, second.expires_at);
+}
+
+/// Put invites in `n`'s file as Oikome keeps them: `(token, received_at_ms)`.
+fn keep_invites(n: &Node, kept: &[(String, u64)]) {
+    let all: Vec<serde_json::Value> = kept
+        .iter()
+        .map(|(token, at)| {
+            serde_json::json!({
+                "id": token_id(token),
+                "token": token,
+                "peer": null,
+                "from": "Rosh",
+                "received_at_ms": at,
+            })
+        })
+        .collect();
+    let path = n.catalog.oikome_dir().join("identity").join("invites.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, serde_json::to_vec(&all).unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn invites_come_a_page_at_a_time_and_ended_ones_are_cleared_together() {
+    let rosh = node();
+    let sam = node();
+    let rosh_id = rosh.engines.identity().unwrap();
+    let sam_did = Did::parse(&sam.api.node_info(&OWNER, Empty {}).await.unwrap().did).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    // An invite to `space`, issued `ago` seconds back and good for `secs`.
+    let token = |space: &str, ago: u64, secs: u64| {
+        UcanBuilder::new(sam_did.clone(), secs)
+            .issued_at(now - ago)
+            .capability(Capability::space(rosh_id.did(), space, ABILITY_QUERY))
+            .sign(&rosh_id)
+            .unwrap()
+    };
+    // Five still open and two ended, received in this order.
+    let open = |space: &str| token(space, 10, 86_400);
+    let ended = |space: &str| token(space, 86_400, 60);
+    keep_invites(
+        &sam,
+        &[
+            (open("a"), 1),
+            (ended("old"), 2),
+            (open("b"), 3),
+            (open("c"), 4),
+            (ended("gone"), 5),
+            (open("d"), 6),
+            (open("e"), 7),
+        ],
+    );
+
+    // Open ones first, then ended ones, each newest first; a page at a time.
+    let page = |offset, limit| {
+        sam.api.list_invites(
+            &OWNER,
+            ListInvites {
+                offset: Some(offset),
+                limit: Some(limit),
+            },
+        )
+    };
+    let first = page(0, 3).await.unwrap();
+    assert_eq!((first.waiting, first.ended, first.max), (5, 2, 999));
+    let spaces = |p: &InvitePage| {
+        p.invites
+            .iter()
+            .map(|i| i.space.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(spaces(&first), ["e", "d", "c"]);
+    let second = page(3, 3).await.unwrap();
+    assert_eq!(spaces(&second), ["b", "a", "gone"]);
+    assert!(!second.invites[1].ended && second.invites[2].ended);
+    let last = page(6, 3).await.unwrap();
+    assert_eq!(spaces(&last), ["old"]);
+    assert!(page(9, 3).await.unwrap().invites.is_empty());
+
+    // Clearing takes the ended ones and leaves the rest.
+    sam.api.clear_ended_invites(&OWNER, Empty {}).await.unwrap();
+    let left = sam
+        .api
+        .list_invites(&OWNER, ListInvites::default())
+        .await
+        .unwrap();
+    assert_eq!((left.waiting, left.ended), (5, 0));
+    assert_eq!(spaces(&left), ["e", "d", "c", "b", "a"]);
+}
+
+#[tokio::test]
+async fn at_most_999_invites_are_kept() {
+    let rosh = node();
+    notes(&rosh).await;
+    let sam = node();
+    let sam_did = sam.api.node_info(&OWNER, Empty {}).await.unwrap().did;
+    rosh.api
+        .add_contact(
+            &OWNER,
+            ContactInput {
+                did: sam_did.clone(),
+                name: "Sam".into(),
+            },
+        )
+        .await
+        .unwrap();
+    // 999 kept already, ended ones counted too.
+    let full: Vec<(String, u64)> = (0..999).map(|i| (format!("x.{i}.y"), i)).collect();
+    keep_invites(&sam, &full);
+    let made = share_for(&rosh.api, &sam_did, 30).await;
+    let e = add(&sam, &made.invite).await.unwrap_err();
+    assert_eq!(e.reason.as_deref(), Some("invites_too_many"));
+
+    // With one removed, it is taken.
+    keep_invites(&sam, &full[1..]);
+    add(&sam, &made.invite).await.unwrap();
 }
 
 #[tokio::test]

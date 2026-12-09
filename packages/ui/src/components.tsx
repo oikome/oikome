@@ -437,31 +437,54 @@ export function SkeletonRows({ count = 3 }: { count?: number }) {
   );
 }
 
-/* ----- Confirmation toasts: one short line after an action ----- */
+/* ----- Toasts: one short line after an action, or news that arrived ----- */
 
-const ToastContext = createContext<(message: string) => void>(() => {});
+/** News rather than a confirmation: its own icon, and a button that goes to it. */
+export type ToastOptions = {
+  icon?: IconName;
+  action?: { label: string; onClick: () => void };
+};
 
-/** Says, briefly, that an action went through ("Removed notes."). */
-export function useToast(): (message: string) => void {
+type Toast = { id: number; message: string } & ToastOptions;
+
+const ToastContext = createContext<(message: string, options?: ToastOptions) => void>(() => {});
+
+/** Says, briefly, that an action went through ("Removed notes."), or that
+ * something arrived, with a button to it. It passes on its own and never
+ * waits for an answer. */
+export function useToast(): (message: string, options?: ToastOptions) => void {
   return useContext(ToastContext);
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
+  const [toasts, setToasts] = useState<Toast[]>([]);
   const next = useRef(0);
-  const show = useCallback((message: string) => {
+  const show = useCallback((message: string, options?: ToastOptions) => {
     const id = next.current++;
-    setToasts((list) => [...list.slice(-2), { id, message }]);
-    window.setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 3200);
+    setToasts((list) => [...list.slice(-2), { id, message, ...options }]);
+    // One with a button stays long enough to reach it.
+    window.setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), options?.action ? 6000 : 3200);
   }, []);
   return (
     <ToastContext.Provider value={show}>
       {children}
       <div className="oik-toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
-          <p key={t.id} className="oik-toast">
-            <Icon name="check" />
+          <p key={t.id} className={`oik-toast${t.action ? " oik-toast--action" : ""}`}>
+            <Icon name={t.icon ?? "check"} />
             {t.message}
+            {t.action && (
+              <button
+                type="button"
+                className="oik-toast__action"
+                onClick={() => {
+                  setToasts((list) => list.filter((x) => x.id !== t.id));
+                  t.action!.onClick();
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
           </p>
         ))}
       </div>

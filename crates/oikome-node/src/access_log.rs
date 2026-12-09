@@ -40,7 +40,7 @@ pub const ACCESS_LOG_FILE: &str = "access_log.sqlite";
 /// Entries waiting for the writer before new ones are dropped.
 const CHANNEL_CAPACITY: usize = 10_000;
 /// Rows older than this are removed.
-const RETENTION: Duration = Duration::from_secs(90 * 24 * 3600);
+pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 3600);
 /// Most rows kept in total.
 const MAX_ROWS: i64 = 100_000;
 /// Most rows kept for failed authentications (rows without a caller).
@@ -451,6 +451,38 @@ impl AccessLog {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Which of the tokens `ids` some request was allowed with. Blocking:
+    /// call it off the async runtime's worker threads.
+    pub fn used_tokens(
+        &self,
+        ids: &[String],
+    ) -> Result<std::collections::HashSet<String>, AccessLogError> {
+        let mut used = std::collections::HashSet::new();
+        if ids.is_empty() {
+            return Ok(used);
+        }
+        let conn = Connection::open_with_flags(
+            &self.path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        for chunk in ids.chunks(500) {
+            // One placeholder per id; the ids themselves are parameters.
+            let marks = vec!["?"; chunk.len()].join(",");
+            let mut stmt = conn.prepare(&format!(
+                "SELECT DISTINCT token_id FROM access
+                 WHERE outcome = 'allowed' AND token_id IN ({marks})"
+            ))?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(chunk), |row| {
+                row.get::<_, String>(0)
+            })?;
+            for row in rows {
+                used.insert(row?);
+            }
+        }
+        Ok(used)
     }
 
     /// The newest row id, or `None` for an empty log.

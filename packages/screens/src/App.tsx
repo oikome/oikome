@@ -18,6 +18,7 @@ import { usedOfTotal } from "./format";
 import { Palette } from "./palette";
 import { BackLink, Marquee } from "./parts";
 import { useLanguage } from "./i18n/languages";
+import { INVITES_PATH, useWaitingInvites } from "./invites";
 import { NetworkStatus } from "./network";
 import { PhoneBanner, PhoneGate, PhoneUnreachable, ThisPhone } from "./mobile";
 import type { PhonePlatform } from "./mobile";
@@ -33,6 +34,7 @@ import { Home } from "./screens/Home";
 import { Onboarding } from "./screens/Onboarding";
 import { Settings } from "./screens/Settings";
 import { PlaceDetail, placePath, THIS_COMPUTER } from "./screens/Place";
+import { Invites } from "./screens/Invites";
 import { Sharing } from "./screens/Sharing";
 import { PublicPage } from "./screens/PublicPage";
 import { strings } from "./strings";
@@ -165,6 +167,8 @@ function Root({ phone }: { phone?: PhonePlatform }) {
         folder={folderOf(query)}
       />
     );
+  } else if (path === INVITES_PATH) {
+    screen = <Invites />;
   } else if (path === "/sharing") {
     screen = (
       <Sharing
@@ -216,7 +220,9 @@ function Root({ phone }: { phone?: PhonePlatform }) {
       ? decodeSafe(path.slice("/sources/".length))
       : path.startsWith("/places/")
         ? decodeSafe(path.slice("/places/".length))
-        : undefined;
+        : path === INVITES_PATH
+          ? strings.sharing.invitesLabel
+          : undefined;
   return (
     <Shell info={info} current={section?.to} path={path} sub={sub} folder={folderOf(query)} phone={phone}>
       {screen}
@@ -319,22 +325,39 @@ function NavList({
   items,
   current,
   counts = {},
+  alerts = {},
 }: {
   items: NavItem[];
   current?: string;
   counts?: Record<string, number | undefined>;
+  /** What waits for you there, as a badge: invites on Sharing. */
+  alerts?: Record<string, { count: number; label: string } | undefined>;
 }) {
   return (
     <ul className="screen-nav">
-      {items.map((item) => (
-        <li key={item.to}>
-          <Link to={item.to} className="screen-nav__item" current={item.to === current}>
-            <Icon name={item.icon} />
-            {item.label}
-            {counts[item.to] !== undefined && <span className="screen-nav__count">{counts[item.to]}</span>}
-          </Link>
-        </li>
-      ))}
+      {items.map((item) => {
+        const alert = alerts[item.to];
+        return (
+          <li key={item.to}>
+            <Link to={item.to} className="screen-nav__item" current={item.to === current}>
+              <Icon name={item.icon} />
+              {item.label}
+              {alert ? (
+                <span className="screen-nav__count screen-nav__count--alert">
+                  {/* As most apps do, past 99 the badge stops growing; its words say how many. */}
+                  <span aria-hidden="true">{alert.count > 99 ? "99+" : alert.count}</span>
+                  <span className="oik-visually-hidden">
+                    {" "}
+                    {alert.label}
+                  </span>
+                </span>
+              ) : (
+                counts[item.to] !== undefined && <span className="screen-nav__count">{counts[item.to]}</span>
+              )}
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -404,6 +427,8 @@ function Shell({
   const sectionLabel = navigation.find((item) => item.to === current)?.label;
   const spaces = useLoad(() => client.listSpaces(), [path]);
   const sources = useLoad(() => client.listSources(), [path]);
+  // Invites contacts delivered, on Sharing; a phone shows none.
+  const invites = useWaitingInvites(!phone);
   // A source is called by its file or folder, as on its page.
   const source = path.startsWith("/sources/") ? sources.data?.find((x) => x.name === sub) : undefined;
   const storages = useLoad(() => client.listStorages(), [path]);
@@ -481,6 +506,9 @@ function Shell({
               items={phone ? navigation.slice(0, -1) : NAV()}
               current={current}
               counts={{ "/collections": spaces.data?.length, "/sources": sources.data?.length || undefined }}
+              alerts={{
+                "/sharing": invites ? { count: invites, label: strings.sharing.invitesWaiting(invites) } : undefined,
+              }}
             />
           </nav>
           {!phone && <PlaceList places={places} current={place} onPick={pick} />}

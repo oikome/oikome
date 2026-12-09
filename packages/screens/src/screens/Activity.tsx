@@ -85,6 +85,10 @@ export function sentence(item: AccessItem): string {
   if (item.method === "owner_examples") return s.addedExamples(name, what);
   if (item.method === "owner_key") return s.savedKey(name);
   if (item.method === "owner_computed_on") return s.workedOut(name, what, item.detail ?? "");
+  // A contact's data center handing this one an invite (#37).
+  if (item.method === "do_action:oikome.deliver_invite") {
+    return item.outcome === "allowed" ? s.sentInvite(name) : s.inviteTurnedAway(name);
+  }
   if (item.method === "plugin_network") {
     const domain = item.detail ?? "";
     if (item.outcome === "allowed") return s.pluginConnected(name, domain);
@@ -158,6 +162,11 @@ function detail(item: AccessItem): { body: string; go?: { to: string; label: str
         : { body: s.detailAssistantRefused(name, what), go: { to: "/assistants", label: s.goAssistants } };
     case "connect":
       return { body: s.detailOutside, go: { to: "/settings", label: s.goSettings } };
+    case "do_action:oikome.deliver_invite":
+      return {
+        body: item.outcome === "allowed" ? s.detailInvite(name) : s.detailInviteRefused(name),
+        go: { to: "/sharing", label: s.goSharing },
+      };
     case "do_exchange:oikome.compute":
     case "do_action:oikome.compute_methods":
       return {

@@ -1085,6 +1085,13 @@ export const ko: Strings = {
     share: "공유",
     needContact: "먼저 연락처를 추가하세요. 공유는 아는 사람과 해요.",
     needCollection: "먼저 컬렉션을 만드세요.",
+    sending: "보내는 중…",
+    sentTitle: (name: string) => `${name} 님에게 보냈어요`,
+    sentBody: (name: string, space: string) =>
+      `초대가 ${name} 님의 Oikome에서 기다리고 있어요. ${name} 님이 수락하면 ${space} 컬렉션이 ‘나와 공유됨’에 나타나요.`,
+    notReached: (name: string) =>
+      `지금은 ${name} 님의 Oikome에 연결할 수 없어요. 메시지나 이메일 등 다른 방법으로 이 코드를 보내세요.`,
+    waitingAccept: "아직 수락하지 않음",
     inviteTitle: (name: string) => `${name} 님에게 이 초대 코드 보내기`,
     inviteBody: (name: string, space: string) =>
       `원하는 방법으로 ${name} 님에게 보내세요. ${name} 님이 Oikome에서 코드를 추가하면 ${space} 컬렉션이 ‘나와 공유됨’에 나타나요. ${name} 님의 데이터 센터만 이 코드를 쓸 수 있고, 코드는 지금만 표시돼요.`,
@@ -1094,6 +1101,9 @@ export const ko: Strings = {
     inviteCodeRequired: "받은 초대 코드를 붙여 넣으세요.",
     addInviteYes: "초대 추가",
     invitesLabel: "초대",
+    invitesWaiting: (n: number) => `대기 중인 초대 ${num(n)}개`,
+    newInvites: (n: number) => `새 초대 ${num(n)}개`,
+    viewInvites: "보기",
     invitedYou: (from: string, space: string) => `${from} 님이 ‘${space}’ 컬렉션에 초대했어요`,
     inviteEnded: (from: string, space: string) => `${from} 님의 ‘${space}’ 초대가 종료됐어요`,
     inviteEndedBody: "다시 공유해 달라고 요청하세요.",
@@ -1105,6 +1115,21 @@ export const ko: Strings = {
     decline: "거절",
     declineFor: (space: string) => `거절: ${space}`,
     dismiss: "제거",
+    removeFor: (what: string) => `제거: ${what}`,
+    seeAll: "모두 보기",
+    seeAllLabel: (n: number) => `초대 ${num(n)}개 모두 보기`,
+    invitesRange: (from: number, to: number, all: number) => `${num(all)}개 중 ${num(from)}–${num(to)}`,
+    invitesLede: (waiting: number, ended: number) =>
+      ended > 0 ? `대기 중 ${num(waiting)}개 · 종료됨 ${num(ended)}개` : `대기 중 ${num(waiting)}개 · 최신순`,
+    clearEnded: "종료된 초대 지우기",
+    clearedEnded: (n: number) => `종료된 초대 ${num(n)}개를 제거했어요.`,
+    invitesFullTitle: "초대가 가득 찼습니다",
+    invitesFull: (max: number) =>
+      `초대가 ${num(max)}개로, Oikome가 보관할 수 있는 최대치예요. 일부를 수락, 거절 또는 제거해야 새 초대를 받을 수 있어요.`,
+    noInvites: "대기 중인 초대가 없어요.",
+    inviteFull: (name: string) =>
+      `${name} 님에게 대기 중인 초대가 너무 많아 이 초대를 전달하지 못했어요. 상대가 일부를 수락, 거절 또는 제거하면 이 코드를 보내세요.`,
+    lendFullTo: (name: string) => `${name} 님에게 대기 중인 초대가 너무 많아요.`,
     accepted: (name: string) => `${name} 컬렉션이 ‘나와 공유됨’에 추가됐어요.`,
     declined: (from: string) => `${from} 님의 초대를 거절했어요.`,
     inviteGone: "이 초대는 더 이상 대기 중이 아니에요.",
@@ -1142,6 +1167,10 @@ export const ko: Strings = {
       names.length === 1 ? `${names[0]} 님에게 이 초대 코드 보내기` : "이 초대 코드 보내기",
     lendCodesBody:
       "상대가 Oikome의 공유 화면에서 코드를 추가하면, 이 한도 안에서 이 컴퓨터를 사용할 수 있어요. 각 코드는 해당하는 사람만 쓸 수 있고, 지금만 표시돼요.",
+    lendSentTitle: (names: string[]) => (names.length === 1 ? `${names[0]} 님에게 보냈어요` : "초대를 보냈어요"),
+    lendSentBody: "초대가 상대의 Oikome에서 기다리고 있어요. 상대가 수락하면 이 한도 안에서 이 컴퓨터를 사용할 수 있어요.",
+    lendSentTo: (name: string) => `${name} 님의 Oikome에 보냈어요.`,
+    lendNotReached: "지금은 이 데이터 센터에 연결할 수 없어요. 메시지나 이메일 등 다른 방법으로 각 코드를 보내세요.",
     borrowedTitle: (name: string) => `${name}의 컴퓨터`,
     lendsYouMeta: (parts: string[]) => `빌려주는 범위: ${parts.join(" · ")}`,
     borrowStatus: {
@@ -1283,6 +1312,12 @@ export const ko: Strings = {
     pluginNetworkRefused: (who: string, domain: string, reason: string) => `${who}의 ${domain} 연결이 거부됨(${reason})`,
     pluginNetworkFailed: (who: string, domain: string, reason: string) => `${who}이(가) ${domain}에 연결하지 못함(${reason})`,
     detailPluginNetwork: (who: string, domain: string) => `${who}이(가) Oikome에 ${domain} 연결을 요청했습니다. 선언되고 허용된 사이트에만 접속할 수 있습니다. 전체 URL, 쿼리 문자열 및 자격 증명은 여기에 표시되지 않습니다.`,
+    sentInvite: (who: string) => `${iGa(who)} 초대를 보냄`,
+    inviteTurnedAway: (who: string) => `${who}의 초대가 거부됨`,
+    detailInvite: (who: string) =>
+      `${who}의 데이터 센터가 이 데이터 센터에 초대를 전달했어요. 공유 화면에서 수락하거나 거절하세요.`,
+    detailInviteRefused: (who: string) =>
+      `여기에는 연락처의 초대만 전달되므로 ${who}의 초대는 거부됐어요. 상대는 대신 코드를 보낼 수 있어요.`,
     ranTask: (who: string) => `${iGa(who)} 이 컴퓨터에서 작업을 실행함`,
     checkedLending: (who: string) => `${iGa(who)} 이 컴퓨터를 빌릴 수 있는지 확인함`,
     turnedAwayCompute: (who: string) => `${who}의 이 컴퓨터 사용이 거부됨`,

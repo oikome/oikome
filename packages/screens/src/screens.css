@@ -121,6 +121,18 @@
   background: #ffd23f;
   color: #111;
 }
+/* Something waits there for you (invites on Sharing): filled, as an unread count. */
+.screen-nav__count--alert {
+  min-width: 18px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  text-align: center;
+}
+[data-theme="bold"] .screen-nav__count--alert {
+  background: var(--accent);
+}
 .screen-brand__text {
   display: grid;
   min-width: 0;
@@ -2009,6 +2021,99 @@
 .screen-callout__text p.screen-callout__meta {
   font: 400 12px/16px var(--mono);
   color: var(--ink3);
+}
+/* More than one invite: the newest as a card, and under it the edges of
+   the rest, stacked as a phone stacks notifications, each a little
+   narrower. Two edges at most, however many wait. */
+.screen-invite-stack {
+  position: relative;
+}
+.screen-invite-stack[data-edges="1"] {
+  padding-bottom: 8px;
+}
+.screen-invite-stack[data-edges="2"] {
+  padding-bottom: 16px;
+}
+.screen-invite-stack > .screen-callout {
+  position: relative;
+  z-index: 2;
+}
+.screen-invite-stack__edge {
+  position: absolute;
+  z-index: 1;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: 0;
+  height: 32px;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--sh-m);
+  cursor: pointer;
+}
+.screen-invite-stack[data-edges="2"] .screen-invite-stack__edge[data-edge="1"] {
+  bottom: 8px;
+}
+.screen-invite-stack__edge[data-edge="2"] {
+  z-index: 0;
+  left: var(--space-6);
+  right: var(--space-6);
+}
+/* The head above them, as the cards' heads read: how many, and See All as a
+   quiet text button rather than a link in a sentence. */
+.screen-invites__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  margin-bottom: 10px;
+}
+.screen-invites__all {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 -6px 0 auto;
+  padding: 2px 6px;
+  border-radius: var(--r-btn);
+  font: var(--text-button);
+  line-height: 20px;
+  color: var(--ink2);
+  text-decoration: none;
+  transition: color 150ms var(--ease), background-color 150ms var(--ease);
+}
+.screen-invites__all:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.screen-invites__all .oik-icon {
+  width: 14px;
+  height: 14px;
+}
+.screen-invites__full {
+  margin-bottom: var(--space-3);
+}
+/* All of them, on their own page: one list, a row each. */
+.screen-invite-list {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--sh-m);
+}
+.screen-invite-list > .screen-invite-row {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.screen-invite-list > .screen-invite-row + .screen-invite-row {
+  border-top: 1px solid var(--line2);
+}
+.screen-invite-row .screen-callout__title {
+  color: var(--ink);
 }
 .screen-callout__text p.oik-error {
   margin-top: var(--space-1);
@@ -4616,10 +4721,12 @@ tr.screen-source {
     flex-wrap: wrap;
   }
   /* An invite's choices go under what it is, at the right. */
-  .screen-invites .screen-callout__text {
+  .screen-invites .screen-callout__text,
+  .screen-invite-row .screen-callout__text {
     flex: 1 1 calc(100% - 64px);
   }
-  .screen-invites .screen-callout > .oik-button:first-of-type {
+  .screen-invites .screen-callout > .oik-button:first-of-type,
+  .screen-invite-row > .oik-button:first-of-type {
     margin-left: auto;
   }
   .screen-share-pair {

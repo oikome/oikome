@@ -70,11 +70,14 @@ export function Link({
   children,
   className = "oik-link",
   current,
+  label,
 }: {
   to: string;
   children: ReactNode;
   className?: string;
   current?: boolean;
+  /** What a screen reader says, when the text alone says too little. */
+  label?: string;
 }) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!plainClick(e)) return;
@@ -82,7 +85,13 @@ export function Link({
     navigate(to);
   };
   return (
-    <a href={to} className={className} onClick={onClick} aria-current={current ? "page" : undefined}>
+    <a
+      href={to}
+      className={className}
+      onClick={onClick}
+      aria-current={current ? "page" : undefined}
+      aria-label={label}
+    >
       {children}
     </a>
   );

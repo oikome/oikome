@@ -70,7 +70,7 @@ let bobBase;
 const loginLink = () => readFileSync(join(owner, ".oikome", "web", "login"), "utf8").trim();
 
 /** Start the data center at `root` with its web app; resolves once it can be logged in to. */
-async function serveWeb(root, env = ENV) {
+async function serveWeb(root, env = ENV, extra = []) {
   const child = spawn(
     BIN,
     [
@@ -84,6 +84,7 @@ async function serveWeb(root, env = ENV) {
       "--no-mdns",
       // Never the router of the computer the tests run on.
       "--no-port-mapping",
+      ...extra,
       "--web",
       "--web-listen",
       "127.0.0.1:0",
@@ -2345,6 +2346,149 @@ test("Activity shows the contact's reads and the refusal", async () => {
   await expect(line).toContainText("plain files in your folder");
   await line.getByRole("button", { name: "Open Collections" }).click();
   await expect(page).toHaveURL(`${base}/collections`);
+});
+
+test("a share reaches a contact's Oikome directly: sent, counted on Sharing and told in passing", async ({
+  browser,
+}) => {
+  // Ben's data center, then Ann's, which connects to it on this computer as
+  // on one network, so each knows where the other is served (#37).
+  const benRoot = mkdtempSync(join(tmpdir(), "oikome-invite-ben-"));
+  const annRoot = mkdtempSync(join(tmpdir(), "oikome-invite-ann-"));
+  const nodes = [await serveWeb(benRoot)];
+  const contexts = [];
+  const call = (tab, op, body = {}) =>
+    tab.evaluate(
+      async ([op, body]) => {
+        const res = await fetch(`/api/${op}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        return res.json();
+      },
+      [op, body],
+    );
+  const open = async (root, name) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    contexts.push(context);
+    const tab = await context.newPage();
+    tab.on("pageerror", (e) => console.error(`[${name} page] ${e.message}`));
+    const link = readFileSync(join(root, ".oikome", "web", "login"), "utf8").trim();
+    await tab.goto(link);
+    await expect(tab.getByRole("heading", { name: "Welcome to Oikome" })).toBeVisible();
+    await call(tab, "rename_node", { name });
+    await call(tab, "confirm_recovery_key");
+    return { tab, origin: new URL(link).origin };
+  };
+  try {
+    const p2p = join(benRoot, ".oikome", "p2p.json");
+    await expect.poll(() => existsSync(p2p)).toBe(true);
+    const { port } = JSON.parse(readFileSync(p2p, "utf8"));
+    nodes.push(await serveWeb(annRoot, ENV, ["--dial", `/ip4/127.0.0.1/tcp/${port}`]));
+    const ann = await open(annRoot, "Ann");
+    const ben = await open(benRoot, "Ben");
+    // Each has the other as a contact; Ann has trips to share.
+    await call(ann.tab, "add_contact", { did: oikome(benRoot, "identity").trim(), name: "Ben" });
+    await call(ben.tab, "add_contact", { did: oikome(annRoot, "identity").trim(), name: "Ann" });
+    await call(ann.tab, "create_space", { name: "trips" });
+    const made = await call(ann.tab, "run_sql", {
+      sql: "CREATE TABLE trips.places (name VARCHAR); INSERT INTO trips.places VALUES ('Kashgar'), ('Ili')",
+    });
+    expect(made.code).toBeUndefined();
+    // Ben is on Collections, nothing waiting yet.
+    await ben.tab.goto(`${ben.origin}/collections`);
+    await expect(ben.tab.getByRole("link", { name: /invites? waiting/ })).toHaveCount(0);
+
+    // Ann shares trips: it is sent, with no code to pass on.
+    await ann.tab.goto(`${ann.origin}/sharing`);
+    await ann.tab.getByRole("button", { name: "New Share" }).click();
+    await ann.tab.getByRole("dialog", { name: "New Share" }).getByLabel("Collection").selectOption("trips");
+    await ann.tab.getByRole("button", { name: "Share trips with Ben" }).click();
+    await ann.tab
+      .getByRole("dialog", { name: "Let people reach this computer from outside your network?" })
+      .getByRole("button", { name: "Deny" })
+      .click();
+    const sent = ann.tab.getByRole("dialog", { name: "Sent to Ben" });
+    await expect(sent).toContainText("The invite is waiting in Ben's Oikome.");
+    await expect(sent.locator(".oik-copy__value")).toHaveCount(0);
+    await sent.getByRole("button", { name: "Done" }).click();
+    const share = ann.tab.locator(".screen-table-in-card tr", { hasText: "Ben" });
+    await expect(share).toContainText("trips");
+    await expect(share).toContainText("Hasn't accepted yet");
+
+    // Ben's page looks again (as when he comes back to it): a passing notice
+    // with a way to it, and Sharing counts it; nothing asks for an answer.
+    await ben.tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    const toasts = ben.tab.locator(".oik-toasts");
+    await expect(toasts).toContainText("Ann invited you to “trips”");
+    await expect(ben.tab.getByRole("link", { name: /^Sharing\s+1 invite waiting$/ })).toBeVisible();
+    await expect(ben.tab.getByRole("dialog")).toHaveCount(0);
+    await toasts.getByRole("button", { name: "View" }).click();
+    await expect(ben.tab).toHaveURL(`${ben.origin}/sharing`);
+    const notice = ben.tab.getByRole("region", { name: "Ann invited you to “trips”" });
+    await notice.getByRole("button", { name: "Accept: trips" }).click();
+    await expect(toasts).toContainText("trips is in Shared With You.");
+    await expect(ben.tab.getByRole("link", { name: /invites? waiting/ })).toHaveCount(0);
+
+    // Ben reads it: Ann's side stops waiting.
+    const read = await ben.tab.evaluate(async () => {
+      const res = await fetch("/api/run_sql", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sql: "SELECT * FROM trips.places" }),
+      });
+      await res.arrayBuffer();
+      return res.ok;
+    });
+    expect(read).toBe(true);
+    await expect(async () => {
+      await ann.tab.reload();
+      await expect(share).toContainText("trips", { timeout: 1000 });
+      await expect(share).not.toContainText("Hasn't accepted yet", { timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
+
+    // Ben's Activity says who handed him the invite.
+    await ben.tab.getByRole("link", { name: "Activity" }).click();
+    await expect(async () => {
+      await ben.tab.reload();
+      await expect(
+        ben.tab.locator("tbody tr", { hasText: "Ann" }).filter({ hasText: "sent you an invite" }).first(),
+      ).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
+
+    // Two more: Sharing shows the newest, the other stacked behind it, and
+    // over them how many, with a way to them all.
+    const benDid = oikome(benRoot, "identity").trim();
+    for (const space of ["notes", "photos"]) {
+      await call(ann.tab, "create_space", { name: space });
+      const shared = await call(ann.tab, "share_space", { space, did: benDid });
+      expect(shared.delivered).toBe(true);
+    }
+    await ben.tab.goto(`${ben.origin}/sharing`);
+    await expect(ben.tab.getByRole("region", { name: "Ann invited you to “photos”" })).toBeVisible();
+    await expect(ben.tab.getByRole("region", { name: "Ann invited you to “notes”" })).toHaveCount(0);
+    await expect(ben.tab.locator(".screen-invite-stack__edge")).toHaveCount(1);
+    const stacked = ben.tab.getByRole("region", { name: "Invites" });
+    await expect(stacked.locator(".screen-group-count")).toHaveText("2");
+    await stacked.getByRole("link", { name: "See all 2 invites" }).click();
+    await expect(ben.tab).toHaveURL(`${ben.origin}/sharing/invites`);
+    await expect(ben.tab.getByRole("heading", { name: "Invites", level: 1 })).toBeVisible();
+    await expect(ben.tab.getByText("2 waiting · newest first")).toBeVisible();
+    const all = ben.tab.getByRole("list", { name: "Invites" }).getByRole("listitem");
+    await expect(all).toHaveCount(2);
+    await expect(all.first()).toContainText("Ann invited you to “photos”");
+    await ben.tab.getByRole("button", { name: "Decline: notes" }).click();
+    await expect(toasts).toContainText("Declined the invite from Ann.");
+    await expect(all).toHaveCount(1);
+    await expect(ben.tab.getByText("1 waiting · newest first")).toBeVisible();
+    await expect(ben.tab.getByRole("link", { name: /^Sharing\s+1 invite waiting$/ })).toBeVisible();
+  } finally {
+    for (const context of contexts) await context.close();
+    for (const node of nodes) node.kill();
+    rmSync(annRoot, { recursive: true, force: true });
+    rmSync(benRoot, { recursive: true, force: true });
+  }
 });
 
 test("Activity loads more while scrolling and Home uses the node's read count", async () => {

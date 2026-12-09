@@ -1083,6 +1083,13 @@ export const de: Strings = {
     share: "Teilen",
     needContact: "Füge zuerst einen Kontakt hinzu: Geteilt wird mit Personen, die du kennst.",
     needCollection: "Erstelle zuerst eine Sammlung.",
+    sending: "Wird gesendet…",
+    sentTitle: (name: string) => `An ${name} gesendet`,
+    sentBody: (name: string, space: string) =>
+      `Die Einladung wartet im Oikome von ${name}. Sobald die Person sie annimmt, erscheint ${space} unter „Mit dir geteilt“.`,
+    notReached: (name: string) =>
+      `Das Oikome von ${name} ist gerade nicht erreichbar. Schick diesen Code deshalb auf anderem Weg, etwa per Nachricht oder E-Mail.`,
+    waitingAccept: "Noch nicht angenommen",
     inviteTitle: (name: string) => `Schick ${name} diesen Einladungscode`,
     inviteBody: (name: string, space: string) =>
       `Schick ihn ${name} auf beliebigem Weg. Wenn die Person ihn in Oikome hinzufügt, erscheint ${space} unter „Mit dir geteilt“. Nur das Datenzentrum von ${name} kann ihn nutzen, und er wird nur jetzt angezeigt.`,
@@ -1092,6 +1099,9 @@ export const de: Strings = {
     inviteCodeRequired: "Füge den Einladungscode ein, den du bekommen hast.",
     addInviteYes: "Einladung hinzufügen",
     invitesLabel: "Einladungen",
+    invitesWaiting: (n: number) => (n === 1 ? "1 Einladung wartet" : `${num(n)} Einladungen warten`),
+    newInvites: (n: number) => `${num(n)} neue Einladungen`,
+    viewInvites: "Ansehen",
     invitedYou: (from: string, space: string) => `${from} hat dich zu „${space}“ eingeladen`,
     inviteEnded: (from: string, space: string) => `Die Einladung von ${from} zu „${space}“ ist abgelaufen`,
     inviteEndedBody: "Bitte die Person, sie noch einmal zu teilen.",
@@ -1103,6 +1113,22 @@ export const de: Strings = {
     decline: "Ablehnen",
     declineFor: (space: string) => `Ablehnen: ${space}`,
     dismiss: "Entfernen",
+    removeFor: (what: string) => `Entfernen: ${what}`,
+    seeAll: "Alle ansehen",
+    seeAllLabel: (n: number) => `Alle ${num(n)} Einladungen ansehen`,
+    invitesRange: (from: number, to: number, all: number) => `${num(from)}–${num(to)} von ${num(all)}`,
+    invitesLede: (waiting: number, ended: number) =>
+      ended > 0 ? `${num(waiting)} wartend · ${num(ended)} abgelaufen` : `${num(waiting)} wartend · neueste zuerst`,
+    clearEnded: "Abgelaufene entfernen",
+    clearedEnded: (n: number) =>
+      n === 1 ? "1 abgelaufene Einladung entfernt." : `${num(n)} abgelaufene Einladungen entfernt.`,
+    invitesFullTitle: "Einladungsliste ist voll",
+    invitesFull: (max: number) =>
+      `Hier liegen ${num(max)} Einladungen, mehr behält Oikome nicht. Neue kommen erst an, wenn du einige annimmst, ablehnst oder entfernst.`,
+    noInvites: "Keine wartenden Einladungen.",
+    inviteFull: (name: string) =>
+      `Bei ${name} warten zu viele Einladungen, deshalb kam diese nicht an. Sobald ${name} einige annimmt, ablehnt oder entfernt, schick diesen Code.`,
+    lendFullTo: (name: string) => `Bei ${name} warten zu viele Einladungen.`,
     accepted: (name: string) => `${name} ist jetzt unter „Mit dir geteilt“.`,
     declined: (from: string) => `Einladung von ${from} abgelehnt.`,
     inviteGone: "Diese Einladung wartet nicht mehr.",
@@ -1141,6 +1167,12 @@ export const de: Strings = {
       names.length === 1 ? `Schick ${names[0]} diesen Einladungscode` : "Schick diese Einladungscodes",
     lendCodesBody:
       "Wenn sie ihn in Oikome unter Freigaben hinzufügen, können sie diesen Computer in diesen Grenzen nutzen. Jeder Code funktioniert nur für seine Person und wird nur jetzt angezeigt.",
+    lendSentTitle: (names: string[]) => (names.length === 1 ? `An ${names[0]} gesendet` : "Einladungen gesendet"),
+    lendSentBody:
+      "Die Einladungen warten in ihrem Oikome. Sobald sie annehmen, können sie diesen Computer in diesen Grenzen nutzen.",
+    lendSentTo: (name: string) => `An das Oikome von ${name} gesendet.`,
+    lendNotReached:
+      "Diese Datenzentren sind gerade nicht erreichbar. Schick jeden Code deshalb auf anderem Weg, etwa per Nachricht oder E-Mail.",
     borrowedTitle: (name: string) => `Computer von ${name}`,
     lendsYouMeta: (parts: string[]) => `Leiht dir: ${parts.join(" · ")}`,
     borrowStatus: {
@@ -1278,6 +1310,12 @@ export const de: Strings = {
     pluginNetworkRefused: (who: string, domain: string, reason: string) => `${who} wurde die Verbindung zu ${domain} verweigert (${reason})`,
     pluginNetworkFailed: (who: string, domain: string, reason: string) => `${who} konnte keine Verbindung zu ${domain} herstellen (${reason})`,
     detailPluginNetwork: (who: string, domain: string) => `${who} bat Oikome um eine Verbindung zu ${domain}. Nur deklarierte und erlaubte Websites sind erreichbar. Vollständige URLs, Abfrageparameter und Zugangsdaten werden hier nicht angezeigt.`,
+    sentInvite: (who: string) => `${who} ${verb(who, "hast", "hat")} dir eine Einladung geschickt`,
+    inviteTurnedAway: (who: string) => `Die Einladung von ${who} wurde abgewiesen`,
+    detailInvite: (who: string) =>
+      `Das Datenzentrum von ${who} hat diesem eine Einladung zugestellt. Nimm sie unter Freigaben an oder lehne sie ab.`,
+    detailInviteRefused: (who: string) =>
+      `Hier werden nur Einladungen deiner Kontakte zugestellt, deshalb wurde die von ${who} abgewiesen. Die Person kann dir stattdessen den Code schicken.`,
     ranTask: (who: string) => `${who} ${verb(who, "hast", "hat")} eine Aufgabe auf diesem Computer ausgeführt`,
     checkedLending: (who: string) => `${who} ${verb(who, "hast", "hat")} geprüft, ob dieser Computer verfügbar ist`,
     turnedAwayCompute: (who: string) => `${who} ${verb(who, "wurdest", "wurde")} von diesem Computer abgewiesen`,

@@ -36,11 +36,12 @@ use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 use tonic::Code;
 
 use crate::protocol::{
-    decode_device_reply, digest, ComputeMethod, ComputeRequest, DeviceCall, DeviceFailure,
-    DeviceReply, FetchFileRequest, SnapshotRequest, SnapshotResponse, ACTION_COMPUTE_METHODS,
-    ACTION_DEVICE, ACTION_FETCH_FILE, ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, DEVICE_PROTOCOL_VERSION,
-    HEADER_AUTH, HEADER_UCAN, METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_DEVICE,
-    METHOD_FETCH_FILE, METHOD_PAIR_DEVICE, METHOD_SNAPSHOT,
+    decode_device_reply, digest, ComputeMethod, ComputeRequest, DeliverInviteRequest, DeviceCall,
+    DeviceFailure, DeviceReply, FetchFileRequest, SnapshotRequest, SnapshotResponse,
+    ACTION_COMPUTE_METHODS, ACTION_DELIVER_INVITE, ACTION_DEVICE, ACTION_FETCH_FILE,
+    ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, DEVICE_PROTOCOL_VERSION, HEADER_AUTH, HEADER_UCAN,
+    METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_DELIVER_INVITE, METHOD_DEVICE,
+    METHOD_FETCH_FILE, METHOD_PAIR_DEVICE, METHOD_SNAPSHOT, REASON_INVITES_FULL,
 };
 use crate::route::{PeerDialer, PeerRoute, RouteConnector, CONNECT_TIMEOUT, DIAL_TIMEOUT};
 use crate::tls::{install_crypto_provider, DidCertVerifier};
@@ -62,6 +63,15 @@ fn error_chain(e: &dyn std::error::Error) -> String {
 
 /// A stream of file chunks from [`PeerClient::fetch_file`].
 pub type ChunkStream = BoxStream<'static, Result<Bytes, EngineError>>;
+
+/// What a peer did with an invite handed to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivered {
+    /// It waits there.
+    Kept,
+    /// Too many invites wait there already.
+    Full,
+}
 
 /// A successful owner-device response with its raw JSON, Arrow or file bytes.
 #[derive(Debug)]
@@ -390,6 +400,44 @@ impl PeerClient {
             .ok_or_else(|| EngineError::Remote("empty compute_methods response".to_string()))?;
         serde_json::from_slice(&first)
             .map_err(|e| EngineError::Remote(format!("compute_methods response: {e}")))
+    }
+
+    /// Hand the peer an invite this node made for it: `code`, whose token
+    /// is the one this client presents. The peer keeps it waiting, turns it
+    /// away because too many wait there, or refuses it (not a contact of
+    /// its owner's, not for it).
+    pub async fn deliver_invite(&self, code: &str) -> Result<Delivered, EngineError> {
+        let body = serde_json::to_vec(&DeliverInviteRequest {
+            code: code.to_string(),
+        })
+        .map_err(|e| EngineError::Remote(e.to_string()))?;
+        let mut client = self.signed(METHOD_DELIVER_INVITE, &body).await?;
+        let sent = async {
+            let mut results = client
+                .do_action(Action::new(ACTION_DELIVER_INVITE, body))
+                .await?;
+            // Kept once the reply is read: an empty one is a yes too.
+            while results.try_next().await?.is_some() {}
+            Ok::<_, FlightError>(())
+        }
+        .await;
+        match sent {
+            Ok(()) => Ok(Delivered::Kept),
+            // A refusal says why, as the device API's do.
+            Err(FlightError::Tonic(status)) => {
+                match serde_json::from_slice::<DeviceFailure>(status.message().as_bytes()) {
+                    Ok(failure) if failure.reason.as_deref() == Some(REASON_INVITES_FULL) => {
+                        Ok(Delivered::Full)
+                    }
+                    Ok(failure) => Err(status_to_engine(&tonic::Status::new(
+                        status.code(),
+                        failure.message,
+                    ))),
+                    Err(_) => Err(status_to_engine(&status)),
+                }
+            }
+            Err(other) => Err(flight_to_engine(other)),
+        }
     }
 
     /// Stream one data file of a snapshot. The caller checks size and hash.

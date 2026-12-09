@@ -31,13 +31,15 @@ use oikome_catalog::LocationFormat;
 use oikome_core::{validate_space_name, CreateSpaceRequest, RemoteMode};
 use oikome_identity::ucan::{self, token_id, ABILITY_QUERY, ABILITY_READ};
 use oikome_identity::{Capability, Did, Ucan, VerifyOptions};
+use oikome_network::Delivered;
+use oikome_protocol::REASON_INVITES_FULL;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::lending::Held;
 use crate::{
     AcceptInvite, AcceptedInvite, Api, ApiError, Caller, Empty, ErrorCode, Invite, InviteCode,
-    InviteKind, InviteRef, ShareAccess,
+    InviteKind, InvitePage, InviteRef, ListInvites, ShareAccess,
 };
 
 /// Every invite code starts so; the version follows the letters.
@@ -46,8 +48,12 @@ const PREFIX: &str = "oik1-";
 const MAX_CODE_BYTES: usize = 16 * 1024;
 /// As many as a contact's name may have.
 const MAX_FROM_CHARS: usize = oikome_catalog::contact::MAX_CONTACT_NAME_CHARS;
-/// Invites waiting at once, so a pasted flood can't fill the disk.
-const MAX_WAITING: usize = 100;
+/// Invites kept at once, ended ones too, so a flood can't fill the disk.
+/// Lists of them come a page at a time.
+const MAX_WAITING: usize = 999;
+/// How long sharing waits for the contact's node to take the invite
+/// before showing the code instead.
+const DELIVER_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const INVITES_FILE: &str = "invites.json";
 
 /// How much a lent computer lends: tasks at once and per hour.
@@ -151,6 +157,17 @@ fn incomplete() -> ApiError {
         .because("invite_incomplete")
 }
 
+/// What became of an invite handed to a contact's node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    /// It waits there.
+    Delivered,
+    /// Too many invites wait there; the code works once they clear some.
+    Full,
+    /// Off, not reached in time, or not taken; the owner sends the code.
+    NotReached,
+}
+
 /// The token, address and sender's name in a pasted code. Line breaks and
 /// spaces a message added are ignored; a token alone (as the command line
 /// prints one) is taken too.
@@ -225,6 +242,16 @@ pub(crate) fn sender_name(from: &str, owner: &Did) -> String {
 
 /// What a token grants, read without checking its signature: a
 /// collection of its issuer's, or else the use of its issuer's computer.
+/// Who offers what: an invite from the same data center for the same
+/// collection (by its name there), or for its computer, replaces another.
+fn offer_of(grant: &Grant) -> (Did, Option<String>) {
+    let space = match &grant.what {
+        What::Space { space, .. } => Some(space.clone()),
+        What::Compute { .. } => None,
+    };
+    (grant.owner.clone(), space)
+}
+
 pub(crate) fn grant_of(token: &str) -> Option<Grant> {
     let ucan = Ucan::decode(token).ok()?;
     let owner = ucan.root_issuer().ok()?;
@@ -473,18 +500,45 @@ impl Api {
         })
     }
 
-    /// Invites waiting here, newest first.
-    pub async fn list_invites(&self, caller: &Caller, _: Empty) -> Result<Vec<Invite>, ApiError> {
+    /// A page of the invites here: those still open first, then those
+    /// that ended, each newest first; and how many there are of each. Only
+    /// the page is looked up in the catalog, so a long list stays quick.
+    pub async fn list_invites(
+        &self,
+        caller: &Caller,
+        req: ListInvites,
+    ) -> Result<InvitePage, ApiError> {
         caller.require_owner()?;
         self.refresh()?;
         let now = now_secs();
-        let mut out: Vec<Invite> = self
+        let mut all: Vec<(bool, Waiting)> = self
             .waiting()?
-            .iter()
-            .filter_map(|w| self.summary(w, now))
+            .into_iter()
+            .filter_map(|w| Some((grant_of(&w.token)?.expires_at <= now, w)))
             .collect();
-        out.sort_by_key(|i| std::cmp::Reverse(i.received_at_ms));
-        Ok(out)
+        all.sort_by(|(a_ended, a), (b_ended, b)| {
+            a_ended
+                .cmp(b_ended)
+                .then(b.received_at_ms.cmp(&a.received_at_ms))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let ended = all.iter().filter(|(ended, _)| *ended).count();
+        let offset = req.offset.unwrap_or(0) as usize;
+        let limit = req
+            .limit
+            .map_or(MAX_WAITING, |l| (l as usize).clamp(1, MAX_WAITING));
+        let invites = all
+            .iter()
+            .skip(offset)
+            .take(limit)
+            .filter_map(|(_, w)| self.summary(w, now))
+            .collect();
+        Ok(InvitePage {
+            invites,
+            waiting: (all.len() - ended) as u32,
+            ended: ended as u32,
+            max: MAX_WAITING as u32,
+        })
     }
 
     /// Add an invite code someone sent; it waits here to be accepted or
@@ -492,14 +546,76 @@ impl Api {
     pub async fn add_invite(&self, caller: &Caller, req: InviteCode) -> Result<Invite, ApiError> {
         caller.require_owner()?;
         self.refresh()?;
+        self.keep_invite(decode(&req.invite)?, None)
+    }
+
+    /// An invite a contact's node handed this one (#37), signed by it over
+    /// `ucan`, the code's token: kept waiting as a pasted one is. Only a
+    /// contact's, and only one it made itself, so no one else can put
+    /// invites here.
+    pub async fn receive_invite(&self, from: &Did, ucan: &str, code: &str) -> Result<(), ApiError> {
+        self.refresh()?;
+        if self.catalog.get_contact(from.as_str()).is_none() {
+            return Err(ApiError::permission_denied(
+                "only a contact's invites are delivered; send the code instead",
+            )
+            .because("invite_not_contact"));
+        }
+        let code = decode(code)?;
+        if code.token != ucan {
+            return Err(incomplete());
+        }
+        match self.keep_invite(code, Some(from)) {
+            Ok(_) => Ok(()),
+            // Delivered before, and added since.
+            Err(e) if e.code == ErrorCode::Conflict => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Hand `did` the invite `code`, made for it with `token`, waiting at
+    /// most [`DELIVER_WAIT`]: whether its node kept it. Not kept (it's off,
+    /// can't be reached from here, hasn't added this node's owner as a
+    /// contact, or has too many invites waiting), the owner sends the code
+    /// another way.
+    pub(crate) async fn deliver_invite(&self, did: &str, token: &str, code: &str) -> Delivery {
+        let session = self.session(None);
+        match tokio::time::timeout(DELIVER_WAIT, session.deliver_invite(did, token, code)).await {
+            Ok(Ok(Delivered::Kept)) => Delivery::Delivered,
+            Ok(Ok(Delivered::Full)) => {
+                tracing::info!("an invite was not delivered: too many wait there");
+                Delivery::Full
+            }
+            Ok(Err(e)) => {
+                tracing::info!(error = %e, "an invite was not delivered");
+                Delivery::NotReached
+            }
+            Err(_) => {
+                tracing::info!("an invite was not delivered in time");
+                Delivery::NotReached
+            }
+        }
+    }
+
+    /// Keep an invite waiting here, after checking its token: made for
+    /// this node by `from` when it came from a node. It takes the place of
+    /// one waiting from the same data center for the same thing, so sharing
+    /// again doesn't leave two.
+    fn keep_invite(&self, code: Code, from_node: Option<&Did>) -> Result<Invite, ApiError> {
         let Code {
             token,
             peer,
             from,
             lends,
             at,
-        } = decode(&req.invite)?;
+        } = code;
         let grant = self.check_grant(&token)?;
+        if from_node.is_some_and(|node| *node != grant.owner) {
+            return Err(ApiError::permission_denied(
+                "an invite is delivered by the data center that made it",
+            )
+            .because("invite_not_theirs"));
+        }
         let owner = grant.owner.as_str();
         let already = match &grant.what {
             What::Space { space, .. } => self.added_from(owner, space).and_then(|name| {
@@ -530,6 +646,7 @@ impl Api {
             return Err(error);
         }
         let id = token_id(&token);
+        let offer = offer_of(&grant);
         let waiting = Waiting {
             id: id.clone(),
             token,
@@ -543,11 +660,12 @@ impl Api {
             if let Some(same) = all.iter().find(|w| w.id == id) {
                 return Ok(same.clone());
             }
+            all.retain(|w| grant_of(&w.token).map(|g| offer_of(&g)) != Some(offer.clone()));
             if all.len() >= MAX_WAITING {
                 return Err(ApiError::invalid(
-                    "too many invites are waiting; accept or decline some first",
+                    "too many invites are waiting; accept, decline or remove some first",
                 )
-                .because("invites_too_many"));
+                .because(REASON_INVITES_FULL));
             }
             all.push(waiting.clone());
             Ok(waiting)
@@ -642,15 +760,22 @@ impl Api {
         }
     }
 
-    /// Decline an invite: it is forgotten here. Nothing is sent back.
-    pub async fn decline_invite(
-        &self,
-        caller: &Caller,
-        req: InviteRef,
-    ) -> Result<Vec<Invite>, ApiError> {
+    /// Decline an invite, or remove one that ended: it is forgotten here.
+    /// Nothing is sent back.
+    pub async fn decline_invite(&self, caller: &Caller, req: InviteRef) -> Result<Empty, ApiError> {
         caller.require_owner()?;
         self.change_waiting(|all| all.retain(|w| w.id != req.id))?;
-        self.list_invites(caller, Empty {}).await
+        Ok(Empty {})
+    }
+
+    /// Remove every invite whose share has ended, at once.
+    pub async fn clear_ended_invites(&self, caller: &Caller, _: Empty) -> Result<Empty, ApiError> {
+        caller.require_owner()?;
+        let now = now_secs();
+        self.change_waiting(|all| {
+            all.retain(|w| grant_of(&w.token).is_some_and(|g| g.expires_at > now));
+        })?;
+        Ok(Empty {})
     }
 }
 

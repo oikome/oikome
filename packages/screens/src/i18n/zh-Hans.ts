@@ -1050,6 +1050,13 @@ export const zhHans: Strings = {
     share: "分享",
     needContact: "先添加联系人：只能和你认识的人分享。",
     needCollection: "先创建一个资料库。",
+    sending: "正在发送…",
+    sentTitle: (name: string) => `已发给 ${name}`,
+    sentBody: (name: string, space: string) =>
+      `邀请已在 ${name} 的 Oikome 里等待。对方接受后，${space} 会出现在“分享给你的”里。`,
+    notReached: (name: string) =>
+      `现在连不上 ${name} 的 Oikome，请用别的方式把这个邀请码发给对方，比如消息或邮件。`,
+    waitingAccept: "对方还没接受",
     inviteTitle: (name: string) => `把这个邀请码发给 ${name}`,
     inviteBody: (name: string, space: string) =>
       `用任何方式发给 ${name} 都可以。对方在 Oikome 中添加后，${space} 会出现在“分享给你的”里。只有 ${name} 的数据中心能使用它，而且它只显示这一次。`,
@@ -1059,6 +1066,9 @@ export const zhHans: Strings = {
     inviteCodeRequired: "粘贴别人发给你的邀请码。",
     addInviteYes: "添加邀请",
     invitesLabel: "邀请",
+    invitesWaiting: (n: number) => `${num(n)} 个邀请等待处理`,
+    newInvites: (n: number) => `${num(n)} 个新邀请`,
+    viewInvites: "查看",
     invitedYou: (from: string, space: string) => `${from} 邀请你查看“${space}”`,
     inviteEnded: (from: string, space: string) => `${from} 对“${space}”的邀请已结束`,
     inviteEndedBody: "请对方重新分享。",
@@ -1070,6 +1080,21 @@ export const zhHans: Strings = {
     decline: "拒绝",
     declineFor: (space: string) => `拒绝：${space}`,
     dismiss: "移除",
+    removeFor: (what: string) => `移除：${what}`,
+    seeAll: "查看全部",
+    seeAllLabel: (n: number) => `查看全部 ${num(n)} 个邀请`,
+    invitesRange: (from: number, to: number, all: number) => `第 ${num(from)}–${num(to)} 个，共 ${num(all)} 个`,
+    invitesLede: (waiting: number, ended: number) =>
+      ended > 0 ? `${num(waiting)} 个等待处理 · ${num(ended)} 个已结束` : `${num(waiting)} 个等待处理 · 最新的在前`,
+    clearEnded: "清除已结束的邀请",
+    clearedEnded: (n: number) => `已移除 ${num(n)} 个已结束的邀请。`,
+    invitesFullTitle: "邀请已满",
+    invitesFull: (max: number) =>
+      `邀请已达 ${num(max)} 个，这是 Oikome 能保留的上限。接受、拒绝或移除一些后，才能收到新的邀请。`,
+    noInvites: "没有等待处理的邀请。",
+    inviteFull: (name: string) =>
+      `${name} 等待处理的邀请太多，这个邀请没能送达。等对方接受、拒绝或移除一些后，再把这个邀请码发给对方。`,
+    lendFullTo: (name: string) => `${name} 等待处理的邀请太多。`,
     accepted: (name: string) => `${name} 已出现在“分享给你的”中`,
     declined: (from: string) => `已拒绝 ${from} 的邀请`,
     inviteGone: "这个邀请已经不在等待中。",
@@ -1106,6 +1131,10 @@ export const zhHans: Strings = {
       names.length === 1 ? `把这个邀请码发给 ${names[0]}` : "把这些邀请码发出去",
     lendCodesBody:
       "对方在 Oikome 的“分享”中添加后，就能在这些限制内使用这台电脑。每个邀请码只对它对应的人有效，而且只显示这一次。",
+    lendSentTitle: (names: string[]) => (names.length === 1 ? `已发给 ${names[0]}` : "邀请已发出"),
+    lendSentBody: "邀请已在对方的 Oikome 里等待。对方接受后，就能在这些限制内使用这台电脑。",
+    lendSentTo: (name: string) => `已发到 ${name} 的 Oikome。`,
+    lendNotReached: "现在连不上这些数据中心，请用别的方式把各自的邀请码发给对方，比如消息或邮件。",
     borrowedTitle: (name: string) => `${name} 的电脑`,
     lendsYouMeta: (parts: string[]) => `借给你：${parts.join(" · ")}`,
     borrowStatus: {
@@ -1240,6 +1269,11 @@ export const zhHans: Strings = {
     pluginNetworkRefused: (who: string, domain: string, reason: string) => `${who} · 连接 ${domain} 被拒绝（${reason}）`,
     pluginNetworkFailed: (who: string, domain: string, reason: string) => `${who} · 无法连接 ${domain}（${reason}）`,
     detailPluginNetwork: (who: string, domain: string) => `${who} 请求 Oikome 连接 ${domain}。只能访问已声明并获准的网站。这里不显示完整网址、查询参数或凭据。`,
+    sentInvite: (who: string) => `${lead(who)}给你发来一个邀请`,
+    inviteTurnedAway: (who: string) => `${lead(who)}发来的邀请被拒绝`,
+    detailInvite: (who: string) => `${who} 的数据中心送来一个邀请，可以在“分享”中接受或拒绝。`,
+    detailInviteRefused: (who: string) =>
+      `这里只接收联系人送来的邀请，所以 ${who} 的邀请被拒绝了。对方可以改为把邀请码发给你。`,
     ranTask: (who: string) => `${lead(who)}在这台电脑上运行了一个任务`,
     checkedLending: (who: string) => `${lead(who)}查询了这台电脑是否借给自己`,
     turnedAwayCompute: (who: string) => `${lead(who)}使用这台电脑的请求被拒绝`,

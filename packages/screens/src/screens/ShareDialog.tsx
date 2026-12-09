@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The share dialog: choose who and how, see who already has access and stop
-// it there; then the invite code, once, in the same dialog. Opened from a
-// collection (its name in the title) or from Sharing (a Collection choice
-// added at the top).
+// it there. Sharing hands the invite to the contact's data center when it
+// can be reached (#37), and says so; otherwise the invite code, once, in
+// the same dialog, to send another way. Opened from a collection (its name
+// in the title) or from Sharing (a Collection choice added at the top).
 
 import { useState } from "react";
 import {
@@ -76,17 +77,21 @@ export function ShareDialog({
 
   if (made) {
     const name = contacts.find((c) => c.did === made.did)?.name ?? "";
+    const done = (
+      <Button variant="primary" onClick={onClose}>
+        {strings.common.done}
+      </Button>
+    );
+    if (made.delivered) {
+      return (
+        <Dialog title={s.sentTitle(name)} closeLabel={close} onClose={onClose} footer={done}>
+          <p className="oik-dialog__text">{s.sentBody(name, made.space)}</p>
+        </Dialog>
+      );
+    }
     return (
-      <Dialog
-        title={s.inviteTitle(name)}
-        closeLabel={close}
-        onClose={onClose}
-        footer={
-          <Button variant="primary" onClick={onClose}>
-            {strings.common.done}
-          </Button>
-        }
-      >
+      <Dialog title={s.inviteTitle(name)} closeLabel={close} onClose={onClose} footer={done}>
+        <p className="oik-dialog__text">{made.full ? s.inviteFull(name) : s.notReached(name)}</p>
         <InsetWell>
           <CopyField value={made.invite} copyLabel={strings.common.copy} copiedLabel={strings.common.copied} />
         </InsetWell>
@@ -144,9 +149,9 @@ export function ShareDialog({
             form="share-form"
             variant="primary"
             disabled={share.busy}
-            aria-label={`${s.share} ${space} with ${chosen?.name ?? ""}`}
+            aria-label={share.busy ? undefined : `${s.share} ${space} with ${chosen?.name ?? ""}`}
           >
-            {s.share}
+            {share.busy ? s.sending : s.share}
           </Button>
         </>
       }
@@ -259,6 +264,7 @@ export function ShareDialog({
                   <span className="screen-share-person__meta">
                     {s.accessUntil(x.access === "copy", dateFromSeconds(x.expiresAt))}
                   </span>
+                  {x.waiting && <span className="screen-share-person__meta">{s.waitingAccept}</span>}
                   {!x.reachOutside && (
                     <span className="screen-share-person__meta">{strings.reach.onlyOnNetwork(name)}</span>
                   )}

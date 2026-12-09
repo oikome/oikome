@@ -31,7 +31,7 @@ use oikome_node::SessionError;
 use oikome_semantic::{ComputeLimits, IssueComputeRequest};
 use serde::{Deserialize, Serialize};
 
-use crate::invites::{grant_of, invite_code, now_secs, read_private, Lends, What};
+use crate::invites::{grant_of, invite_code, now_secs, read_private, Delivery, Lends, What};
 use crate::network::lend_key;
 use crate::{
     Api, ApiError, BorrowStatus, Borrowed, BorrowedRef, Caller, Empty, LendInvite, Lending,
@@ -207,24 +207,32 @@ impl Api {
         let keys: Vec<String> = people.iter().map(|d| lend_key(d)).collect();
         self.reach_for(req.reach.filter(|_| req.on), &keys).await?;
         let record = self.address_record();
-        let invites = issued_to
-            .into_iter()
-            .map(|(did, token)| LendInvite {
-                name: self
-                    .catalog
-                    .get_contact(&did)
-                    .map(|c| c.name)
-                    .unwrap_or_default(),
-                invite: invite_code(
-                    &token,
-                    self.flight_url.as_deref(),
-                    &from,
-                    Some(lends),
-                    record.clone(),
-                ),
-                did,
-            })
-            .collect();
+        // Each handed to its contact's node when it can be reached (#37),
+        // all at once.
+        let invites = futures::future::join_all(issued_to.into_iter().map(|(did, token)| {
+            let invite = invite_code(
+                &token,
+                self.flight_url.as_deref(),
+                &from,
+                Some(lends),
+                record.clone(),
+            );
+            async move {
+                let delivery = self.deliver_invite(&did, &token, &invite).await;
+                LendInvite {
+                    name: self
+                        .catalog
+                        .get_contact(&did)
+                        .map(|c| c.name)
+                        .unwrap_or_default(),
+                    invite,
+                    delivered: delivery == Delivery::Delivered,
+                    full: delivery == Delivery::Full,
+                    did,
+                }
+            }
+        }))
+        .await;
         Ok(LendingSaved {
             lending: self.lending(caller, Empty {}).await?,
             invites,

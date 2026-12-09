@@ -137,6 +137,8 @@ fn bindings() -> String {
         AcceptInvite,
         InviteKind,
         Invite,
+        ListInvites,
+        InvitePage,
         AcceptedInvite,
         Lending,
         LentTo,

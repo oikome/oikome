@@ -1036,7 +1036,17 @@ expiresAt: number, token: string,
  * The invite code: the token, where this data center is reached and
  * what it is called.
  */
-invite: string, };
+invite: string,
+/**
+ * The contact's data center was reached and keeps the invite waiting
+ * (#37); otherwise the owner sends the code.
+ */
+delivered: boolean,
+/**
+ * Not delivered because too many invites wait there: the code works
+ * once they clear some.
+ */
+full: boolean, };
 
 /**
  * `add_invite`: an invite code someone sent, as pasted.
@@ -1103,6 +1113,37 @@ name: string,
  * already lent to you.
  */
 renews: boolean, receivedAtMs: number, };
+
+/**
+ * `list_invites`: a page of the invites here. Those still open come
+ * first, then those that ended, each newest first.
+ */
+export type ListInvites = {
+/**
+ * How many come before this page.
+ */
+offset?: number,
+/**
+ * 1 to 999; default all.
+ */
+limit?: number, };
+
+/**
+ * A page of the invites here, and how many there are in all.
+ */
+export type InvitePage = { invites: Array<Invite>,
+/**
+ * Invites that can still be accepted.
+ */
+waiting: number,
+/**
+ * Invites whose share has ended: they wait to be removed.
+ */
+ended: number,
+/**
+ * The most kept at once; at that, new ones are turned away.
+ */
+max: number, };
 
 /**
  * An invite accepted: the collection added, or whose computer.
@@ -1176,7 +1217,17 @@ export type LendingSaved = { lending: Lending, invites: Array<LendInvite>, };
 /**
  * The code to send someone newly lent to.
  */
-export type LendInvite = { did: string, name: string, invite: string, };
+export type LendInvite = { did: string, name: string, invite: string,
+/**
+ * Their data center was reached and keeps the invite waiting (#37);
+ * otherwise the owner sends the code.
+ */
+delivered: boolean,
+/**
+ * Not delivered because too many invites wait there: the code works
+ * once they clear some.
+ */
+full: boolean, };
 
 /**
  * What Oikome does when something needs this computer reached from
@@ -2973,7 +3024,12 @@ expiresAt: number, status: ShareStatus,
  * The owner allowed it to be reached from outside this computer's
  * network (for this share, or always).
  */
-reachOutside: boolean, };
+reachOutside: boolean,
+/**
+ * Active, and the contact's data center hasn't used it yet: they
+ * haven't accepted the invite (#37). Declining isn't told.
+ */
+waiting: boolean, };
 
 /**
  * `list_shares`.

@@ -66,11 +66,13 @@ import type {
   InstallPlugin,
   Invite,
   InviteCode,
+  InvitePage,
   InviteRef,
   Lending,
   LendingSaved,
   Network,
   ListAccess,
+  ListInvites,
   ListShares,
   NewShare,
   NewSpace,
@@ -293,10 +295,14 @@ export interface NodeClient {
   shareSpace(request: ShareSpace): Promise<NewShare>;
   listShares(request?: ListShares): Promise<Share[]>;
   revokeShare(request: ShareRef): Promise<RevokedShare>;
-  listInvites(): Promise<Invite[]>;
+  /** A page of the invites here, open ones first, and how many there are. */
+  listInvites(request?: ListInvites): Promise<InvitePage>;
   addInvite(request: InviteCode): Promise<Invite>;
   acceptInvite(request: AcceptInvite): Promise<AcceptedInvite>;
-  declineInvite(request: InviteRef): Promise<Invite[]>;
+  /** Decline an invite, or remove one that ended. */
+  declineInvite(request: InviteRef): Promise<Empty>;
+  /** Remove every invite that ended, at once. */
+  clearEndedInvites(): Promise<Empty>;
   lending(): Promise<Lending>;
   setLending(request: SetLending): Promise<LendingSaved>;
   /** How this computer is reached from outside its network, what for, and what the owner chose. */
@@ -804,8 +810,8 @@ export class HttpClient implements NodeClient {
     return this.#json("revoke_share", request);
   }
 
-  listInvites(): Promise<Invite[]> {
-    return this.#json("list_invites", {});
+  listInvites(request: ListInvites = {}): Promise<InvitePage> {
+    return this.#json("list_invites", request);
   }
 
   addInvite(request: InviteCode): Promise<Invite> {
@@ -816,8 +822,12 @@ export class HttpClient implements NodeClient {
     return this.#json("accept_invite", request);
   }
 
-  declineInvite(request: InviteRef): Promise<Invite[]> {
+  declineInvite(request: InviteRef): Promise<Empty> {
     return this.#json("decline_invite", request);
+  }
+
+  clearEndedInvites(): Promise<Empty> {
+    return this.#json("clear_ended_invites", {});
   }
 
   lending(): Promise<Lending> {

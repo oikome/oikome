@@ -60,6 +60,8 @@ pub const ACTION_COMPUTE_METHODS: &str = "oikome.compute_methods";
 pub const ACTION_PAIR_DEVICE: &str = "oikome.pair_device";
 /// `DoAction` type calling the read-only API of an owner's device.
 pub const ACTION_DEVICE: &str = "oikome.device";
+/// `DoAction` type handing a contact an invite its sender made for it.
+pub const ACTION_DELIVER_INVITE: &str = "oikome.deliver_invite";
 
 /// Method names bound into the request digest.
 pub const METHOD_DO_GET: &str = "do_get";
@@ -71,6 +73,7 @@ pub const METHOD_COMPUTE: &str = "do_exchange:oikome.compute";
 pub const METHOD_COMPUTE_METHODS: &str = "do_action:oikome.compute_methods";
 pub const METHOD_PAIR_DEVICE: &str = "do_action:oikome.pair_device";
 pub const METHOD_DEVICE: &str = "do_action:oikome.device";
+pub const METHOD_DELIVER_INVITE: &str = "do_action:oikome.deliver_invite";
 /// Public-share browser methods. A one-time signature challenge replaces UCAN here.
 pub const METHOD_PUBLIC_CHALLENGE: &str = "public_challenge";
 pub const METHOD_PUBLIC_VERIFY: &str = "public_verify";
@@ -90,6 +93,24 @@ pub const MAX_IDENTIFIER_BYTES: usize = 128;
 pub struct QueryTicket {
     pub sql: String,
 }
+
+/// Largest `oikome.deliver_invite` body accepted: an invite code is a
+/// token and a little more.
+pub const MAX_INVITE_BODY_BYTES: usize = 20 * 1024;
+
+/// `oikome.deliver_invite` request body: the invite code, as it would be
+/// pasted. The call's UCAN is the code's token, so the request is signed
+/// over it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeliverInviteRequest {
+    pub code: String,
+}
+
+/// Why an `oikome.deliver_invite` was turned away when too many invites
+/// wait there already: carried in the refusal's [`DeviceFailure`], so the
+/// sender tells its owner instead of saying it wasn't reached.
+pub const REASON_INVITES_FULL: &str = "invites_too_many";
 
 /// `oikome.list_tables` request body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

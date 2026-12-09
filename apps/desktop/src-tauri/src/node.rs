@@ -70,6 +70,32 @@ struct SourceSummary {
     notion: Option<NotionSummary>,
 }
 
+/// An invite waiting here, as `list_invites` gives it: what the system
+/// notification says of it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingInvite {
+    /// `collection` or `compute`.
+    pub kind: String,
+    pub from_name: String,
+    /// The collection, by its name there; empty for a computer.
+    pub space: String,
+    #[serde(default)]
+    ended: bool,
+    #[serde(default)]
+    pub received_at_ms: u64,
+}
+
+/// A page of the invites here, as `list_invites` gives it.
+#[derive(Deserialize)]
+struct InvitePage {
+    invites: Vec<WaitingInvite>,
+}
+
+/// How many invites a look asks for: open ones come first, newest first,
+/// so any that arrived since the last look are among them.
+const INVITES_PAGE: &str = r#"{"limit":50}"#;
+
 fn active_collection(sources: &[SourceSummary]) -> Option<&str> {
     sources
         .iter()
@@ -282,19 +308,24 @@ impl Service {
         Ok(session)
     }
 
-    fn sources(&mut self) -> Result<Vec<SourceSummary>, ()> {
+    /// Call one of the node's own operations that takes nothing, as its owner.
+    fn list<T: serde::de::DeserializeOwned>(
+        &mut self,
+        operation: &str,
+        request_body: &str,
+    ) -> Result<T, ()> {
         let session = self.session()?;
         let origin = format!("http://{}", self.address);
         let (status, _, body) = request(
             self.address,
             "POST",
-            "/api/list_sources",
+            &format!("/api/{operation}"),
             &[
                 ("Origin", origin.as_str()),
                 ("Content-Type", "application/json"),
                 ("Cookie", session.as_str()),
             ],
-            "{}",
+            request_body,
         )
         .map_err(|_| ())?;
         if status == 401 {
@@ -308,9 +339,21 @@ impl Service {
 
     /// The first collection whose source is syncing, from the node's own API.
     pub fn syncing(&mut self) -> Option<String> {
-        self.sources()
+        self.list::<Vec<SourceSummary>>("list_sources", "{}")
             .ok()
             .and_then(|sources| active_collection(&sources).map(str::to_string))
+    }
+
+    /// The newest invites waiting here, ended ones left out; none when the
+    /// node cannot be asked.
+    pub fn invites(&mut self) -> Option<Vec<WaitingInvite>> {
+        let page: InvitePage = self.list("list_invites", INVITES_PAGE).ok()?;
+        Some(
+            page.invites
+                .into_iter()
+                .filter(|invite| !invite.ended)
+                .collect(),
+        )
     }
 
     pub fn check(&mut self) -> Health {
@@ -825,5 +868,25 @@ mod tests {
             Some("oikome_session_7340=example".to_string())
         );
         assert_eq!(session_cookie("HTTP/1.1 401 Unauthorized\r\n"), None);
+    }
+
+    #[test]
+    fn an_invite_is_read_as_list_invites_gives_it() {
+        let page: InvitePage = serde_json::from_str(
+            r#"{"invites":[{"id":"a1","kind":"collection","fromDid":"did:key:z6Mk",
+                "fromName":"Alice","fromContact":true,"space":"brand-deals","access":"read",
+                "concurrent":null,"perHour":null,"expiresAt":1,"ended":true,
+                "name":"brand-deals","renews":false,"receivedAtMs":7}],
+                "waiting":0,"ended":1,"max":999}"#,
+        )
+        .unwrap();
+        let invite = &page.invites[0];
+        assert_eq!(
+            (invite.kind.as_str(), invite.from_name.as_str()),
+            ("collection", "Alice")
+        );
+        assert_eq!(invite.space, "brand-deals");
+        assert!(invite.ended);
+        assert_eq!(invite.received_at_ms, 7);
     }
 }

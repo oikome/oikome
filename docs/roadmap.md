@@ -167,7 +167,7 @@ From the Notion data source on, stages are not numbered ahead: a stage is named,
 | 36 | Comparisons over time drawn as BI tools draw them |
 | #44 | A Notion data source |
 
-## Priorities (2026-12-01, updated 2026-12-07)
+## Priorities (2026-12-01, updated 2026-12-08)
 
 | Priority | Stage | Issue |
 |---|---|---|
@@ -179,19 +179,25 @@ From the Notion data source on, stages are not numbered ahead: a stage is named,
 | P1 | flomo as a true plugin. What exists imports a flomo HTML export and shows the Recent flomo notes card, bundled and run in the data center, outside the sandbox. Syncing from flomo online is not done: `plugins/flomo/connector/src/mcp.rs` is a draft over flomo's MCP interface, never run against a real account and with no place in the app | #42 |
 | Done | Phone app and device pairing: iPhone delivered with same-Wi-Fi QR pairing and read-only Home, collections, files and search; official iOS card plugins bundled with the app. Android after the Linux desktop app, then HarmonyOS | #40, #47 |
 | P0 | Desktop app for Windows (x64): the Mac app's features in a per-user NSIS installer. Code written; every pull request builds it, runs the Rust tests on Windows and smoke-tests the installer (`windows.yml`). Next: the real-computer checklist (`docs/windows-acceptance.md`) | #48 |
+| Done | Pictures in notes: the reading view shows a note's pictures from its own collection, found as its relative links are; a picture outside the collection or on the web is named, never loaded | |
+| P1 | A few display fixes: search lists a row once, not as its file, the file read as a table and its analysis table; Home's Things Kept counts files in folders viewed in place; treemap labels read on light tiles; a collection's cover shows its newest note | |
+| P1 | Share invites delivered to contacts directly | #37 |
+| P1 | Contact groups | #38 |
+| P1 | Plugin management: official plugins and plugins from others (M10) | |
+| P1 | Pinned collections and files on Home | |
+| P1 | Tags, favourites and filters saved as collections; agents organising within limits | #59 |
 | P1 | Table semantics, then tables as knowledge (K3) | |
-| P1 | Share invites delivered to contacts directly: the next stage, after Windows | #37 |
 | P1 | docker-e2e: hole punching fails when both data centers are behind routers. `router-a routes home-a` passes since #45, and the image builds again since #53 (fixed alongside the next stage) | |
 | P2 | Dark mode: the app follows the system's light or dark appearance, as Settings in the PRD describes; the desktop, web and phone apps are light only so far | |
-| P2 | Contact groups | #38 |
 | P2 | Big screen, a plugin | #41 |
 | P2 | Publishing as a plugin capability, with writing in Oikome | #43 |
-| P2 | Payments (M5); plugins from others (M10); teams | |
+| P2 | Payments (M5); teams | |
 | P2 | Querying other databases by protocol; Notion through OAuth for team workspaces; the browser node's own repository; RAW preview leftovers | |
 
 Issues are opened only for stages decided but not started that have decisions or open questions to keep; stages about to start go straight to their PRD.
 
-- **Platforms, decided 2026-12-07.** Windows (#48) now; then share invites delivered directly (#37); then the Linux desktop app, Android and HarmonyOS, in that order, none started ahead of its turn.
+- **Order, decided 2026-12-08.** Pictures in notes; a few display fixes; share invites delivered directly (#37); contact groups (#38); plugin management; pinned collections and files on Home; tags, favourites and filters saved as collections (#59, added 2026-12-09). The Linux desktop app and Android come after them.
+- **Platforms, decided 2026-12-07.** Windows (#48) is written (#53). The Linux desktop app, Android and HarmonyOS follow, in that order, after the stages ordered on 2026-12-08; none is started ahead of its turn.
   - **Linux desktop first:** most of the Mac and Windows code serves it, CI already compiles the shells on Linux, and it completes the three computer systems. Few will use it: Linux data centers are mostly NAS and servers, which already have the command line and Docker.
   - **Android:** Tauri supports it, so the iPhone app's screens and the Rust core mostly carry over; new are the system keystore, QR pairing and the permissions local-network discovery needs.
   - **HarmonyOS only as an extension of Tauri, never a fork of it:** Tauri serves every platform, and a fork would tie all of them to it. Tauri has no plan for HarmonyOS; a community command-line extension (`cargo tauri ohos`) exists, though apps built so far also forked Tauri and its plugins. A study of two or three days comes first, to see whether the extension alone is enough. If not, wait, or write a thin ArkTS shell around the same screens and Rust core. Rust supports the target (`aarch64-unknown-linux-ohos`, Tier 2).
@@ -211,7 +217,13 @@ Issues are opened only for stages decided but not started that have decisions or
 - **Big screen (P2, #41).** A large area of charts of one's own making, laid out freely and as striking as wanted, later in 3D; a plugin, as agreed, taking nothing until it is installed. Decided 2026-12-01: separate from charts on Home; it follows the app's light or dark setting, with no theme of its own.
 - **Table semantics, not numbered yet (thought through 2026-11-27).** The first step of a semantic layer, for one table at a time. **Metrics**, listed beside a table's columns, as Superset's dataset metrics, Power BI's measures and Tableau's calculated fields are: a total of a column; one with a condition (spending on eating out); a ratio of two (spending per purchase, a category's share); each with a unit, a format and a description, made in a form, not as SQL; a metric with a display mode can be kept too (spending's change from a year before), and asks for the time where there is none. Charts refer to a metric, so changing it changes them all; Add Metric lists the table's metrics first, a column with an aggregate staying as a one-off; assistants see the same names and descriptions. **A metric library**, since an owner rarely knows what to define: templates whose formulas name places (an amount, a date, a category), not columns, matched to a table's columns by kind and name and confirmed by the owner, the ones a table can use listed first and the others with what they lack; grouped by what they are about (spending, health, energy, travel); Oikome's own, the owner's own kept from another table, and later ones brought in. **Column descriptions and units**, for people and assistants alike. **Aligned with Apache Ossie** (incubating, formerly OSI), the community's interchange of semantic definitions (datasets, fields, metrics, dimensions, relationships, `ai_context`): before building, its full specification is read and its concepts and names are followed, conflicts resolved its way; it is not Oikome's own storage while it is a draft; importing and exporting Ossie files come once it is stable and metrics are built. Later still: relationships across tables, defined dimensions, versions of a metric, and queries by metric from outside (a complete semantic layer). An ontology (objects and their links across tables) is not planned.
 - **B — tables as knowledge (K3), not numbered yet, smaller since PR 33.** Assistants already total and filter tables over MCP with chart descriptions, through the same gateway, and column roles left the Analysis view. What is left: column descriptions and units (with table semantics), and text columns as `table_row` chunks in knowledge search, so that an assistant finds the rows a question is about and totals them.
-- **Contact groups (#38), later.** Sharing with a group of contacts at once, access following who joins or leaves; it depends on invites delivered directly (#37). Groups named in grants and policies, and roles, belong to teams.
+- **Contact groups (#38).** Sharing with a group of contacts at once, access following who joins or leaves; it depends on invites delivered directly (#37). Groups named in grants and policies, and roles, belong to teams.
+- **Tags, favourites and filters saved as collections (#59, decided 2026-12-09).** The owner's own judgement about a file has had nowhere to go; file managers and photo libraries keep it as tags, favourites and saved filters (Finder, Obsidian, Notion, Immich, and Synology Photos, the closest: on a NAS, over the folders already there). Four steps, each usable alone.
+  - **Tags and favourites.** Added to one file or many, filtered by in a collection or across all of them, found by search; a Markdown note's own `tags:` count, read only. They are the owner's own: a share does not carry them, backups hold them. A photo's, video's or RAW file's tags are also written to an XMP sidecar beside it, and keywords already in one count as tags, so other applications read them; Oikome asks once per place before writing sidecars, never changes the photo, keeps whatever else a sidecar holds, and writes later what it could not write at once. Other files get no sidecar.
+  - **A filter saved as a collection**, as Synology Photos' conditional albums and Finder's smart folders are: kept updated as files match, or only the files it has now; nothing copied. A collection like any other, to share, grant, save and index. A tag that would put a file into a collection already shared says so beside it, and does not stop.
+  - **Agents organising.** MCP Access gains Allow Organizing per collection, off by default: an agent may then add and remove tags, mark favourites and save a filter or files as a collection, and nothing else; it never changes, moves or deletes a file. It takes effect at once and is one line of Activity with Undo for the whole run. "Principals are read only" becomes "only the owner changes files".
+  - **Photo filters and ratings**, last: date taken, camera and lens, hidden until wanted, and one to five stars in XMP.
+  - A folder viewed where it is stays unchanged but for those sidecars, written with the owner's leave. Open before starting: which sidecar name to create (`IMG_0412.xmp` or `IMG_0412.CR3.xmp`), after checking what each application reads. Not in it: storyboards, links between originals and edited versions, dataset lineage, similar pictures, tag colours and hierarchies, tags from the phone.
 - **Teams, later, with payments.** Modelled on mainstream subscription team plans: members, roles, shared collections, paid per seat.
 - **Querying other databases where they are, not numbered yet (agreed 2026-11-30; no PR planned).** For an owner whose data already lives in a database or a big-data system: it is connected and queried where it is, as Presto's and Trino's connectors do, by protocol rather than by product.
   - **What the owner sees.** A connection is a collection whose tables are another system's (`foreign` in `SHOW TABLES`). It is set up in the app, its credentials kept in the OS keychain, and its tables are read live, nothing copied. That sets it apart from a data source such as Notion's (PR 37), which keeps files of a collection in step.
@@ -238,7 +250,7 @@ Issues are opened only for stages decided but not started that have decisions or
 
 ## Later phases
 
-Priorities are in the table above (2026-12-01, updated 2026-12-07), with the desktop app (#46) and iPhone app (#47) delivered on 2026-12-03 and the platforms after Windows listed below it; payments, plugins from others and teams are P2. Security mode (3.7), serving over WebDAV (3.13) and family (M9) are not planned (below).
+Priorities are in the table above (2026-12-01, updated 2026-12-08), with the desktop app (#46) and iPhone app (#47) delivered on 2026-12-03 and the platforms after Windows listed below it; payments, plugins from others and teams are P2. Security mode (3.7), serving over WebDAV (3.13) and family (M9) are not planned (below).
 
 ## Review gates
 

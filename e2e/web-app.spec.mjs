@@ -844,7 +844,7 @@ test("Markdown has a safe reading view and source loads only when asked", async 
   }
 });
 
-test("Markdown links open collection files safely in the current viewer", async () => {
+test("Markdown links and pictures use collection files safely in the current viewer", async () => {
   const root = join(owner, "Examples", "getting-started");
   const note = join(root, "Linked.md");
   const child = join(root, "nested", "Child Page.md");
@@ -852,7 +852,7 @@ test("Markdown links open collection files safely in the current viewer", async 
   writeFileSync(child, "# Child page\n\nOpened inside the same collection.\n");
   writeFileSync(
     note,
-    '# Linked notes\n\n[Open child](nested/Child%20Page.md)\n\n[Missing](nested/Missing.md)\n\n[Outside](../../outside.md)\n\n[Details](#details)\n\n[Title anchor](#some-heading)\n\n[External](https://example.com/docs)\n\n<h2 id="details">Details</h2>\n\n## Some Heading!\n',
+    '# Linked notes\n\n[Open child](nested/Child%20Page.md)\n\n[Missing](nested/Missing.md)\n\n[Outside](../../outside.md)\n\n[Details](#details)\n\n[Title anchor](#some-heading)\n\n[External](https://example.com/docs)\n\n<h2 id="details">Details</h2>\n\n## Some Heading!\n\n![Home in the guide](images/welcome-home.png)\n\n![Lost picture](images/lost.png)\n\n![Picture outside](../../outside.png)\n\n![Picture on the web](https://example.com/picture.png)\n',
   );
   try {
     await api("refresh_space", { space: "getting-started" });
@@ -878,6 +878,18 @@ test("Markdown links open collection files safely in the current viewer", async 
     const external = viewer.getByRole("link", { name: "External" });
     await expect(external).toHaveAttribute("target", "_blank");
     await expect(external).toHaveAttribute("rel", "noreferrer nofollow");
+
+    // A picture of the collection is shown; one missing, outside it or on
+    // the web is named by its text, and the web is never asked for it.
+    const picture = viewer.getByRole("img", { name: "Home in the guide" });
+    await expect(picture).toHaveAttribute("src", /\/files\/original\/getting-started\/images\/welcome-home\.png$/);
+    await picture.scrollIntoViewIfNeeded();
+    await expect.poll(() => picture.evaluate((img) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+    for (const name of ["Lost picture", "Picture outside", "Picture on the web"]) {
+      await expect(viewer.locator(".screen-markdown__image-alt", { hasText: name })).toBeVisible();
+      await expect(viewer.getByRole("img", { name })).toHaveCount(0);
+    }
+    await expect(viewer.locator('img[src*="example.com"]')).toHaveCount(0);
   } finally {
     rmSync(note, { force: true });
     rmSync(join(root, "nested"), { recursive: true, force: true });

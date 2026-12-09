@@ -48,7 +48,7 @@ Two existing exceptions must stay visible to people: in-place file previews use 
 
 ### PR 19: text and structured content
 
-- Render Markdown with react-markdown and remark-gfm. Do not enable uncontrolled raw HTML or remote resources.
+- Render Markdown with react-markdown and remark-gfm. Do not enable uncontrolled raw HTML or remote resources. Show pictures from the note's own collection, resolved as relative links are; name pictures outside it, missing or on the web by their text, without loading them.
 - Lazy-load CodeMirror for source and code views. Wrap long lines by default without a separate toggle; place Read/Source or Table/Source switching in a quiet content toolbar, not in the file-action header.
 - Validate AG Grid Community with React 19, Arrow data, the existing themes, mobile layouts and bundle output before adopting it. Load only required Community modules.
 - Add useful column widths, a sticky header, faithful value formatting, long-text behavior, copying, and column or record choices on phones. Keep Copy beside the view switch in one toolbar: Markdown and source copy the whole file, tables copy the current page as TSV, failures are shown, and Cmd/Ctrl+A then Cmd/Ctrl+C selects and copies source content rather than the whole page.

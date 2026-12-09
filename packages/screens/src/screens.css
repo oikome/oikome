@@ -1163,6 +1163,13 @@
   padding-left: 0;
   list-style: none;
 }
+.screen-markdown__image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 4px;
+}
 .screen-markdown__image-alt {
   display: block;
   padding: 16px;

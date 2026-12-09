@@ -64,6 +64,9 @@ pub struct SearchMatch {
     pub texts: Vec<(String, String)>,
     /// How well it matched (BM25; lower is better), when an index ranked it.
     pub score: Option<f64>,
+    /// The file the row came from, for a table of a folder's files that
+    /// keeps it (`_source_file`); not searched.
+    pub source_file: Option<String>,
 }
 
 fn index_name(table: &str) -> String {
@@ -269,7 +272,8 @@ fn matches_all(terms: &[String], texts: &[(String, String)]) -> bool {
 }
 
 /// Rows of `batches` as matches: `key` and `text` columns by name, the
-/// score from a `score` column when there is one.
+/// score from a `score` column and the file from a `_source_file` column
+/// when there is one.
 fn to_matches(
     table: &str,
     batches: &[RecordBatch],
@@ -290,6 +294,7 @@ fn to_matches(
             .iter()
             .filter_map(|t| column(t).map(|v| (t.clone(), v)))
             .collect();
+        let source = column(crate::source_file::SOURCE_FILE);
         let scores = schema
             .index_of("score")
             .ok()
@@ -314,6 +319,7 @@ fn to_matches(
                     .as_ref()
                     .filter(|s| !s.is_null(row))
                     .map(|s| s.value(row)),
+                source_file: source.as_ref().and_then(|s| s[row].clone()),
             });
         }
     }
@@ -539,12 +545,29 @@ impl OikomeSession {
         limit: usize,
         key: &[String],
     ) -> Result<Vec<SearchMatch>, SessionError> {
-        // Both names come from the catalog and are quoted.
-        let sql = format!(
-            "SELECT * FROM {} LIMIT {MAX_SCAN_ROWS}",
-            qualified(space, table)
-        );
-        let batches = match self.sql(&sql).await? {
+        // Both names come from the catalog and are quoted. The file each row
+        // came from is hidden from `*`, so it is named; read without it
+        // when it can't be (a principal's grants may leave it out).
+        let read = |source: bool| {
+            let extra = if source {
+                format!(", {}", quote_ident(crate::source_file::SOURCE_FILE))
+            } else {
+                String::new()
+            };
+            format!(
+                "SELECT *{extra} FROM {} LIMIT {MAX_SCAN_ROWS}",
+                qualified(space, table)
+            )
+        };
+        let result = if self.has_source_file(space, table) {
+            match self.sql(&read(true)).await {
+                Ok(result) => result,
+                Err(_) => self.sql(&read(false)).await?,
+            }
+        } else {
+            self.sql(&read(false)).await?
+        };
+        let batches = match result {
             QueryResult::Batches { batches, .. } => batches,
             _ => return Ok(Vec::new()),
         };
@@ -556,10 +579,11 @@ impl OikomeSession {
             .fields()
             .iter()
             .filter(|f| {
-                matches!(
-                    f.data_type(),
-                    DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View
-                )
+                f.name() != crate::source_file::SOURCE_FILE
+                    && matches!(
+                        f.data_type(),
+                        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View
+                    )
             })
             .map(|f| f.name().clone())
             .collect();

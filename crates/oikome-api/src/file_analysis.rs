@@ -27,7 +27,7 @@
 //! it is, its latest version each time, and only its version, its columns
 //! and its row count are kept here.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
@@ -1363,6 +1363,20 @@ impl Api {
     /// A collection's analysis tables as last made: each one's name, rows
     /// and saved charts, those that could not be read left out. Nothing is
     /// made again here: what an assistant lists is what the owner has.
+    /// The analysis tables of `space` made of its files, not its datasets':
+    /// their rows say which file each came from (`_source_file`).
+    pub(crate) fn analysis_of_files(&self, space: &str) -> BTreeSet<String> {
+        self.kept(space)
+            .map(|kept| {
+                kept.tables
+                    .into_iter()
+                    .filter(|(_, table)| table.dataset.is_none())
+                    .map(|(name, _)| name)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub(crate) fn analysis_kept(
         &self,
         space: &str,

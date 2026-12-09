@@ -297,6 +297,8 @@ test("first run: name the data center and save its recovery key", async () => {
 });
 
 test("the examples open as photos, notes and tables; a collection of one's own", async () => {
+  // Home counts what the four folders keep: their 48 files.
+  await expect(page.locator(".screen-figure", { hasText: "Things kept" }).locator(".screen-figure__value")).toHaveText("48");
   // Four folders, one story.
   await page.getByRole("link", { name: "Collections" }).first().click();
   await expect(page.locator(".screen-cover")).toHaveCount(4);

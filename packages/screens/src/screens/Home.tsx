@@ -116,8 +116,14 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     };
   }, [client, spaces.data]);
 
+  // What each collection keeps: the files of a folder viewed in place, the
+  // rows of any other.
   const items = previews
-    ? [...previews.values()].reduce((n, p) => n + Number(p.table?.rows ?? 0), 0)
+    ? mine.reduce(
+        (n, space) =>
+          n + (space.inPlace ? Number(space.inPlace.files) : Number(previews.get(space.name)?.table?.rows ?? 0)),
+        0,
+      )
     : undefined;
   const active = (shares.data ?? []).filter((x) => x.status === "active");
   const people = new Set(active.map((x) => x.did)).size;

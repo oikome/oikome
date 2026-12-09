@@ -1947,7 +1947,7 @@ impl Api {
             self.address_record(),
         );
         // Handed to the contact's node when it can be reached (#37).
-        let delivered = self.deliver_invite(&did, &issued.token, &invite).await;
+        let delivery = self.deliver_invite(&did, &issued.token, &invite).await;
         Ok(NewShare {
             id: issued.id,
             space: req.space,
@@ -1958,7 +1958,8 @@ impl Api {
                 ShareAccess::Query
             },
             expires_at: issued.expires_at,
-            delivered,
+            delivered: delivery == invites::Delivery::Delivered,
+            full: delivery == invites::Delivery::Full,
             invite,
             token: issued.token,
         })

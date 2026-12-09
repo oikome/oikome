@@ -91,7 +91,7 @@ export function ShareDialog({
     }
     return (
       <Dialog title={s.inviteTitle(name)} closeLabel={close} onClose={onClose} footer={done}>
-        <p className="oik-dialog__text">{s.notReached(name)}</p>
+        <p className="oik-dialog__text">{made.full ? s.inviteFull(name) : s.notReached(name)}</p>
         <InsetWell>
           <CopyField value={made.invite} copyLabel={strings.common.copy} copiedLabel={strings.common.copied} />
         </InsetWell>

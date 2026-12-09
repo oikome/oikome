@@ -1080,6 +1080,18 @@ export const zhHans: Strings = {
     decline: "拒绝",
     declineFor: (space: string) => `拒绝：${space}`,
     dismiss: "移除",
+    removeFor: (what: string) => `移除：${what}`,
+    showAllInvites: (n: number) => `显示全部 ${num(n)} 个`,
+    invitesLede: (waiting: number, ended: number) =>
+      ended > 0 ? `${num(waiting)} 个等待处理 · ${num(ended)} 个已结束` : `${num(waiting)} 个等待处理 · 最新的在前`,
+    clearEnded: "清除已结束的邀请",
+    clearedEnded: (n: number) => `已移除 ${num(n)} 个已结束的邀请。`,
+    invitesFull: (max: number) =>
+      `邀请已达 ${num(max)} 个，这是 Oikome 能保留的上限。接受、拒绝或移除一些后，才能收到新的邀请。`,
+    noInvites: "没有等待处理的邀请。",
+    inviteFull: (name: string) =>
+      `${name} 等待处理的邀请太多，这个邀请没能送达。等对方接受、拒绝或移除一些后，再把这个邀请码发给对方。`,
+    lendFullTo: (name: string) => `${name} 等待处理的邀请太多。`,
     accepted: (name: string) => `${name} 已出现在“分享给你的”中`,
     declined: (from: string) => `已拒绝 ${from} 的邀请`,
     inviteGone: "这个邀请已经不在等待中。",

@@ -39,11 +39,13 @@ impl OikomeFlightService {
         };
         let req: DeliverInviteRequest =
             serde_json::from_slice(&body).map_err(|_| Status::invalid_argument("not an invite"))?;
+        // A refusal says why, as the device API's do, so a sender turned
+        // away because too many invites wait here can say so.
         api.receive_invite(&caller.did, &caller.ucan, &req.code)
             .await
             .map_err(|e| {
                 entry.reason = Some(e.message.clone());
-                public_status(e)
+                device::status(e)
             })?;
         Ok(b"{}".to_vec())
     }

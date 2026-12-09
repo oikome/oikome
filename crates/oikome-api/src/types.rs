@@ -2486,6 +2486,9 @@ pub struct NewShare {
     /// The contact's data center was reached and keeps the invite waiting
     /// (#37); otherwise the owner sends the code.
     pub delivered: bool,
+    /// Not delivered because too many invites wait there: the code works
+    /// once they clear some.
+    pub full: bool,
 }
 
 /// `add_invite`: an invite code someone sent, as pasted.
@@ -2493,6 +2496,33 @@ pub struct NewShare {
 #[serde(rename_all = "camelCase")]
 pub struct InviteCode {
     pub invite: String,
+}
+
+/// `list_invites`: a page of the invites here. Those still open come
+/// first, then those that ended, each newest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct ListInvites {
+    /// How many come before this page.
+    #[serde(default)]
+    pub offset: Option<u32>,
+    /// 1 to 999; default all.
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// A page of the invites here, and how many there are in all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitePage {
+    pub invites: Vec<Invite>,
+    /// Invites that can still be accepted.
+    pub waiting: u32,
+    /// Invites whose share has ended: they wait to be removed.
+    pub ended: u32,
+    /// The most kept at once; at that, new ones are turned away.
+    pub max: u32,
 }
 
 /// `decline_invite`: an invite waiting here.
@@ -2737,6 +2767,9 @@ pub struct LendInvite {
     /// Their data center was reached and keeps the invite waiting (#37);
     /// otherwise the owner sends the code.
     pub delivered: bool,
+    /// Not delivered because too many invites wait there: the code works
+    /// once they clear some.
+    pub full: bool,
 }
 
 /// Whether a computer lent to you can be used now.

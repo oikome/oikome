@@ -1142,6 +1142,18 @@ export const ru: Strings = {
     decline: "Отклонить",
     declineFor: (space: string) => `Отклонить: ${space}`,
     dismiss: "Убрать",
+    removeFor: (what: string) => `Убрать: ${what}`,
+    showAllInvites: (k: number) => `Показать все (${n(k)})`,
+    invitesLede: (waiting: number, ended: number) =>
+      ended > 0 ? `Ожидают: ${n(waiting)} · Закончились: ${n(ended)}` : `Ожидают: ${n(waiting)} · Сначала новые`,
+    clearEnded: "Убрать закончившиеся",
+    clearedEnded: (k: number) => `Убрано закончившихся приглашений: ${n(k)}.`,
+    invitesFull: (max: number) =>
+      `Приглашений уже ${n(max)}, больше Oikome не хранит. Новые не придут, пока вы не примете, не отклоните или не уберёте часть из них.`,
+    noInvites: "Ожидающих приглашений нет.",
+    inviteFull: (name: string) =>
+      `У контакта ${name} слишком много ожидающих приглашений, поэтому это не дошло. Когда ${name} примет, отклонит или уберёт часть из них, отправьте этот код.`,
+    lendFullTo: (name: string) => `У контакта ${name} слишком много ожидающих приглашений.`,
     accepted: (name: string) => `Коллекция ${name} теперь в разделе «Доступные вам».`,
     declined: (from: string) => `${from}: приглашение отклонено.`,
     inviteGone: "Это приглашение больше не ждёт ответа.",

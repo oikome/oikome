@@ -1137,6 +1137,21 @@ export const fr: Strings = {
     decline: "Refuser",
     declineFor: (space: string) => `Refuser : ${space}`,
     dismiss: "Retirer",
+    removeFor: (what: string) => `Retirer : ${what}`,
+    showAllInvites: (n: number) => `Tout afficher (${num(n)})`,
+    invitesLede: (waiting: number, ended: number) =>
+      ended > 0
+        ? `${num(waiting)} en attente · ${num(ended)} terminée${ended > 1 ? "s" : ""}`
+        : `${num(waiting)} en attente · les plus récentes d’abord`,
+    clearEnded: "Retirer les terminées",
+    clearedEnded: (n: number) =>
+      n === 1 ? "1 invitation terminée retirée." : `${num(n)} invitations terminées retirées.`,
+    invitesFull: (max: number) =>
+      `${num(max)} invitations sont ici, le maximum qu’Oikome conserve. Les nouvelles n’arriveront pas tant que vous n’en aurez pas accepté, refusé ou retiré.`,
+    noInvites: "Aucune invitation en attente.",
+    inviteFull: (name: string) =>
+      `${name} a trop d’invitations en attente : celle-ci n’a pas pu être ajoutée. Quand ${name} en aura accepté, refusé ou retiré, envoyez ce code.`,
+    lendFullTo: (name: string) => `${name} a trop d’invitations en attente.`,
     accepted: (name: string) => `${name} est dans « Partagées avec vous ».`,
     declined: (from: string) => `Invitation ${de(from)} refusée.`,
     inviteGone: "Cette invitation n’est plus en attente.",

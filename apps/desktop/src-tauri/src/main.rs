@@ -28,7 +28,6 @@ mod settings;
 mod text;
 mod updates;
 
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -334,9 +333,9 @@ fn watch(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let mut looks = 0_u32;
-        // The invites already seen; none before the first look, which tells
-        // of nothing, as the page's first look does not.
-        let mut seen: Option<HashSet<String>> = None;
+        // When the newest invite seen arrived; none before the first look,
+        // which tells of nothing, as the page's first look does not.
+        let mut seen: Option<u64> = None;
         loop {
             std::thread::sleep(HEALTH_EVERY);
             let state = app.state::<NodeState>();
@@ -370,13 +369,14 @@ fn watch(app: &AppHandle) {
     });
 }
 
-/// Invites that arrived since the last look, which become the ones seen.
-fn arrived(seen: &mut Option<HashSet<String>>, invites: Vec<WaitingInvite>) -> Vec<WaitingInvite> {
-    let now = invites.iter().map(|invite| invite.id.clone()).collect();
-    match seen.replace(now) {
+/// Invites that arrived since the last look: by when, as a look sees only
+/// the newest of a long list.
+fn arrived(seen: &mut Option<u64>, invites: Vec<WaitingInvite>) -> Vec<WaitingInvite> {
+    let newest = invites.iter().map(|invite| invite.received_at_ms).max();
+    match seen.replace(newest.max(*seen).unwrap_or(0)) {
         Some(before) => invites
             .into_iter()
-            .filter(|invite| !before.contains(&invite.id))
+            .filter(|invite| invite.received_at_ms > before)
             .collect(),
         None => Vec::new(),
     }
@@ -396,11 +396,7 @@ fn invites_title(arrived: &[WaitingInvite]) -> Option<String> {
 /// With the system's notification, unless the window is in front, where the
 /// page tells of them itself. A click only brings Oikome forward: the desktop
 /// notification takes no action; the sidebar's Sharing shows how many wait.
-fn tell_of_invites(
-    app: &AppHandle,
-    seen: &mut Option<HashSet<String>>,
-    invites: Vec<WaitingInvite>,
-) {
+fn tell_of_invites(app: &AppHandle, seen: &mut Option<u64>, invites: Vec<WaitingInvite>) {
     let Some(title) = invites_title(&arrived(seen, invites)) else {
         return;
     };
@@ -604,9 +600,10 @@ fn main() {
 mod tests {
     use super::*;
 
-    fn invite(id: &str) -> WaitingInvite {
+    fn invite(space: &str, at: u64) -> WaitingInvite {
         serde_json::from_value(serde_json::json!({
-            "id": id, "kind": "collection", "fromName": "Alice", "space": "brand-deals"
+            "id": "x", "kind": "collection", "fromName": "Alice", "space": space,
+            "receivedAtMs": at
         }))
         .unwrap()
     }
@@ -614,10 +611,23 @@ mod tests {
     #[test]
     fn only_invites_after_the_first_look_are_told_of() {
         let mut seen = None;
-        assert!(arrived(&mut seen, vec![invite("a")]).is_empty());
-        let new = arrived(&mut seen, vec![invite("a"), invite("b")]);
-        assert_eq!(new.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["b"]);
-        assert!(arrived(&mut seen, vec![invite("b")]).is_empty());
-        assert_eq!(arrived(&mut seen, vec![invite("a")]).len(), 1);
+        assert!(arrived(&mut seen, vec![invite("a", 1)]).is_empty());
+        let new = arrived(&mut seen, vec![invite("b", 2), invite("a", 1)]);
+        assert_eq!(
+            new.iter().map(|i| i.space.as_str()).collect::<Vec<_>>(),
+            ["b"]
+        );
+        assert!(arrived(&mut seen, vec![invite("b", 2)]).is_empty());
+        // An older one coming into view, once a newer one was declined, is
+        // not new; one sent again is.
+        assert!(arrived(&mut seen, vec![invite("a", 1)]).is_empty());
+        assert_eq!(arrived(&mut seen, vec![invite("a", 3)]).len(), 1);
+    }
+
+    #[test]
+    fn a_first_look_at_none_tells_of_the_next() {
+        let mut seen = None;
+        assert!(arrived(&mut seen, Vec::new()).is_empty());
+        assert_eq!(arrived(&mut seen, vec![invite("a", 1)]).len(), 1);
     }
 }

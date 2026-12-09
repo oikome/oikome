@@ -2442,6 +2442,31 @@ test("a share reaches a contact's Oikome directly: sent, counted on Sharing and 
         ben.tab.locator("tbody tr", { hasText: "Ann" }).filter({ hasText: "sent you an invite" }).first(),
       ).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 20_000 });
+
+    // Two more: Sharing shows the newest, the other stacked behind it, and
+    // a way to them all.
+    const benDid = oikome(benRoot, "identity").trim();
+    for (const space of ["notes", "photos"]) {
+      await call(ann.tab, "create_space", { name: space });
+      const shared = await call(ann.tab, "share_space", { space, did: benDid });
+      expect(shared.delivered).toBe(true);
+    }
+    await ben.tab.goto(`${ben.origin}/sharing`);
+    await expect(ben.tab.getByRole("region", { name: "Ann invited you to “photos”" })).toBeVisible();
+    await expect(ben.tab.getByRole("region", { name: "Ann invited you to “notes”" })).toHaveCount(0);
+    await expect(ben.tab.locator(".screen-invite-stack__edge")).toHaveCount(1);
+    await ben.tab.getByRole("link", { name: "Show All 2" }).click();
+    await expect(ben.tab).toHaveURL(`${ben.origin}/sharing/invites`);
+    await expect(ben.tab.getByRole("heading", { name: "Invites", level: 1 })).toBeVisible();
+    await expect(ben.tab.getByText("2 waiting · newest first")).toBeVisible();
+    const all = ben.tab.getByRole("list", { name: "Invites" }).getByRole("listitem");
+    await expect(all).toHaveCount(2);
+    await expect(all.first()).toContainText("Ann invited you to “photos”");
+    await ben.tab.getByRole("button", { name: "Decline: notes" }).click();
+    await expect(toasts).toContainText("Declined the invite from Ann.");
+    await expect(all).toHaveCount(1);
+    await expect(ben.tab.getByText("1 waiting · newest first")).toBeVisible();
+    await expect(ben.tab.getByRole("link", { name: /^Sharing\s+1 invite waiting$/ })).toBeVisible();
   } finally {
     for (const context of contexts) await context.close();
     for (const node of nodes) node.kill();

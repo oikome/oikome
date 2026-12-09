@@ -1115,6 +1115,18 @@ export const ko: Strings = {
     decline: "거절",
     declineFor: (space: string) => `거절: ${space}`,
     dismiss: "제거",
+    removeFor: (what: string) => `제거: ${what}`,
+    showAllInvites: (n: number) => `모두 보기(${num(n)}개)`,
+    invitesLede: (waiting: number, ended: number) =>
+      ended > 0 ? `대기 중 ${num(waiting)}개 · 종료됨 ${num(ended)}개` : `대기 중 ${num(waiting)}개 · 최신순`,
+    clearEnded: "종료된 초대 지우기",
+    clearedEnded: (n: number) => `종료된 초대 ${num(n)}개를 제거했어요.`,
+    invitesFull: (max: number) =>
+      `초대가 ${num(max)}개로, Oikome가 보관할 수 있는 최대치예요. 일부를 수락, 거절 또는 제거해야 새 초대를 받을 수 있어요.`,
+    noInvites: "대기 중인 초대가 없어요.",
+    inviteFull: (name: string) =>
+      `${name} 님에게 대기 중인 초대가 너무 많아 이 초대를 전달하지 못했어요. 상대가 일부를 수락, 거절 또는 제거하면 이 코드를 보내세요.`,
+    lendFullTo: (name: string) => `${name} 님에게 대기 중인 초대가 너무 많아요.`,
     accepted: (name: string) => `${name} 컬렉션이 ‘나와 공유됨’에 추가됐어요.`,
     declined: (from: string) => `${from} 님의 초대를 거절했어요.`,
     inviteGone: "이 초대는 더 이상 대기 중이 아니에요.",

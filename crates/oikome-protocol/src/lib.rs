@@ -107,6 +107,11 @@ pub struct DeliverInviteRequest {
     pub code: String,
 }
 
+/// Why an `oikome.deliver_invite` was turned away when too many invites
+/// wait there already: carried in the refusal's [`DeviceFailure`], so the
+/// sender tells its owner instead of saying it wasn't reached.
+pub const REASON_INVITES_FULL: &str = "invites_too_many";
+
 /// `oikome.list_tables` request body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

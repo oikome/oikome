@@ -75,7 +75,6 @@ struct SourceSummary {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WaitingInvite {
-    pub id: String,
     /// `collection` or `compute`.
     pub kind: String,
     pub from_name: String,
@@ -83,7 +82,19 @@ pub struct WaitingInvite {
     pub space: String,
     #[serde(default)]
     ended: bool,
+    #[serde(default)]
+    pub received_at_ms: u64,
 }
+
+/// A page of the invites here, as `list_invites` gives it.
+#[derive(Deserialize)]
+struct InvitePage {
+    invites: Vec<WaitingInvite>,
+}
+
+/// How many invites a look asks for: open ones come first, newest first,
+/// so any that arrived since the last look are among them.
+const INVITES_PAGE: &str = r#"{"limit":50}"#;
 
 fn active_collection(sources: &[SourceSummary]) -> Option<&str> {
     sources
@@ -298,7 +309,11 @@ impl Service {
     }
 
     /// Call one of the node's own operations that takes nothing, as its owner.
-    fn list<T: serde::de::DeserializeOwned>(&mut self, operation: &str) -> Result<T, ()> {
+    fn list<T: serde::de::DeserializeOwned>(
+        &mut self,
+        operation: &str,
+        request_body: &str,
+    ) -> Result<T, ()> {
         let session = self.session()?;
         let origin = format!("http://{}", self.address);
         let (status, _, body) = request(
@@ -310,7 +325,7 @@ impl Service {
                 ("Content-Type", "application/json"),
                 ("Cookie", session.as_str()),
             ],
-            "{}",
+            request_body,
         )
         .map_err(|_| ())?;
         if status == 401 {
@@ -324,16 +339,21 @@ impl Service {
 
     /// The first collection whose source is syncing, from the node's own API.
     pub fn syncing(&mut self) -> Option<String> {
-        self.list::<Vec<SourceSummary>>("list_sources")
+        self.list::<Vec<SourceSummary>>("list_sources", "{}")
             .ok()
             .and_then(|sources| active_collection(&sources).map(str::to_string))
     }
 
-    /// The invites waiting here, ended ones left out; none when the node
-    /// cannot be asked.
+    /// The newest invites waiting here, ended ones left out; none when the
+    /// node cannot be asked.
     pub fn invites(&mut self) -> Option<Vec<WaitingInvite>> {
-        let invites: Vec<WaitingInvite> = self.list("list_invites").ok()?;
-        Some(invites.into_iter().filter(|invite| !invite.ended).collect())
+        let page: InvitePage = self.list("list_invites", INVITES_PAGE).ok()?;
+        Some(
+            page.invites
+                .into_iter()
+                .filter(|invite| !invite.ended)
+                .collect(),
+        )
     }
 
     pub fn check(&mut self) -> Health {
@@ -852,22 +872,21 @@ mod tests {
 
     #[test]
     fn an_invite_is_read_as_list_invites_gives_it() {
-        let invite: WaitingInvite = serde_json::from_str(
-            r#"{"id":"a1","kind":"collection","fromDid":"did:key:z6Mk","fromName":"Alice",
-                "fromContact":true,"space":"brand-deals","access":"read","concurrent":null,
-                "perHour":null,"expiresAt":1,"ended":true,"name":"brand-deals",
-                "renews":false,"receivedAtMs":1}"#,
+        let page: InvitePage = serde_json::from_str(
+            r#"{"invites":[{"id":"a1","kind":"collection","fromDid":"did:key:z6Mk",
+                "fromName":"Alice","fromContact":true,"space":"brand-deals","access":"read",
+                "concurrent":null,"perHour":null,"expiresAt":1,"ended":true,
+                "name":"brand-deals","renews":false,"receivedAtMs":7}],
+                "waiting":0,"ended":1,"max":999}"#,
         )
         .unwrap();
+        let invite = &page.invites[0];
         assert_eq!(
-            (
-                invite.id.as_str(),
-                invite.kind.as_str(),
-                invite.from_name.as_str()
-            ),
-            ("a1", "collection", "Alice")
+            (invite.kind.as_str(), invite.from_name.as_str()),
+            ("collection", "Alice")
         );
         assert_eq!(invite.space, "brand-deals");
         assert!(invite.ended);
+        assert_eq!(invite.received_at_ms, 7);
     }
 }

@@ -18,7 +18,7 @@ import { usedOfTotal } from "./format";
 import { Palette } from "./palette";
 import { BackLink, Marquee } from "./parts";
 import { useLanguage } from "./i18n/languages";
-import { useWaitingInvites } from "./invites";
+import { INVITES_PATH, useWaitingInvites } from "./invites";
 import { NetworkStatus } from "./network";
 import { PhoneBanner, PhoneGate, PhoneUnreachable, ThisPhone } from "./mobile";
 import type { PhonePlatform } from "./mobile";
@@ -34,6 +34,7 @@ import { Home } from "./screens/Home";
 import { Onboarding } from "./screens/Onboarding";
 import { Settings } from "./screens/Settings";
 import { PlaceDetail, placePath, THIS_COMPUTER } from "./screens/Place";
+import { Invites } from "./screens/Invites";
 import { Sharing } from "./screens/Sharing";
 import { PublicPage } from "./screens/PublicPage";
 import { strings } from "./strings";
@@ -166,6 +167,8 @@ function Root({ phone }: { phone?: PhonePlatform }) {
         folder={folderOf(query)}
       />
     );
+  } else if (path === INVITES_PATH) {
+    screen = <Invites />;
   } else if (path === "/sharing") {
     screen = (
       <Sharing
@@ -217,7 +220,9 @@ function Root({ phone }: { phone?: PhonePlatform }) {
       ? decodeSafe(path.slice("/sources/".length))
       : path.startsWith("/places/")
         ? decodeSafe(path.slice("/places/".length))
-        : undefined;
+        : path === INVITES_PATH
+          ? strings.sharing.invitesLabel
+          : undefined;
   return (
     <Shell info={info} current={section?.to} path={path} sub={sub} folder={folderOf(query)} phone={phone}>
       {screen}
@@ -339,7 +344,8 @@ function NavList({
               {item.label}
               {alert ? (
                 <span className="screen-nav__count screen-nav__count--alert">
-                  <span aria-hidden="true">{alert.count}</span>
+                  {/* As most apps do, past 99 the badge stops growing; its words say how many. */}
+                  <span aria-hidden="true">{alert.count > 99 ? "99+" : alert.count}</span>
                   <span className="oik-visually-hidden">
                     {" "}
                     {alert.label}

@@ -5,10 +5,11 @@
 // the same share dialog as a collection's Share button. An invite a
 // contact's data center delivered (#37), or one someone sent as a code and
 // added here (Add an Invite), waits at the top, as the prototype's notice,
-// until it is accepted or declined. Compute lends this
+// until it is accepted or declined; with more than one, the rest stack
+// behind it and open their own list (Invites). Compute lends this
 // computer to contacts, and lists the computers lent to you.
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Avatar,
   Button,
@@ -35,7 +36,7 @@ import {
   collectionTones,
   useToast,
 } from "@oikome/ui";
-import type { Borrowed, Contact, Invite, LendInvite, Lending, NodeInfo, Share, SpaceSummary } from "@oikome/client";
+import type { Borrowed, Contact, LendInvite, Lending, NodeInfo, Share, SpaceSummary } from "@oikome/client";
 import type { StatusKind } from "@oikome/ui";
 import type { Describe } from "../data";
 import { asSentence, useAction, useClient, useLoad } from "../data";
@@ -46,6 +47,7 @@ import { INVITES_ARRIVED, invitesHandled } from "../invites";
 import { ScreenHeader } from "../parts";
 import { navigate } from "../router";
 import { strings } from "../strings";
+import { InviteStack } from "./Invites";
 import { ShareDialog } from "./ShareDialog";
 import { Devices } from "./Devices";
 
@@ -72,7 +74,8 @@ export function Sharing({
   const spaces = useLoad(() => client.listSpaces(), []);
   const shares = useLoad(() => client.listShares(), []);
   const contacts = useLoad(() => client.listContacts(), []);
-  const invites = useLoad(() => client.listInvites(), []);
+  // The newest invite, and how many there are: the rest are on their own page.
+  const invites = useLoad(() => client.listInvites({ limit: 1 }), []);
   const lending = useLoad(() => client.lending(), []);
   const borrowed = useLoad(() => client.listBorrowed(), []);
   const [composing, setComposing] = useState(startSharing);
@@ -128,13 +131,7 @@ export function Sharing({
         </Button>
       </ScreenHeader>
 
-      {(invites.data ?? []).length > 0 && (
-        <div className="screen-invites" role="region" aria-label={s.invitesLabel}>
-          {invites.data!.map((invite) => (
-            <InviteNotice key={invite.id} invite={invite} onDone={reload} />
-          ))}
-        </div>
-      )}
+      {invites.data && <InviteStack page={invites.data} onDone={reload} />}
 
       {[spaces.error, shares.error, contacts.error, stop.error]
         .filter(Boolean)
@@ -294,88 +291,6 @@ export function Sharing({
         />
       )}
     </>
-  );
-}
-
-/** An invite waiting here: who sent it and what for; accept or decline. */
-function InviteNotice({ invite, onDone }: { invite: Invite; onDone: () => void }) {
-  const client = useClient();
-  const toast = useToast();
-  const act = useAction();
-  const titleId = useId();
-  const from = invite.fromName;
-  const computer = invite.kind === "compute";
-  const meta = invite.ended
-    ? s.inviteEndedBody
-    : (computer
-        ? [
-            invite.concurrent != null ? s.tasksAtOnce(invite.concurrent) : null,
-            invite.perHour != null ? s.perHour(invite.perHour) : null,
-            s.inviteUntil(dateFromSeconds(invite.expiresAt)),
-          ]
-        : [
-            strings.collections.viewLive,
-            s.inviteUntil(dateFromSeconds(invite.expiresAt)),
-            invite.renews ? s.inviteRenews(invite.name) : invite.name !== invite.space ? s.inviteAs(invite.name) : null,
-          ]
-      )
-        .filter(Boolean)
-        .join(" · ");
-  const what = computer ? s.borrowedTitle(from) : invite.space;
-  // Words for a failed accept: the node's own when they are about the
-  // invite, else what to check.
-  const describe: Describe = (e) =>
-    e.code === "not_found"
-      ? s.inviteGone
-      : e.code === "invalid" && /invite/.test(e.message)
-        ? asSentence(e)
-        : s.acceptFailed(from);
-  return (
-    <section className="oik-card screen-callout screen-callout--quiet" aria-labelledby={titleId}>
-      <Tile icon={computer ? "cpu" : "person-plus"} tone="lavender" />
-      <div className="screen-callout__text">
-        <h2 id={titleId} className="screen-callout__title">
-          {invite.ended
-            ? computer
-              ? s.lendEnded(from)
-              : s.inviteEnded(from, invite.space)
-            : computer
-              ? s.lendsYou(from)
-              : s.invitedYou(from, invite.space)}
-        </h2>
-        <p className="screen-callout__meta">{meta}</p>
-        {act.error && <ErrorText>{act.error}</ErrorText>}
-      </div>
-      <Button
-        variant="quiet"
-        disabled={act.busy}
-        aria-label={invite.ended ? undefined : s.declineFor(what)}
-        onClick={async () => {
-          const left = await act.run(() => client.declineInvite({ id: invite.id }));
-          if (left) {
-            if (!invite.ended) toast(s.declined(from));
-            onDone();
-          }
-        }}
-      >
-        {invite.ended ? s.dismiss : s.decline}
-      </Button>
-      {!invite.ended && (
-        <Button
-          disabled={act.busy}
-          aria-label={s.acceptFor(what)}
-          onClick={async () => {
-            const added = await act.run(() => client.acceptInvite({ id: invite.id }), describe);
-            if (added) {
-              toast(added.kind === "compute" ? s.acceptedCompute(added.name) : s.accepted(added.name));
-              onDone();
-            }
-          }}
-        >
-          {s.accept}
-        </Button>
-      )}
-    </section>
   );
 }
 
@@ -639,9 +554,11 @@ function LendDialog({
 
   if (codes) {
     // Handed to their data centers where they could be reached (#37); the
-    // others' codes, to send another way.
+    // others' codes, to send another way: those with too many invites
+    // waiting were reached, the rest were not.
     const sent = codes.filter((code) => code.delivered);
     const unsent = codes.filter((code) => !code.delivered);
+    const unreached = unsent.filter((code) => !code.full);
     return (
       <Dialog
         title={unsent.length > 0 ? s.lendCodesTitle(unsent.map((c) => c.name)) : s.lendSentTitle(sent.map((c) => c.name))}
@@ -662,7 +579,14 @@ function LendDialog({
                 {s.lendSentTo(code.name)}
               </p>
             ))}
-            <p className="oik-dialog__text">{s.lendNotReached}</p>
+            {unsent
+              .filter((code) => code.full)
+              .map((code) => (
+                <p key={code.did} className="oik-dialog__text">
+                  {s.lendFullTo(code.name)}
+                </p>
+              ))}
+            {unreached.length > 0 && <p className="oik-dialog__text">{s.lendNotReached}</p>}
             {unsent.map((code) => (
               <div key={code.did} className="screen-lend-code">
                 {unsent.length > 1 && <h3 className="oik-label">{code.name}</h3>}

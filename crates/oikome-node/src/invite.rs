@@ -17,20 +17,21 @@
 //! it.
 
 use oikome_identity::Did;
-use oikome_network::PeerClient;
+use oikome_network::{Delivered, PeerClient};
 
 use crate::error::SessionError;
 use crate::session::OikomeSession;
 
 impl OikomeSession {
     /// Hand the node `to` the invite `code`, made for it with `token`. Its
-    /// node keeps it waiting, or refuses it. Owner only.
+    /// node keeps it waiting, turns it away because too many wait there, or
+    /// refuses it. Owner only.
     pub async fn deliver_invite(
         &self,
         to: &str,
         token: &str,
         code: &str,
-    ) -> Result<(), SessionError> {
+    ) -> Result<Delivered, SessionError> {
         self.deny_principal("delivering an invite")?;
         let client = PeerClient::routed(
             self.engines().peer_route(None, to)?,
@@ -39,7 +40,6 @@ impl OikomeSession {
             self.engines().identity()?,
         )
         .allow_http(self.engines().allow_http());
-        client.deliver_invite(code).await?;
-        Ok(())
+        Ok(client.deliver_invite(code).await?)
     }
 }

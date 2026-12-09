@@ -1089,6 +1089,18 @@ export const ja: Strings = {
     decline: "辞退",
     declineFor: (space: string) => `辞退: ${space}`,
     dismiss: "削除",
+    removeFor: (what: string) => `削除: ${what}`,
+    showAllInvites: (n: number) => `すべて表示（${num(n)} 件）`,
+    invitesLede: (waiting: number, ended: number) =>
+      ended > 0 ? `${num(waiting)} 件が未対応 · ${num(ended)} 件が終了` : `${num(waiting)} 件が未対応 · 新しい順`,
+    clearEnded: "終了した招待を消去",
+    clearedEnded: (n: number) => `終了した招待を ${num(n)} 件削除しました。`,
+    invitesFull: (max: number) =>
+      `招待が ${num(max)} 件あり、Oikome が保持できる上限に達しています。いくつか承諾、辞退、または削除するまで、新しい招待は届きません。`,
+    noInvites: "未対応の招待はありません。",
+    inviteFull: (name: string) =>
+      `${name} には未対応の招待が多すぎるため、この招待は届きませんでした。相手がいくつか承諾、辞退、または削除したら、このコードを送ってください。`,
+    lendFullTo: (name: string) => `${name} には未対応の招待が多すぎます。`,
     accepted: (name: string) => `${name} が「あなたと共有」に追加されました`,
     declined: (from: string) => `${from} からの招待を辞退しました`,
     inviteGone: "この招待はもう承諾待ちではありません。",

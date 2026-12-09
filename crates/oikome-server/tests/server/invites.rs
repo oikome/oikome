@@ -21,8 +21,8 @@ use crate::common::{ints, Node};
 use std::time::Duration;
 
 use oikome_api::{
-    AcceptInvite, Caller, ContactInput, Empty, InviteKind, ListShares, NewShare, SetLending,
-    ShareSpace,
+    AcceptInvite, Caller, ContactInput, Invite, InviteCode, InviteKind, ListInvites, ListShares,
+    NewShare, SetLending, ShareSpace,
 };
 use oikome_network::protocol::METHOD_DELIVER_INVITE;
 use oikome_network::PeerClient;
@@ -76,6 +76,37 @@ async fn alice_and_bob(alice_seed: u8, bob_seed: u8) -> (Node, Node) {
     (alice, bob)
 }
 
+/// Every invite waiting at `node`.
+async fn invites(node: &Node) -> Vec<Invite> {
+    node.api
+        .list_invites(&OWNER, ListInvites::default())
+        .await
+        .unwrap()
+        .invites
+}
+
+/// `count` invites kept at `node` already, none of them usable.
+fn kept_already(node: &Node, count: usize) {
+    let all: Vec<serde_json::Value> = (0..count)
+        .map(|i| {
+            serde_json::json!({
+                "id": format!("kept-{i}"),
+                "token": format!("x.{i}.y"),
+                "peer": null,
+                "from": "",
+                "received_at_ms": i,
+            })
+        })
+        .collect();
+    let path = node
+        .catalog
+        .oikome_dir()
+        .join("identity")
+        .join("invites.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, serde_json::to_vec(&all).unwrap()).unwrap();
+}
+
 /// The newest delivery Bob's node recorded.
 async fn delivery(node: &Node) -> AccessRecord {
     for _ in 0..200 {
@@ -103,7 +134,7 @@ async fn a_contacts_invite_arrives_and_waits_until_first_used() {
 
     let made = share_blog(&alice, &bob).await;
     assert!(made.delivered);
-    let invites = bob.api.list_invites(&OWNER, Empty {}).await.unwrap();
+    let invites = invites(&bob).await;
     assert_eq!(invites.len(), 1);
     let invite = &invites[0];
     assert_eq!(invite.kind, InviteKind::Collection);
@@ -132,7 +163,7 @@ async fn a_contacts_invite_arrives_and_waits_until_first_used() {
     // Delivered again (Alice shares again), it is still one invite.
     let again = share_blog(&alice, &bob).await;
     assert!(again.delivered);
-    let invites = bob.api.list_invites(&OWNER, Empty {}).await.unwrap();
+    let invites = self::invites(&bob).await;
     assert_eq!(invites.len(), 1);
 
     // Bob accepts and reads it: Alice's side stops waiting.
@@ -174,14 +205,9 @@ async fn an_invite_from_someone_not_a_contact_is_turned_away() {
     // Bob hasn't added Alice: she gets the code to send.
     let (alice, bob) = alice_and_bob(53, 54).await;
     let made = share_blog(&alice, &bob).await;
-    assert!(!made.delivered);
+    assert!(!made.delivered && !made.full);
     assert!(made.invite.starts_with("oik1-"));
-    assert!(bob
-        .api
-        .list_invites(&OWNER, Empty {})
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(invites(&bob).await.is_empty());
     let record = delivery(&bob).await;
     assert_eq!(record.outcome, Outcome::Denied);
     assert_eq!(record.caller.as_deref(), Some(alice.did().as_str()));
@@ -236,12 +262,7 @@ async fn only_the_sender_delivers_an_invite_it_made() {
         alice.identity.clone(),
     );
     assert!(as_alice.deliver_invite(&made.invite).await.is_err());
-    assert!(bob
-        .api
-        .list_invites(&OWNER, Empty {})
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(invites(&bob).await.is_empty());
 
     // Signed over its own token, Alice's own invite is taken.
     let as_alice = PeerClient::new(
@@ -251,10 +272,38 @@ async fn only_the_sender_delivers_an_invite_it_made() {
         alice.identity.clone(),
     );
     as_alice.deliver_invite(&made.invite).await.unwrap();
-    assert_eq!(
-        bob.api.list_invites(&OWNER, Empty {}).await.unwrap().len(),
-        1
+    assert_eq!(invites(&bob).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_contact_with_too_many_invites_waiting_is_told_apart() {
+    let (alice, bob) = alice_and_bob(60, 61).await;
+    add_contact(&bob, &alice, "Alice").await;
+    kept_already(&bob, 999);
+    // Bob's node is reached but keeps no more: Alice gets the code, and
+    // knows why.
+    let made = share_blog(&alice, &bob).await;
+    assert!(!made.delivered);
+    assert!(made.full);
+    let record = delivery(&bob).await;
+    assert_eq!(record.caller.as_deref(), Some(alice.did().as_str()));
+    assert!(
+        record.reason.as_deref().unwrap_or("").contains("too many"),
+        "{record:?}"
     );
+
+    // Once he clears some, the code she holds is taken.
+    kept_already(&bob, 998);
+    bob.api
+        .add_invite(
+            &OWNER,
+            InviteCode {
+                invite: made.invite,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(invites(&bob).await.len(), 1);
 }
 
 #[tokio::test]
@@ -277,7 +326,7 @@ async fn lending_hands_each_contact_its_invite() {
         .unwrap();
     assert_eq!(saved.invites.len(), 1);
     assert!(saved.invites[0].delivered);
-    let invites = bob.api.list_invites(&OWNER, Empty {}).await.unwrap();
+    let invites = invites(&bob).await;
     assert_eq!(invites.len(), 1);
     assert_eq!(invites[0].kind, InviteKind::Compute);
     assert_eq!(invites[0].from_name, "Alice");

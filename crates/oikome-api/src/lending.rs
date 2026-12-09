@@ -31,7 +31,7 @@ use oikome_node::SessionError;
 use oikome_semantic::{ComputeLimits, IssueComputeRequest};
 use serde::{Deserialize, Serialize};
 
-use crate::invites::{grant_of, invite_code, now_secs, read_private, Lends, What};
+use crate::invites::{grant_of, invite_code, now_secs, read_private, Delivery, Lends, What};
 use crate::network::lend_key;
 use crate::{
     Api, ApiError, BorrowStatus, Borrowed, BorrowedRef, Caller, Empty, LendInvite, Lending,
@@ -218,7 +218,7 @@ impl Api {
                 record.clone(),
             );
             async move {
-                let delivered = self.deliver_invite(&did, &token, &invite).await;
+                let delivery = self.deliver_invite(&did, &token, &invite).await;
                 LendInvite {
                     name: self
                         .catalog
@@ -226,7 +226,8 @@ impl Api {
                         .map(|c| c.name)
                         .unwrap_or_default(),
                     invite,
-                    delivered,
+                    delivered: delivery == Delivery::Delivered,
+                    full: delivery == Delivery::Full,
                     did,
                 }
             }

@@ -1121,6 +1121,18 @@ export const en = {
     decline: "Decline",
     declineFor: (space: string) => `Decline: ${space}`,
     dismiss: "Remove",
+    removeFor: (what: string) => `Remove: ${what}`,
+    showAllInvites: (n: number) => `Show All ${n}`,
+    invitesLede: (waiting: number, ended: number) =>
+      ended > 0 ? `${waiting} waiting · ${ended} ended` : `${waiting} waiting · newest first`,
+    clearEnded: "Clear Ended",
+    clearedEnded: (n: number) => (n === 1 ? "Removed 1 ended invite." : `Removed ${n} ended invites.`),
+    invitesFull: (max: number) =>
+      `${max} invites are here, the most Oikome keeps. New ones can't arrive until you accept, decline or remove some.`,
+    noInvites: "No invites waiting.",
+    inviteFull: (name: string) =>
+      `${name} has too many invites waiting, so this one couldn't be added. Once they accept, decline or remove some, send them this code.`,
+    lendFullTo: (name: string) => `${name} has too many invites waiting.`,
     accepted: (name: string) => `${name} is in Shared With You.`,
     declined: (from: string) => `Declined the invite from ${from}.`,
     inviteGone: "This invite isn't waiting any more.",

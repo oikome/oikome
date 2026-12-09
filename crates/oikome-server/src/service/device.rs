@@ -54,7 +54,7 @@ fn failure(error: ApiError) -> DeviceFailure {
     }
 }
 
-fn status(error: ApiError) -> Status {
+pub(super) fn status(error: ApiError) -> Status {
     let code = match error.code {
         ErrorCode::Invalid => tonic::Code::InvalidArgument,
         ErrorCode::Unauthenticated => tonic::Code::Unauthenticated,

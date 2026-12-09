@@ -1041,7 +1041,12 @@ invite: string,
  * The contact's data center was reached and keeps the invite waiting
  * (#37); otherwise the owner sends the code.
  */
-delivered: boolean, };
+delivered: boolean,
+/**
+ * Not delivered because too many invites wait there: the code works
+ * once they clear some.
+ */
+full: boolean, };
 
 /**
  * `add_invite`: an invite code someone sent, as pasted.
@@ -1108,6 +1113,37 @@ name: string,
  * already lent to you.
  */
 renews: boolean, receivedAtMs: number, };
+
+/**
+ * `list_invites`: a page of the invites here. Those still open come
+ * first, then those that ended, each newest first.
+ */
+export type ListInvites = {
+/**
+ * How many come before this page.
+ */
+offset?: number,
+/**
+ * 1 to 999; default all.
+ */
+limit?: number, };
+
+/**
+ * A page of the invites here, and how many there are in all.
+ */
+export type InvitePage = { invites: Array<Invite>,
+/**
+ * Invites that can still be accepted.
+ */
+waiting: number,
+/**
+ * Invites whose share has ended: they wait to be removed.
+ */
+ended: number,
+/**
+ * The most kept at once; at that, new ones are turned away.
+ */
+max: number, };
 
 /**
  * An invite accepted: the collection added, or whose computer.
@@ -1186,7 +1222,12 @@ export type LendInvite = { did: string, name: string, invite: string,
  * Their data center was reached and keeps the invite waiting (#37);
  * otherwise the owner sends the code.
  */
-delivered: boolean, };
+delivered: boolean,
+/**
+ * Not delivered because too many invites wait there: the code works
+ * once they clear some.
+ */
+full: boolean, };
 
 /**
  * What Oikome does when something needs this computer reached from

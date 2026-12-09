@@ -4,7 +4,7 @@
 // Invites here (#37): those contacts' data centers delivered, and those
 // added as a code. Sharing shows the newest as a card with the rest stacked
 // behind it, so the page stays as long however many wait; See All in the
-// head above them opens their own page, a list loaded a page at a time as it scrolls, where ended
+// head above them opens their own page, a list 20 to a page, where ended
 // ones are removed one by one or all at once. Up to 999 are kept.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -20,7 +20,7 @@ import { strings } from "../strings";
 
 const s = strings.sharing;
 
-/** How many the list loads at a time. */
+/** How many the list shows on a page. */
 const PAGE = 20;
 /** At most this many edges show behind the front card. */
 const EDGES = 2;
@@ -172,54 +172,49 @@ export function InviteStack({ page, onDone }: { page: InvitePage; onDone: () => 
   );
 }
 
-/** Every invite here, a page at a time: open ones first, then ended ones. */
+/** Every invite here, 20 to a page: open ones first, then ended ones. */
 export function Invites() {
   const client = useClient();
   const toast = useToast();
   const clear = useAction();
   const [page, setPage] = useState<InvitePage>();
-  const [items, setItems] = useState<Invite[]>([]);
+  const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const sentinel = useRef<HTMLDivElement>(null);
-  const shown = useRef<Invite[]>([]);
-  const loading = useRef(false);
+  // The page shown, for reloading it when invites arrive or are handled.
+  const at = useRef(0);
   const request = useRef(0);
 
-  // `more`: the next page after those shown; else from the top again, as
-  // many as are shown, so the place in the list stays.
+  // The page from `from`; past the end, once the last ones there were
+  // handled, the last page there is.
   const load = useCallback(
-    async (more: boolean) => {
-      if (more && loading.current) return;
-      loading.current = true;
+    async (from: number) => {
       setBusy(true);
       setError(undefined);
       const ticket = ++request.current;
       try {
-        const next = more
-          ? await client.listInvites({ offset: shown.current.length, limit: PAGE })
-          : await client.listInvites({ limit: Math.max(PAGE, shown.current.length) });
+        let next = await client.listInvites({ offset: from, limit: PAGE });
+        const all = next.waiting + next.ended;
+        if (next.invites.length === 0 && from > 0) {
+          from = all > 0 ? Math.floor((all - 1) / PAGE) * PAGE : 0;
+          if (all > 0) next = await client.listInvites({ offset: from, limit: PAGE });
+        }
         if (ticket !== request.current) return;
-        // One that arrived meanwhile moves the rest down: none shows twice.
-        const known = new Set(more ? shown.current.map((invite) => invite.id) : []);
-        shown.current = [...(more ? shown.current : []), ...next.invites.filter((invite) => !known.has(invite.id))];
-        setItems(shown.current);
+        at.current = from;
+        setOffset(from);
         setPage(next);
       } catch (e) {
         if (ticket === request.current) setError(errorMessage(e));
       } finally {
-        if (ticket === request.current) {
-          loading.current = false;
-          setBusy(false);
-        }
+        if (ticket === request.current) setBusy(false);
       }
     },
     [client],
   );
 
   useEffect(() => {
-    void load(false);
-    const arrived = () => void load(false);
+    void load(0);
+    const arrived = () => void load(at.current);
     window.addEventListener(INVITES_ARRIVED, arrived);
     return () => {
       request.current += 1;
@@ -228,24 +223,17 @@ export function Invites() {
   }, [load]);
 
   const total = page ? page.waiting + page.ended : 0;
-  const more = items.length < total;
-  useEffect(() => {
-    const target = sentinel.current;
-    if (!target || !more || busy || error) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) void load(true);
-      },
-      { rootMargin: "300px 0px" },
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [busy, error, load, more]);
+  const items = page?.invites ?? [];
+  // Another page starts at the top, as another screen does.
+  const go = async (from: number) => {
+    await load(from);
+    window.scrollTo(0, 0);
+  };
 
   const handled = () => {
     // The sidebar's count follows at once.
     invitesHandled();
-    void load(false);
+    void load(at.current);
   };
 
   return (
@@ -287,14 +275,27 @@ export function Invites() {
           </ul>
         )
       )}
-      {error && <ErrorText>{error}</ErrorText>}
-      {(more || error) && (
+      {error && (
         <>
-          <div ref={sentinel} aria-hidden="true" />
-          <Button disabled={busy} onClick={() => void load(!error || items.length > 0)}>
-            {error ? strings.common.retry : strings.activity.more}
+          <ErrorText>{error}</ErrorText>
+          <Button disabled={busy} onClick={() => void load(offset)}>
+            {strings.common.retry}
           </Button>
         </>
+      )}
+      {/* Pages only when there is more than one, as a collection's rows have them. */}
+      {total > PAGE && items.length > 0 && (
+        <div className="screen-pager">
+          <span className="screen-muted">{s.invitesRange(offset + 1, offset + items.length, total)}</span>
+          <span>
+            <Button variant="quiet" disabled={busy || offset === 0} onClick={() => void go(Math.max(0, offset - PAGE))}>
+              {strings.collections.previous}
+            </Button>
+            <Button variant="quiet" disabled={busy || offset + items.length >= total} onClick={() => void go(offset + PAGE)}>
+              {strings.collections.next}
+            </Button>
+          </span>
+        </div>
       )}
     </div>
   );

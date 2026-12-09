@@ -1118,6 +1118,7 @@ export const ko: Strings = {
     removeFor: (what: string) => `제거: ${what}`,
     seeAll: "모두 보기",
     seeAllLabel: (n: number) => `초대 ${num(n)}개 모두 보기`,
+    invitesRange: (from: number, to: number, all: number) => `${num(all)}개 중 ${num(from)}–${num(to)}`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `대기 중 ${num(waiting)}개 · 종료됨 ${num(ended)}개` : `대기 중 ${num(waiting)}개 · 최신순`,
     clearEnded: "종료된 초대 지우기",

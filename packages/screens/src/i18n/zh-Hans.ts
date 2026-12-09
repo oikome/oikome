@@ -1083,6 +1083,7 @@ export const zhHans: Strings = {
     removeFor: (what: string) => `移除：${what}`,
     seeAll: "查看全部",
     seeAllLabel: (n: number) => `查看全部 ${num(n)} 个邀请`,
+    invitesRange: (from: number, to: number, all: number) => `第 ${num(from)}–${num(to)} 个，共 ${num(all)} 个`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `${num(waiting)} 个等待处理 · ${num(ended)} 个已结束` : `${num(waiting)} 个等待处理 · 最新的在前`,
     clearEnded: "清除已结束的邀请",

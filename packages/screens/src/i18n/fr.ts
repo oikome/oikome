@@ -1140,6 +1140,7 @@ export const fr: Strings = {
     removeFor: (what: string) => `Retirer : ${what}`,
     seeAll: "Tout voir",
     seeAllLabel: (n: number) => `Voir les ${num(n)} invitations`,
+    invitesRange: (from: number, to: number, all: number) => `${num(from)}–${num(to)} sur ${num(all)}`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0
         ? `${num(waiting)} en attente · ${num(ended)} terminée${ended > 1 ? "s" : ""}`

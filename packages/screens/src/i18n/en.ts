@@ -1124,6 +1124,7 @@ export const en = {
     removeFor: (what: string) => `Remove: ${what}`,
     seeAll: "See All",
     seeAllLabel: (n: number) => `See all ${n} invites`,
+    invitesRange: (from: number, to: number, all: number) => `${from}–${to} of ${all}`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `${waiting} waiting · ${ended} ended` : `${waiting} waiting · newest first`,
     clearEnded: "Clear Ended",

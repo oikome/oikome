@@ -1092,6 +1092,7 @@ export const ja: Strings = {
     removeFor: (what: string) => `削除: ${what}`,
     seeAll: "すべて表示",
     seeAllLabel: (n: number) => `招待 ${num(n)} 件をすべて表示`,
+    invitesRange: (from: number, to: number, all: number) => `${num(all)} 件中 ${num(from)}–${num(to)} 件`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `${num(waiting)} 件が未対応 · ${num(ended)} 件が終了` : `${num(waiting)} 件が未対応 · 新しい順`,
     clearEnded: "終了した招待を消去",

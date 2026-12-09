@@ -1116,6 +1116,7 @@ export const de: Strings = {
     removeFor: (what: string) => `Entfernen: ${what}`,
     seeAll: "Alle ansehen",
     seeAllLabel: (n: number) => `Alle ${num(n)} Einladungen ansehen`,
+    invitesRange: (from: number, to: number, all: number) => `${num(from)}–${num(to)} von ${num(all)}`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `${num(waiting)} wartend · ${num(ended)} abgelaufen` : `${num(waiting)} wartend · neueste zuerst`,
     clearEnded: "Abgelaufene entfernen",

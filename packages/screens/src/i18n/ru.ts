@@ -1145,6 +1145,7 @@ export const ru: Strings = {
     removeFor: (what: string) => `Убрать: ${what}`,
     seeAll: "Все",
     seeAllLabel: (k: number) => `Все приглашения (${n(k)})`,
+    invitesRange: (from: number, to: number, all: number) => `${n(from)}–${n(to)} из ${n(all)}`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `Ожидают: ${n(waiting)} · Закончились: ${n(ended)}` : `Ожидают: ${n(waiting)} · Сначала новые`,
     clearEnded: "Убрать закончившиеся",

@@ -1114,12 +1114,14 @@ export const de: Strings = {
     declineFor: (space: string) => `Ablehnen: ${space}`,
     dismiss: "Entfernen",
     removeFor: (what: string) => `Entfernen: ${what}`,
-    showAllInvites: (n: number) => `Alle ${num(n)} anzeigen`,
+    seeAll: "Alle ansehen",
+    seeAllLabel: (n: number) => `Alle ${num(n)} Einladungen ansehen`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `${num(waiting)} wartend · ${num(ended)} abgelaufen` : `${num(waiting)} wartend · neueste zuerst`,
     clearEnded: "Abgelaufene entfernen",
     clearedEnded: (n: number) =>
       n === 1 ? "1 abgelaufene Einladung entfernt." : `${num(n)} abgelaufene Einladungen entfernt.`,
+    invitesFullTitle: "Einladungsliste ist voll",
     invitesFull: (max: number) =>
       `Hier liegen ${num(max)} Einladungen, mehr behält Oikome nicht. Neue kommen erst an, wenn du einige annimmst, ablehnst oder entfernst.`,
     noInvites: "Keine wartenden Einladungen.",

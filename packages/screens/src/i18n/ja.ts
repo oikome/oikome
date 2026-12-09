@@ -1090,11 +1090,13 @@ export const ja: Strings = {
     declineFor: (space: string) => `辞退: ${space}`,
     dismiss: "削除",
     removeFor: (what: string) => `削除: ${what}`,
-    showAllInvites: (n: number) => `すべて表示（${num(n)} 件）`,
+    seeAll: "すべて表示",
+    seeAllLabel: (n: number) => `招待 ${num(n)} 件をすべて表示`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `${num(waiting)} 件が未対応 · ${num(ended)} 件が終了` : `${num(waiting)} 件が未対応 · 新しい順`,
     clearEnded: "終了した招待を消去",
     clearedEnded: (n: number) => `終了した招待を ${num(n)} 件削除しました。`,
+    invitesFullTitle: "招待がいっぱいです",
     invitesFull: (max: number) =>
       `招待が ${num(max)} 件あり、Oikome が保持できる上限に達しています。いくつか承諾、辞退、または削除するまで、新しい招待は届きません。`,
     noInvites: "未対応の招待はありません。",

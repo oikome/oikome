@@ -1138,7 +1138,8 @@ export const fr: Strings = {
     declineFor: (space: string) => `Refuser : ${space}`,
     dismiss: "Retirer",
     removeFor: (what: string) => `Retirer : ${what}`,
-    showAllInvites: (n: number) => `Tout afficher (${num(n)})`,
+    seeAll: "Tout voir",
+    seeAllLabel: (n: number) => `Voir les ${num(n)} invitations`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0
         ? `${num(waiting)} en attente · ${num(ended)} terminée${ended > 1 ? "s" : ""}`
@@ -1146,6 +1147,7 @@ export const fr: Strings = {
     clearEnded: "Retirer les terminées",
     clearedEnded: (n: number) =>
       n === 1 ? "1 invitation terminée retirée." : `${num(n)} invitations terminées retirées.`,
+    invitesFullTitle: "Liste d’invitations pleine",
     invitesFull: (max: number) =>
       `${num(max)} invitations sont ici, le maximum qu’Oikome conserve. Les nouvelles n’arriveront pas tant que vous n’en aurez pas accepté, refusé ou retiré.`,
     noInvites: "Aucune invitation en attente.",

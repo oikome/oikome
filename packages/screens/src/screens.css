@@ -2052,14 +2052,38 @@
   left: var(--space-6);
   right: var(--space-6);
 }
-.screen-invites__foot {
+/* The head above them, as the cards' heads read: how many, and See All as a
+   quiet text button rather than a link in a sentence. */
+.screen-invites__head {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  margin-bottom: 10px;
+}
+.screen-invites__all {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 -6px 0 auto;
+  padding: 2px 6px;
+  border-radius: var(--r-btn);
+  font: var(--text-button);
+  line-height: 20px;
+  color: var(--ink2);
+  text-decoration: none;
+  transition: color 150ms var(--ease), background-color 150ms var(--ease);
+}
+.screen-invites__all:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.screen-invites__all .oik-icon {
+  width: 14px;
+  height: 14px;
 }
 .screen-invites__full {
-  margin: 0;
-  font: var(--text-small);
-  color: var(--ink2);
+  margin-bottom: var(--space-3);
 }
 /* All of them, on their own page: one list, a row each. */
 .screen-invite-list {
@@ -2083,9 +2107,6 @@
 }
 .screen-invite-row .screen-callout__title {
   color: var(--ink);
-}
-.screen-column > .screen-invites__full {
-  margin-bottom: var(--space-4);
 }
 .screen-callout__text p.oik-error {
   margin-top: var(--space-1);

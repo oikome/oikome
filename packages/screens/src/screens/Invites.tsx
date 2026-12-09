@@ -3,12 +3,12 @@
 //
 // Invites here (#37): those contacts' data centers delivered, and those
 // added as a code. Sharing shows the newest as a card with the rest stacked
-// behind it, so the page stays as long however many wait; Show All opens
-// their own page, a list loaded a page at a time as it scrolls, where ended
+// behind it, so the page stays as long however many wait; See All in the
+// head above them opens their own page, a list loaded a page at a time as it scrolls, where ended
 // ones are removed one by one or all at once. Up to 999 are kept.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Button, EmptyState, ErrorText, Tile, useToast } from "@oikome/ui";
+import { Banner, Button, EmptyState, ErrorText, Icon, Tile, useToast } from "@oikome/ui";
 import type { Invite, InvitePage } from "@oikome/client";
 import type { Describe } from "../data";
 import { asSentence, errorMessage, useAction, useClient } from "../data";
@@ -119,29 +119,45 @@ export function InviteNotice({ invite, onDone, row = false }: { invite: Invite; 
   );
 }
 
-/** That no more invites can arrive until some are handled. */
+/** That no more invites can arrive until some are handled, as storage that
+ * is full says so: a banner above them. */
 function FullNotice({ page }: { page: InvitePage }) {
   return page.waiting + page.ended >= page.max ? (
-    <p className="screen-invites__full" role="status">
-      {s.invitesFull(page.max)}
-    </p>
+    <div className="screen-invites__full">
+      <Banner title={s.invitesFullTitle} body={s.invitesFull(page.max)} />
+    </div>
   ) : null;
 }
 
 /**
- * The invites on Sharing: the newest as a card, which can be answered there,
- * and the edges of the rest stacked behind it, which open the list.
+ * The invites on Sharing: a head with how many and See All, as sections that
+ * lead to a list of their own have it; the newest as a card, which can be
+ * answered there, and the edges of the rest stacked behind it.
  */
 export function InviteStack({ page, onDone }: { page: InvitePage; onDone: () => void }) {
   const [front] = page.invites;
   if (!front) return null;
   const total = page.waiting + page.ended;
   const edges = Math.min(total - 1, EDGES);
+  const headId = useId();
   return (
-    <div className="screen-invites" role="region" aria-label={s.invitesLabel}>
+    <div className="screen-invites" role="region" aria-labelledby={headId}>
+      <header className="screen-invites__head">
+        <h2 id={headId} className="oik-group__title">
+          {s.invitesLabel}
+        </h2>
+        <span className="screen-group-count">{total}</span>
+        {total > 1 && (
+          <Link to={INVITES_PATH} className="screen-invites__all" label={s.seeAllLabel(total)}>
+            {s.seeAll}
+            <Icon name="chevron" />
+          </Link>
+        )}
+      </header>
+      <FullNotice page={page} />
       <div className="screen-invite-stack" data-edges={edges}>
         <InviteNotice key={front.id} invite={front} onDone={onDone} />
-        {/* Only the edges show: the link below names how many. */}
+        {/* Only the edges show: the head names how many. */}
         {Array.from({ length: edges }, (_, i) => (
           <div
             key={i}
@@ -152,14 +168,6 @@ export function InviteStack({ page, onDone }: { page: InvitePage; onDone: () => 
           />
         ))}
       </div>
-      <FullNotice page={page} />
-      {total > 1 && (
-        <div className="screen-invites__foot">
-          <Link to={INVITES_PATH} className="oik-link">
-            {s.showAllInvites(total)}
-          </Link>
-        </div>
-      )}
     </div>
   );
 }

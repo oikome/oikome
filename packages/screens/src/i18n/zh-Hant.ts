@@ -1076,11 +1076,13 @@ export const zhHant: Strings = {
     declineFor: (space: string) => `拒絕：${space}`,
     dismiss: "移除",
     removeFor: (what: string) => `移除：${what}`,
-    showAllInvites: (n: number) => `顯示全部 ${num(n)} 個`,
+    seeAll: "查看全部",
+    seeAllLabel: (n: number) => `查看全部 ${num(n)} 個邀請`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `${num(waiting)} 個等待處理 · ${num(ended)} 個已結束` : `${num(waiting)} 個等待處理 · 最新的在前`,
     clearEnded: "清除已結束的邀請",
     clearedEnded: (n: number) => `已移除 ${num(n)} 個已結束的邀請。`,
+    invitesFullTitle: "邀請已滿",
     invitesFull: (max: number) =>
       `邀請已達 ${num(max)} 個，這是 Oikome 能保留的上限。接受、拒絕或移除一些後，才能收到新的邀請。`,
     noInvites: "沒有等待處理的邀請。",

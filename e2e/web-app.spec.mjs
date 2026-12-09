@@ -2444,7 +2444,7 @@ test("a share reaches a contact's Oikome directly: sent, counted on Sharing and 
     }).toPass({ timeout: 20_000 });
 
     // Two more: Sharing shows the newest, the other stacked behind it, and
-    // a way to them all.
+    // over them how many, with a way to them all.
     const benDid = oikome(benRoot, "identity").trim();
     for (const space of ["notes", "photos"]) {
       await call(ann.tab, "create_space", { name: space });
@@ -2455,7 +2455,9 @@ test("a share reaches a contact's Oikome directly: sent, counted on Sharing and 
     await expect(ben.tab.getByRole("region", { name: "Ann invited you to “photos”" })).toBeVisible();
     await expect(ben.tab.getByRole("region", { name: "Ann invited you to “notes”" })).toHaveCount(0);
     await expect(ben.tab.locator(".screen-invite-stack__edge")).toHaveCount(1);
-    await ben.tab.getByRole("link", { name: "Show All 2" }).click();
+    const stacked = ben.tab.getByRole("region", { name: "Invites" });
+    await expect(stacked.locator(".screen-group-count")).toHaveText("2");
+    await stacked.getByRole("link", { name: "See all 2 invites" }).click();
     await expect(ben.tab).toHaveURL(`${ben.origin}/sharing/invites`);
     await expect(ben.tab.getByRole("heading", { name: "Invites", level: 1 })).toBeVisible();
     await expect(ben.tab.getByText("2 waiting · newest first")).toBeVisible();

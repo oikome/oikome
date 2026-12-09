@@ -1122,11 +1122,13 @@ export const en = {
     declineFor: (space: string) => `Decline: ${space}`,
     dismiss: "Remove",
     removeFor: (what: string) => `Remove: ${what}`,
-    showAllInvites: (n: number) => `Show All ${n}`,
+    seeAll: "See All",
+    seeAllLabel: (n: number) => `See all ${n} invites`,
     invitesLede: (waiting: number, ended: number) =>
       ended > 0 ? `${waiting} waiting · ${ended} ended` : `${waiting} waiting · newest first`,
     clearEnded: "Clear Ended",
     clearedEnded: (n: number) => (n === 1 ? "Removed 1 ended invite." : `Removed ${n} ended invites.`),
+    invitesFullTitle: "Invites are full",
     invitesFull: (max: number) =>
       `${max} invites are here, the most Oikome keeps. New ones can't arrive until you accept, decline or remove some.`,
     noInvites: "No invites waiting.",

@@ -124,11 +124,13 @@ fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-/// A Home card package: Photo memories under another id and version.
+/// A Home card package: Photo memories, as this Oikome comes with it
+/// (build.rs), under another id and version.
 fn card(id: &str, version: &str, edit: impl FnOnce(&mut Value)) -> Vec<u8> {
-    let mut manifest: Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/photo-memories/oikome-plugin.json"
-    ))
+    let mut manifest: Value = serde_json::from_slice(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/built-in/photo-memories/oikome-plugin.json"
+    )))
     .unwrap();
     manifest["id"] = id.into();
     manifest["version"] = version.into();
@@ -140,15 +142,21 @@ fn card(id: &str, version: &str, edit: impl FnOnce(&mut Value)) -> Vec<u8> {
         ),
         (
             "index.html",
-            include_bytes!("../../../../plugins/photo-memories/index.html"),
+            include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/built-in/photo-memories/index.html"
+            )),
         ),
         (
             "main.js",
-            include_bytes!("../../../../plugins/photo-memories/main.js"),
+            include_bytes!(concat!(env!("OUT_DIR"), "/built-in/photo-memories/main.js")),
         ),
         (
             "style.css",
-            include_bytes!("../../../../plugins/photo-memories/style.css"),
+            include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/built-in/photo-memories/style.css"
+            )),
         ),
     ])
 }
@@ -568,6 +576,11 @@ async fn catalog_plugins_install_and_update() {
         let package = card("photo-memories", "9.0.0", |_| {});
         version(&served, &base, "photo-memories", "9.0.0", package)
     };
+    // A community plugin under the id of one of Oikome's own.
+    let impostor = {
+        let package = card("codex", "9.0.0", |_| {});
+        version(&served, &base, "codex", "9.0.0", package)
+    };
     // A community plugin that would also set up an AI client.
     let sets_up_a_client = {
         let package = card("sets-up-a-client", "1.0.0", |manifest| {
@@ -585,6 +598,7 @@ async fn catalog_plugins_install_and_update() {
         listed("mismatched", false, 2, vec![mismatched]),
         listed("photo-memories", true, 2, vec![built_in]),
         listed("sets-up-a-client", false, 2, vec![sets_up_a_client]),
+        listed("codex", false, 2, vec![impostor]),
     ];
     publish(&served, published.clone(), no_status(), json!({}));
 
@@ -607,9 +621,30 @@ async fn catalog_plugins_install_and_update() {
         .unwrap()
         .iter()
         .any(|plugin| plugin.id == "sets-up-a-client" && plugin.installed));
-    // What comes with Oikome is updated with Oikome.
-    let error = install(&n, "photo-memories", "9.0.0").await.unwrap_err();
+    // What comes with Oikome updates from the catalog and stays Oikome's own.
+    let memories = install(&n, "photo-memories", "9.0.0").await.unwrap();
+    let m = management(&memories);
+    assert_eq!(m.origin, PluginOrigin::BuiltIn);
+    assert!(memories.built_in);
+    assert_eq!(memories.version, "9.0.0");
+    assert_eq!(m.updated.as_ref().unwrap().to, "9.0.0");
+    // Adding it from Oikome again doesn't take it back to Oikome's version.
+    let again = n
+        .api
+        .install_plugin(
+            &OWNER,
+            InstallPlugin {
+                built_in: Some("photo-memories".into()),
+                path: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(again.version, "9.0.0");
+    // Only Oikome's own version updates one of Oikome's own.
+    let error = install(&n, "codex", "9.0.0").await.unwrap_err();
     assert_eq!(error.reason.as_deref(), Some("plugin_built_in"));
+    assert!(management(&installed(&n, "codex").await).update.is_none());
     let error = install(&n, "alpha-card", "7.0.0").await.unwrap_err();
     assert_eq!(
         error.reason.as_deref(),
@@ -1047,9 +1082,10 @@ async fn a_plugin_for_another_interface_waits_for_a_version_that_runs() {
     n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
     // A package written for an interface this Oikome doesn't run.
     let folder = tempfile::tempdir().unwrap();
-    let mut manifest: Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/photo-memories/oikome-plugin.json"
-    ))
+    let mut manifest: Value = serde_json::from_slice(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/built-in/photo-memories/oikome-plugin.json"
+    )))
     .unwrap();
     manifest["id"] = "next-card".into();
     manifest["manifestVersion"] = 2.into();

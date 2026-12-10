@@ -261,6 +261,16 @@ function Row({
 /** A data source an installed plugin offers. */
 type Offer = PluginSourceCapability & { pluginName: string; pluginId: string; description: string };
 
+/** Oikome's own way in, the same on every data center: no plugin, nothing to remove. */
+const OIKOME = "oikome";
+function ownOffers(): Offer[] {
+  const own = { pluginId: OIKOME, pluginName: "Oikome" };
+  return [
+    { ...own, id: "files", kind: "files", name: s.fileImport.name, description: s.fileImport.description },
+    { ...own, id: "rustfs", kind: "rustfs", name: s.rustfs.name, description: s.rustfs.description },
+  ];
+}
+
 function tableName(path: string | undefined): string {
   const stem = path?.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") ?? "";
   const name = stem.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
@@ -437,16 +447,21 @@ export function Sources({ startAdding = false }: { startAdding?: boolean }) {
   );
   const paused = list.filter((x) => x.paused).length;
   const failing = list.filter((x) => !x.paused && x.failedAtMs != null).length;
-  const offers: Offer[] = (plugins.data ?? [])
-    .filter((plugin) => plugin.installed)
-    .flatMap((plugin) =>
-      plugin.capabilities.sources.map((source) => ({
-        ...source,
-        pluginName: plugin.name,
-        pluginId: plugin.id,
-        description: plugin.description,
-      })),
-    );
+  const offers: Offer[] = [
+    ...ownOffers(),
+    ...(plugins.data ?? [])
+      .filter((plugin) => plugin.installed)
+      .flatMap((plugin) =>
+        plugin.capabilities.sources.map((source) => ({
+          ...source,
+          pluginName: plugin.name,
+          pluginId: plugin.id,
+          description: plugin.description,
+        })),
+      )
+      // Folders and RustFS are Oikome's own.
+      .filter((offer) => offer.kind !== "files" && offer.kind !== "rustfs"),
+  ];
   const reload = () => {
     sources.reload();
     spaces.reload();
@@ -455,7 +470,7 @@ export function Sources({ startAdding = false }: { startAdding?: boolean }) {
   return (
     <>
       <ScreenHeader title={s.title} lede={sources.data ? s.lede(list.length, failing, paused) : s.ledeShort}>
-        <Button variant="primary" icon="plus" disabled={offers.length === 0} onClick={() => setAdding("choose")}>
+        <Button variant="primary" icon="plus" onClick={() => setAdding("choose")}>
           {s.addTitle}
         </Button>
       </ScreenHeader>

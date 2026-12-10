@@ -226,7 +226,7 @@ export const ru: Strings = {
     updateNeedsYou: (version: string, n: number) =>
       `Версия ${version} готова. Она хочет подключаться ещё к ${n.toLocaleString("ru")} ${p(n, SITES_DAT)}, поэтому ждёт вашего решения.`,
     lastUpdated: (version: string, when: string) => `Обновлён до ${version} · ${when}`,
-    builtInUpdates: "Он входит в Oikome и обновляется вместе с ним.",
+    comesWithOikome: "Он входит в Oikome.",
     folderUpdates: "Добавлен из папки, поэтому не обновляется из каталога.",
     disable: "Выключить",
     enable: "Включить",
@@ -990,6 +990,8 @@ export const ru: Strings = {
     goesInto: "Куда попадает",
     more: "Подключить ещё",
     addTitle: "Добавить источник",
+    fileImport: { name: "Импорт файлов", description: "Добавляет папку или файлы в коллекцию. Папка может стать отдельной коллекцией." },
+    rustfs: { name: "RustFS", description: "Добавляет папку или файлы из бакета RustFS в коллекцию так же, как импорт файлов." },
     addWhat: "Что добавить",
     targetCollection: "Целевая коллекция",
     targetTable: "Целевая таблица",

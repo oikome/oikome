@@ -39,9 +39,9 @@ use oikome_connect::{ConnectError, Connector, Pull, SourceConfig, TableDef, Valu
 use oikome_core::{CatalogError, CreateSpaceRequest, SpaceKind};
 use oikome_engine::name::quote_ident;
 use oikome_engine::QueryEngine;
+use oikome_flomo::export::FlomoExport;
+use oikome_flomo::mcp::FlomoMcp;
 use oikome_identity::unix_now_ms;
-use oikome_plugin_flomo::export::FlomoExport;
-use oikome_plugin_flomo::mcp::FlomoMcp;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;

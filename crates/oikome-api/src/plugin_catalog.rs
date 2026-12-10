@@ -644,7 +644,9 @@ impl Api {
 
     /// An installed plugin's origin, state and what the catalog says of it.
     pub(crate) fn management(&self, record: &Installed, kept: &Kept) -> PluginManagement {
-        let catalog = record.origin() == PluginOrigin::Catalog;
+        // Oikome's own come with it, then update from the catalog like the
+        // rest; only a plugin added from a folder is the owner's to update.
+        let catalog = record.origin() != PluginOrigin::Folder;
         let notice = |list: &[Listing]| {
             catalog
                 .then(|| Kept::listed(list, &record.id).map(Listing::notice))
@@ -654,6 +656,7 @@ impl Api {
         let update = (catalog && removed.is_none())
             .then(|| kept.plugin(&record.id))
             .flatten()
+            .filter(|plugin| plugin.official || record.origin() != PluginOrigin::BuiltIn)
             .and_then(|plugin| kept.installable(plugin))
             .filter(|version| newer(&version.version, &record.version))
             .map(|version| {
@@ -725,12 +728,13 @@ impl Api {
             .with("id", id));
         }
         let existing = self.installed_plugin(id).ok();
-        if existing
+        let built_in = existing
             .as_ref()
-            .is_some_and(|record| record.origin() == PluginOrigin::BuiltIn)
-        {
+            .is_some_and(|record| record.origin() == PluginOrigin::BuiltIn);
+        // One of Oikome's own is updated only by Oikome's own version.
+        if built_in && !plugin.official {
             return Err(ApiError::invalid(format!(
-                "{} comes with Oikome and is updated with it",
+                "{} comes with Oikome, and the catalog's {id} isn't Oikome's",
                 plugin.name
             ))
             .because("plugin_built_in")
@@ -769,8 +773,12 @@ impl Api {
             ));
         }
         self.refresh()?;
-        let installed =
-            self.install_package(package, files, InstallAs::catalog(plugin.official))?;
+        let how = if built_in {
+            InstallAs::BUILT_IN
+        } else {
+            InstallAs::catalog(plugin.official)
+        };
+        let installed = self.install_package(package, files, how)?;
         let updated = existing
             .filter(|record| record.version != version)
             .map(|record| PluginUpdated {
@@ -812,7 +820,7 @@ impl Api {
         let newly = self.change_private(&self.plugins_path(), |all: &mut Vec<Installed>| {
             let mut newly = Vec::new();
             for record in all.iter_mut() {
-                if record.origin() != PluginOrigin::Catalog {
+                if record.origin() == PluginOrigin::Folder {
                     continue;
                 }
                 match kept.blocked(&record.id, &record.version) {

@@ -832,7 +832,7 @@ function StateNote({ plugin, busy, onUpdate }: { plugin: Plugin; busy: boolean; 
   );
 }
 
-/** How a plugin is updated: with Oikome, never (a folder's), or from the catalog with a switch. */
+/** How a plugin is updated: never (a folder's), or from the catalog with a switch, Oikome's own too. */
 function UpdateSettings({
   plugin,
   onUpdate,
@@ -852,9 +852,7 @@ function UpdateSettings({
   return (
     <div className="screen-lend-field">
       <span className="oik-field__label">{s.updates}</span>
-      {m.origin === "builtIn" ? (
-        <p className="screen-help">{s.builtInUpdates}</p>
-      ) : m.origin === "folder" ? (
+      {m.origin === "folder" ? (
         <p className="screen-help">{s.folderUpdates}</p>
       ) : (
         <>

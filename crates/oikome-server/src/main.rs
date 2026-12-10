@@ -275,7 +275,7 @@ enum SourceCommand {
         #[arg(long, group = "kind")]
         flomo_mcp: bool,
         /// The MCP server's address.
-        #[arg(long, requires = "flomo_mcp", default_value = oikome_plugin_flomo::mcp::DEFAULT_ENDPOINT)]
+        #[arg(long, requires = "flomo_mcp", default_value = oikome_flomo::mcp::DEFAULT_ENDPOINT)]
         endpoint: String,
         /// The MCP tool that lists memos, if not the one found by name.
         #[arg(long, requires = "flomo_mcp")]

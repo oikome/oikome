@@ -208,7 +208,7 @@ export const de: Strings = {
         ? `${version} ist bereit. Es will sich mit einer weiteren Website verbinden und wartet daher auf dich.`
         : `${version} ist bereit. Es will sich mit ${num(n)} weiteren Websites verbinden und wartet daher auf dich.`,
     lastUpdated: (version: string, when: string) => `Auf ${version} aktualisiert · ${when}`,
-    builtInUpdates: "Es gehört zu Oikome und wird mit Oikome aktualisiert.",
+    comesWithOikome: "Es gehört zu Oikome.",
     folderUpdates: "Aus einem Ordner hinzugefügt, daher nicht über den Katalog aktualisiert.",
     disable: "Deaktivieren",
     enable: "Aktivieren",
@@ -959,6 +959,8 @@ export const de: Strings = {
     goesInto: "Landet in",
     more: "Weitere Daten holen",
     addTitle: "Quelle hinzufügen",
+    fileImport: { name: "Dateiimport", description: "Fügt einen Ordner oder Dateien einer Sammlung hinzu. Ein Ordner kann eine eigene Sammlung werden." },
+    rustfs: { name: "RustFS", description: "Fügt einen Ordner oder Dateien aus einem RustFS-Bucket einer Sammlung hinzu, wie beim Dateiimport." },
     addWhat: "Was hereinkommt",
     targetCollection: "Zielsammlung",
     targetTable: "Zieltabelle",

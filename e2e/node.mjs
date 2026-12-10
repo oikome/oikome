@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
-const TARGET = resolve(REPO, process.env.CARGO_TARGET_DIR ?? "target");
+export const TARGET = resolve(REPO, process.env.CARGO_TARGET_DIR ?? "target");
 export const BIN = process.env.OIKOME_BIN ?? join(TARGET, "debug", "oikome");
 
 /**

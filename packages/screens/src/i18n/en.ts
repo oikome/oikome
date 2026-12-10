@@ -198,7 +198,7 @@ export const en = {
         ? `${version} is ready. It wants to connect to one more site, so it waits for you.`
         : `${version} is ready. It wants to connect to ${n} more sites, so it waits for you.`,
     lastUpdated: (version: string, when: string) => `Updated to ${version} · ${when}`,
-    builtInUpdates: "It comes with Oikome and is updated with it.",
+    comesWithOikome: "It comes with Oikome.",
     folderUpdates: "Added from a folder, so it isn't updated from the catalog.",
     disable: "Disable",
     enable: "Enable",
@@ -964,6 +964,8 @@ export const en = {
     goesInto: "Goes into",
     more: "Bring in more",
     addTitle: "Add Source",
+    fileImport: { name: "File Import", description: "Add a folder or files to a collection. A folder can become a collection of its own." },
+    rustfs: { name: "RustFS", description: "Add a folder or files from a RustFS bucket to a collection, the same way as File Import." },
     addWhat: "What to bring in",
     targetCollection: "Target collection",
     targetTable: "Target table",

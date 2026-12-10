@@ -50,6 +50,9 @@ const MANIFEST: &str = "oikome-plugin.json";
 const PLUGINS_FILE: &str = "plugins.json";
 const REMOVED_BUILT_INS_FILE: &str = "removed-built-in-plugins.json";
 const PLUGINS_DIR: &str = "plugins";
+/// Plugins once, part of Oikome now: a data center that has them drops
+/// their records.
+const NOW_PART_OF_OIKOME: [&str; 2] = ["file-import", "rustfs"];
 /// A plugin's files: how many, how large in all, how deep.
 const MAX_FILES: usize = 200;
 const MAX_BYTES: u64 = 8 << 20;
@@ -69,73 +72,10 @@ pub(crate) const READ_METHOD: &str = "plugin_read";
 /// refusals, always.
 const READ_LOG_EVERY_MS: u64 = 10 * 60 * 1000;
 
-/// Official plugin packages, embedded as files and installed through exactly
-/// the same manifest parser and lifecycle as packages from a folder.
-const BUILT_IN: [&[(&str, &[u8])]; 8] = [
-    &[
-        (
-            MANIFEST,
-            include_bytes!("../../../plugins/notion/oikome-plugin.json"),
-        ),
-        (
-            "connector.wasm",
-            include_bytes!(concat!(env!("OUT_DIR"), "/notion-connector.wasm")),
-        ),
-    ],
-    &[(
-        MANIFEST,
-        include_bytes!("../../../plugins/file-import/oikome-plugin.json"),
-    )],
-    &[(
-        MANIFEST,
-        include_bytes!("../../../plugins/rustfs/oikome-plugin.json"),
-    )],
-    &[
-        (
-            MANIFEST,
-            include_bytes!("../../../plugins/photo-memories/oikome-plugin.json"),
-        ),
-        (
-            "index.html",
-            include_bytes!("../../../plugins/photo-memories/index.html"),
-        ),
-        (
-            "main.js",
-            include_bytes!("../../../plugins/photo-memories/main.js"),
-        ),
-        (
-            "style.css",
-            include_bytes!("../../../plugins/photo-memories/style.css"),
-        ),
-    ],
-    &[
-        (
-            MANIFEST,
-            include_bytes!("../../../plugins/flomo/oikome-plugin.json"),
-        ),
-        (
-            "index.html",
-            include_bytes!("../../../plugins/flomo/index.html"),
-        ),
-        ("main.js", include_bytes!("../../../plugins/flomo/main.js")),
-        (
-            "style.css",
-            include_bytes!("../../../plugins/flomo/style.css"),
-        ),
-    ],
-    &[(
-        MANIFEST,
-        include_bytes!("../../../plugins/claude-code/oikome-plugin.json"),
-    )],
-    &[(
-        MANIFEST,
-        include_bytes!("../../../plugins/kimi-code/oikome-plugin.json"),
-    )],
-    &[(
-        MANIFEST,
-        include_bytes!("../../../plugins/codex/oikome-plugin.json"),
-    )],
-];
+// Oikome's own plugin packages, embedded as files and installed through
+// exactly the same manifest parser and lifecycle as packages from a folder.
+// They come from the plugin repository's release (build.rs).
+include!(concat!(env!("OUT_DIR"), "/built_in.rs"));
 
 struct ManifestPlatforms(BTreeMap<PluginPlatform, PluginSupport>);
 
@@ -353,7 +293,7 @@ pub(crate) struct InstallAs {
 }
 
 impl InstallAs {
-    const BUILT_IN: Self = Self {
+    pub(crate) const BUILT_IN: Self = Self {
         origin: PluginOrigin::BuiltIn,
         official: true,
     };
@@ -466,10 +406,12 @@ impl Installed {
 
     pub(crate) fn plugin(&self) -> Plugin {
         let capabilities = self.capabilities();
+        // The same version as this Oikome's own: its manifest's words.
         let current = self
             .built_in
             .then(|| Api::built_in_manifest(&self.id))
-            .flatten();
+            .flatten()
+            .filter(|plugin| plugin.version == self.version);
         Plugin {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -1198,6 +1140,7 @@ impl Api {
         // and two installs of one package would move its folder twice.
         static INSTALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _one = INSTALLING.lock().unwrap_or_else(|e| e.into_inner());
+        self.retire_former_plugins()?;
         let new_node = !self.plugins_path().exists();
         let has_removal_record = self.removed_built_ins_path().exists();
         if !new_node && !has_removal_record {
@@ -1223,6 +1166,47 @@ impl Api {
                 .map(|(name, bytes)| (name.to_string(), bytes.to_vec()))
                 .collect();
             self.install_package(plugin, files, InstallAs::BUILT_IN)?;
+        }
+        Ok(())
+    }
+
+    /// Drop the records of File Import and RustFS, which were plugins and
+    /// are part of Oikome now. Their sources and folders are Oikome's own
+    /// and keep working; they had no collections or sites to revoke.
+    fn retire_former_plugins(&self) -> Result<(), ApiError> {
+        if !self.plugins_path().exists() {
+            return Ok(());
+        }
+        let retired: Vec<String> = self
+            .installed()?
+            .into_iter()
+            .filter(|record| {
+                record.origin() == PluginOrigin::BuiltIn
+                    && NOW_PART_OF_OIKOME.contains(&record.id.as_str())
+            })
+            .map(|record| record.id)
+            .collect();
+        if !retired.is_empty() {
+            self.change_private(&self.plugins_path(), |all: &mut Vec<Installed>| {
+                all.retain(|record| !retired.contains(&record.id))
+            })?;
+            for id in &retired {
+                let dir = self.plugins_dir().join(id);
+                if dir.exists() {
+                    std::fs::remove_dir_all(&dir).map_err(ApiError::internal)?;
+                }
+            }
+        }
+        if self.removed_built_ins_path().exists() {
+            let removed: Vec<String> = read_private(&self.removed_built_ins_path())?;
+            if removed
+                .iter()
+                .any(|id| NOW_PART_OF_OIKOME.contains(&id.as_str()))
+            {
+                self.change_removed(|removed: &mut Vec<String>| {
+                    removed.retain(|id| !NOW_PART_OF_OIKOME.contains(&id.as_str()))
+                })?;
+            }
         }
         Ok(())
     }
@@ -1426,6 +1410,15 @@ impl Api {
                 )
             }
         };
+        // One of Oikome's own that the catalog has updated past this
+        // Oikome's version stays as it is.
+        if how.origin == PluginOrigin::BuiltIn {
+            if let Ok(existing) = self.installed_plugin(&plugin.id) {
+                if version_parts(&existing.version) > version_parts(&plugin.version) {
+                    return Ok(existing.plugin());
+                }
+            }
+        }
         self.install_package(plugin, files, how)
     }
 
@@ -1507,7 +1500,8 @@ impl Api {
             width: plugin.width,
             height: plugin.height,
             entry: plugin.entry,
-            built_in: plugin.built_in,
+            // Oikome's own, also once the catalog has updated it.
+            built_in: how.origin == PluginOrigin::BuiltIn,
             // Keep the old grants as the starting set so an update that
             // removes every card also revokes them.
             collections: existing

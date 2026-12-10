@@ -47,7 +47,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { auditContrast } from "./contrast.mjs";
 import { createBucket, startRustfs } from "./rustfs.mjs";
-import { BIN, ENV, oikome } from "./node.mjs";
+import { BIN, ENV, TARGET, oikome } from "./node.mjs";
 
 const WEB_ROOT = fileURLToPath(new URL("../apps/web/dist", import.meta.url));
 
@@ -158,6 +158,19 @@ async function removeChartWorkspace(workspace) {
 const chartCard = (info, name, view) => info.homeCards?.find((card) => card.chart?.space === name && (!view || card.chart.view === view));
 
 /**
+ * The package of one of Oikome's own plugins this build comes with: build.rs
+ * keeps it under the target directory, or takes it from OIKOME_BUILT_IN_PLUGINS.
+ */
+function builtInPackage(id) {
+  for (const dir of [process.env.OIKOME_BUILT_IN_PLUGINS, join(TARGET, "built-in-plugins")]) {
+    if (!dir || !existsSync(dir)) continue;
+    const found = readdirSync(dir).filter((name) => name.startsWith(`${id}-`) && name.endsWith(".zip")).sort().pop();
+    if (found) return join(dir, found);
+  }
+  throw new Error(`no ${id} package: build Oikome first, which downloads it`);
+}
+
+/**
  * A real local HTTP plugin catalog with one community package, with no mocks
  * in the app: Photo memories' files under another name.
  */
@@ -165,8 +178,13 @@ async function serveCatalog() {
   catalogRoot = mkdtempSync(join(tmpdir(), "oikome-catalog-"));
   const packageDir = join(catalogRoot, "package");
   mkdirSync(packageDir);
-  const source = fileURLToPath(new URL("../plugins/photo-memories", import.meta.url));
-  for (const name of readdirSync(source)) copyFileSync(join(source, name), join(packageDir, name));
+  execFileSync("python3", [
+    "-I",
+    "-c",
+    "import sys,zipfile\nzipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])",
+    builtInPackage("photo-memories"),
+    packageDir,
+  ]);
   const { translations: _, homeByDefault: __, ...photos } = JSON.parse(readFileSync(join(packageDir, "oikome-plugin.json"), "utf8"));
   const manifest = { ...photos, id: "trip-photos", name: "Trip Photos", by: "Test", version: "1.0.0" };
   writeFileSync(join(packageDir, "oikome-plugin.json"), JSON.stringify(manifest));
@@ -550,7 +568,7 @@ test("a CSV source becomes its file in a file collection, with an analysis table
   }
 });
 
-test("every data source is a plugin's, and File Import puts a folder into a chosen collection", async () => {
+test("File Import and RustFS come with Oikome, and File Import puts a folder into a chosen collection", async () => {
   const dir = mkdtempSync(join(homedir(), "oikome-source-target-"));
   const vault = join(dir, "vault");
   mkdirSync(vault);
@@ -558,7 +576,7 @@ test("every data source is a plugin's, and File Import puts a folder into a chos
     await api("create_space", { name: "file-library", kind: "analytical" });
     writeFileSync(join(vault, "trip.md"), "# Lisbon, slowly\n\nTake the tram to Graça.\n");
     await page.goto(`${base}/sources`);
-    // The page offers what the installed plugins do, and nothing of its own.
+    // The page offers Oikome's own two, then what installed plugins add.
     for (const name of ["File Import", "RustFS"]) {
       await expect(page.locator(".screen-source__name").getByText(name, { exact: true })).toBeVisible();
     }

@@ -592,7 +592,7 @@ function Details({
       )}
       <div className="screen-lend-field">
         <span className="oik-field__label">{s.about}</span>
-        {plugin.builtIn && <p className="screen-plugin-about">{s.builtInUpdates}</p>}
+        {plugin.builtIn && <p className="screen-plugin-about">{s.comesWithOikome}</p>}
         {inCatalog(plugin) && <p className="screen-plugin-about">{s.listedOn(dateFromMs(plugin.listedAtMs))}</p>}
         {plugin.source && (
           <p className="screen-plugin-about">

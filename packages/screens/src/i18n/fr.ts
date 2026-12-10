@@ -210,7 +210,7 @@ export const fr: Strings = {
         ? `La version ${version} est prête. Elle veut se connecter à un site de plus ; elle attend donc votre accord.`
         : `La version ${version} est prête. Elle veut se connecter à ${num(n)} sites de plus ; elle attend donc votre accord.`,
     lastUpdated: (version: string, when: string) => `Mis à jour en ${version} · ${when}`,
-    builtInUpdates: "Il est fourni avec Oikome et mis à jour avec lui.",
+    comesWithOikome: "Il est fourni avec Oikome.",
     folderUpdates: "Ajouté depuis un dossier, il n’est donc pas mis à jour depuis le catalogue.",
     disable: "Désactiver",
     enable: "Activer",
@@ -979,6 +979,8 @@ export const fr: Strings = {
     goesInto: "Va dans",
     more: "Importer d’autres données",
     addTitle: "Ajouter une source",
+    fileImport: { name: "Import de fichiers", description: "Ajoute un dossier ou des fichiers à une collection. Un dossier peut devenir une collection à part entière." },
+    rustfs: { name: "RustFS", description: "Ajoute un dossier ou des fichiers d’un bucket RustFS à une collection, comme l’import de fichiers." },
     addWhat: "Ce que vous importez",
     targetCollection: "Collection cible",
     targetTable: "Table cible",

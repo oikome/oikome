@@ -65,11 +65,15 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_WindowsProgramming",
 ] }
 
+# Oikome's own plugins are downloaded once from the plugin repository's
+# release (build.rs): ureq as libduckdb-sys already builds it, to fetch DuckDB.
 [build-dependencies]
-wit-component = "0.263"
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+zip = { version = "9.2.0", default-features = false, features = ["deflate-flate2"] }
 
 [dev-dependencies]
-oikome-plugin-notion = { path = "../../plugins/notion/connector" }
 image = { workspace = true }
 # DuckDB's settings for a test node that loads extensions (datasets, PR 31).
 oikome-engine-duckdb = { path = "../oikome-engine-duckdb" }

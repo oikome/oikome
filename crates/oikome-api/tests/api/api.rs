@@ -2070,15 +2070,12 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
     assert!(offered
         .iter()
         .any(|p| p.id == "photo-memories" && p.built_in && p.installed));
-    for id in [
-        "file-import",
-        "rustfs",
-        "kimi-code",
-        "codex",
-        "claude-code",
-        "flomo",
-    ] {
+    for id in ["notion", "kimi-code", "codex", "claude-code", "flomo"] {
         assert!(offered.iter().any(|p| p.id == id), "{id}");
+    }
+    // Importing a folder and RustFS are part of Oikome, not plugins.
+    for id in ["file-import", "rustfs"] {
+        assert!(!offered.iter().any(|p| p.id == id), "{id}");
     }
     // Oikome's own come with their words in the app's languages.
     let memories = offered.iter().find(|p| p.id == "photo-memories").unwrap();
@@ -7172,7 +7169,7 @@ async fn a_new_node_has_its_official_packages_whatever_is_installed_first() {
     let n = node();
     // A package of one's own installed before anything lists the plugins,
     // as the acceptance workspace does: the official ones still come, so
-    // Sources has File Import, RustFS and flomo to offer.
+    // Sources has flomo and Notion to offer.
     let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../oikome-sandbox/tests/plugins/stored-picture");
     n.api
@@ -7186,9 +7183,38 @@ async fn a_new_node_has_its_official_packages_whatever_is_installed_first() {
         .await
         .unwrap();
     let plugins = n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
-    for id in ["file-import", "rustfs", "flomo", "stored-picture"] {
+    for id in ["flomo", "notion", "stored-picture"] {
         assert!(plugins.iter().any(|p| p.id == id && p.installed), "{id}");
     }
+}
+
+#[tokio::test]
+async fn file_import_and_rustfs_records_go_now_they_are_part_of_oikome() {
+    let n = node();
+    n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
+    // A data center from when they were plugins: File Import installed,
+    // RustFS removed by its owner.
+    let dir = n.catalog.oikome_dir();
+    let path = dir.join("plugins.json");
+    let mut records: Vec<serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut old = records.iter().find(|r| r["id"] == "codex").unwrap().clone();
+    old["id"] = "file-import".into();
+    old["name"] = "File Import".into();
+    records.push(old);
+    std::fs::write(&path, serde_json::to_vec(&records).unwrap()).unwrap();
+    std::fs::create_dir_all(dir.join("plugins/file-import")).unwrap();
+    let removed = dir.join("removed-built-in-plugins.json");
+    std::fs::write(&removed, br#"["rustfs"]"#).unwrap();
+
+    let plugins = n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
+    assert!(!plugins
+        .iter()
+        .any(|p| p.id == "file-import" || p.id == "rustfs"));
+    assert!(plugins.iter().any(|p| p.id == "codex" && p.installed));
+    assert!(!dir.join("plugins/file-import").exists());
+    let removed: Vec<String> = serde_json::from_slice(&std::fs::read(&removed).unwrap()).unwrap();
+    assert!(removed.is_empty());
 }
 
 #[tokio::test]
@@ -7197,7 +7223,7 @@ async fn adding_one_official_package_never_brings_the_others() {
     n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
     // A node from before its record of removed packages: two official
     // packages not installed, and no record of it.
-    for id in ["file-import", "rustfs"] {
+    for id in ["kimi-code", "codex"] {
         n.api
             .remove_plugin(&OWNER, PluginRef { id: id.into() })
             .await
@@ -7209,7 +7235,7 @@ async fn adding_one_official_package_never_brings_the_others() {
         .install_plugin(
             &OWNER,
             InstallPlugin {
-                built_in: Some("rustfs".into()),
+                built_in: Some("codex".into()),
                 path: None,
             },
         )
@@ -7217,8 +7243,8 @@ async fn adding_one_official_package_never_brings_the_others() {
         .unwrap();
     let plugins = n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
     let installed = |id: &str| plugins.iter().any(|p| p.id == id && p.installed);
-    assert!(installed("rustfs"));
-    assert!(!installed("file-import"));
+    assert!(installed("codex"));
+    assert!(!installed("kimi-code"));
 }
 
 #[tokio::test]

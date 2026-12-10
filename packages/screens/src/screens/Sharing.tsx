@@ -6,17 +6,15 @@
 // contact's data center delivered (#37), or one someone sent as a code and
 // added here (Add an Invite), waits at the top, as the prototype's notice,
 // until it is accepted or declined; with more than one, the rest stack
-// behind it and open their own list (Invites). Compute lends this
-// computer to contacts, and lists the computers lent to you.
+// behind it and open their own list (Invites). A share with a group (#38)
+// is one row, opened to see each member's. Compute lends this computer to
+// contacts, and lists the computers lent to you.
 
 import { useEffect, useState } from "react";
 import {
   Avatar,
   Button,
   Checkbox,
-  ChoiceList,
-  ConfirmDialog,
-  CopyButton,
   CopyField,
   Dialog,
   ErrorText,
@@ -30,25 +28,24 @@ import {
   SkeletonRows,
   Status,
   Switch,
-  TextArea,
   TextField,
   Tile,
   collectionTones,
   useToast,
 } from "@oikome/ui";
-import type { Borrowed, Contact, LendInvite, Lending, NodeInfo, Share, SpaceSummary } from "@oikome/client";
+import type { Borrowed, Contact, GroupShare, LendInvite, Lending, NodeInfo, Share } from "@oikome/client";
 import type { StatusKind } from "@oikome/ui";
-import type { Describe } from "../data";
-import { asSentence, useAction, useClient, useLoad } from "../data";
+import { useAction, useClient, useLoad } from "../data";
 import { toastReach, useReachPrompt } from "../reach";
 import type { ReachFor } from "../reach";
-import { ago, dateFromSeconds, fullId, shortId } from "../format";
+import { ago, dateFromSeconds } from "../format";
 import { INVITES_ARRIVED, invitesHandled } from "../invites";
 import { ScreenHeader } from "../parts";
 import { navigate } from "../router";
 import { strings } from "../strings";
 import { InviteStack } from "./Invites";
-import { ShareDialog } from "./ShareDialog";
+import { GroupAvatar, ShareDialog } from "./ShareDialog";
+import { AddContact, ContactsCard, byName } from "./Contacts";
 import { Devices } from "./Devices";
 
 const s = strings.sharing;
@@ -74,11 +71,18 @@ export function Sharing({
   const spaces = useLoad(() => client.listSpaces(), []);
   const shares = useLoad(() => client.listShares(), []);
   const contacts = useLoad(() => client.listContacts(), []);
+  const groups = useLoad(() => client.listGroups(), []);
+  const groupShares = useLoad(() => client.listGroupShares(), []);
   // The newest invite, and how many there are: the rest are on their own page.
   const invites = useLoad(() => client.listInvites({ limit: 1 }), []);
   const lending = useLoad(() => client.lending(), []);
   const borrowed = useLoad(() => client.listBorrowed(), []);
-  const [composing, setComposing] = useState(startSharing);
+  // The share dialog, open on a collection and a contact when Share Again opened it.
+  const [composing, setComposing] = useState<{ collection?: string; did?: string } | undefined>(
+    startSharing ? {} : undefined,
+  );
+  // Shared by You, narrowed to one group's shares and its members' own.
+  const [byGroup, setByGroup] = useState<string>();
   // Add Contact, open on one of its two ways: an invite they sent, or their ID.
   const [addingContact, setAddingContact] = useState<"code" | "id" | undefined>(
     startInviting ? "code" : startAdding ? "id" : undefined,
@@ -87,7 +91,7 @@ export function Sharing({
   const [borrowing, setBorrowing] = useState<Borrowed>();
   useEffect(() => {
     if (startSharing || startInviting || startAdding || startLending) {
-      setComposing(startSharing);
+      setComposing(startSharing ? {} : undefined);
       setAddingContact(startInviting ? "code" : startAdding ? "id" : undefined);
       setLendingOpen(startLending);
       // Drop the ?share=1 kind of query, so a reload does not open the dialog again.
@@ -99,12 +103,28 @@ export function Sharing({
 
   const local = (spaces.data ?? []).filter((space) => space.kind !== "remote");
   const all = shares.data ?? [];
-  const active = all.filter((share) => share.status === "active");
-  const ended = all.filter((share) => share.status !== "active");
+  const sorted = byName(contacts.data ?? []);
+  const filter = (groups.data ?? []).find((g) => g.id === byGroup);
+  // A member's share given through a group is listed in the group's row.
+  const own = all.filter((share) => !share.groupShare && (!filter || filter.members.includes(share.did)));
+  const viaGroups = (groupShares.data ?? []).filter((share) => !filter || share.group === filter.id);
+  type Line = { kind: "own"; share: Share } | { kind: "group"; share: GroupShare };
+  const lines: Line[] = [
+    ...own.map((share) => ({ kind: "own" as const, share })),
+    ...viaGroups.map((share) => ({ kind: "group" as const, share })),
+  ].sort(
+    (a, b) =>
+      Number(b.share.status === "active") - Number(a.share.status === "active") ||
+      b.share.issuedAtMs - a.share.issuedAtMs,
+  );
+  const activeCount = lines.filter((line) => line.share.status === "active").length;
+  const endedCount = lines.length - activeCount;
   const reload = () => {
     spaces.reload();
     shares.reload();
     contacts.reload();
+    groups.reload();
+    groupShares.reload();
     invites.reload();
     lending.reload();
     borrowed.reload();
@@ -117,6 +137,17 @@ export function Sharing({
     window.addEventListener(INVITES_ARRIVED, arrived);
     return () => window.removeEventListener(INVITES_ARRIVED, arrived);
   }, [invites.reload]);
+  // A group's invites on their way: the list follows them until all are
+  // sent, asking again after each answer, a failed one too.
+  const sending = (groupShares.data ?? []).some((share) => share.members.some((m) => m.state === "sending"));
+  useEffect(() => {
+    if (!sending || groupShares.loading) return;
+    const timer = window.setTimeout(() => {
+      groupShares.reload();
+      shares.reload();
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [sending, groupShares.loading, groupShares.reload, shares.reload]);
   // The same colors as on Collections: built from the same list of names.
   const toneOf = collectionTones((spaces.data ?? []).map((space) => space.name));
 
@@ -126,14 +157,14 @@ export function Sharing({
         <Button icon="person-plus" onClick={() => setAddingContact("id")}>
           {s.addContact}
         </Button>
-        <Button variant="primary" icon="plus" onClick={() => setComposing(true)}>
+        <Button variant="primary" icon="plus" onClick={() => setComposing({})}>
           {s.newShare}
         </Button>
       </ScreenHeader>
 
       {invites.data && <InviteStack page={invites.data} onDone={reload} />}
 
-      {[spaces.error, shares.error, contacts.error, stop.error]
+      {[spaces.error, shares.error, contacts.error, groups.error, groupShares.error, stop.error]
         .filter(Boolean)
         .slice(0, 1)
         .map((e) => (
@@ -147,15 +178,30 @@ export function Sharing({
             <h2 id="shared-by-you" className="oik-group__title">
               {s.sharedByYou}
             </h2>
-            {shares.data && (
-              <span className="screen-group-count">{s.counts(active.length, ended.length)}</span>
+            <span className="screen-shares__tools">
+            {shares.data && <span className="screen-group-count">{s.counts(activeCount, endedCount)}</span>}
+            {(groups.data ?? []).length > 0 && (
+                <Menu
+                  label={s.groupFilter}
+                  trigger={{ chip: true, text: filter?.name ?? s.allGroups }}
+                  search={s.findGroup}
+                  items={[
+                    { label: s.allGroups, checked: !filter, onSelect: () => setByGroup(undefined) },
+                    ...(groups.data ?? []).map((g) => ({
+                      label: g.name,
+                      checked: g.id === filter?.id,
+                      onSelect: () => setByGroup(g.id),
+                    })),
+                  ]}
+                />
             )}
+            </span>
           </header>
           {!shares.data && !shares.error ? (
             <ul className="oik-group__body">
               <SkeletonRows count={2} />
             </ul>
-          ) : active.length + ended.length === 0 ? (
+          ) : lines.length === 0 ? (
             <p className="screen-panel__empty">{s.nothingShared}</p>
           ) : (
             <div className="screen-table-in-card">
@@ -172,7 +218,18 @@ export function Sharing({
                   </tr>
                 </thead>
                 <tbody>
-                  {[...active, ...ended].map((share) => {
+                  {lines.map((line) => {
+                    if (line.kind === "group") {
+                      return (
+                        <GroupShareRows
+                          key={line.share.id}
+                          share={line.share}
+                          onShareAgain={(did) => setComposing({ collection: line.share.space, did })}
+                          onChange={reload}
+                        />
+                      );
+                    }
+                    const share = line.share;
                     const name = share.contactName ?? strings.common.unknown;
                     const on = share.status === "active";
                     return (
@@ -229,11 +286,15 @@ export function Sharing({
           )}
         </section>
 
-        <Contacts
-          contacts={contacts.data ?? []}
-          fromThem={(spaces.data ?? []).filter((space) => space.kind === "remote")}
-          lenders={(borrowed.data ?? []).map((b) => b.fromDid)}
-          shares={active}
+        <ContactsCard
+          data={{
+            contacts: sorted,
+            groups: groups.data ?? [],
+            shares: all.filter((share) => share.status === "active"),
+            groupShares: groupShares.data ?? [],
+            fromThem: (spaces.data ?? []).filter((space) => space.kind === "remote"),
+            lenders: (borrowed.data ?? []).map((b) => b.fromDid),
+          }}
           onChange={reload}
         />
 
@@ -251,11 +312,15 @@ export function Sharing({
 
       {composing && spaces.data && contacts.data && shares.data && (
         <ShareDialog
+          collection={composing.collection}
+          initialDid={composing.did}
           spaces={local}
-          contacts={contacts.data}
+          contacts={sorted}
+          groups={groups.data ?? []}
           shares={shares.data}
+          groupShares={groupShares.data ?? []}
           toneOf={toneOf}
-          onClose={() => setComposing(false)}
+          onClose={() => setComposing(undefined)}
           onChange={reload}
         />
       )}
@@ -274,7 +339,7 @@ export function Sharing({
           onChange={reload}
           onShare={() => {
             setBorrowing(undefined);
-            setComposing(true);
+            setComposing({});
           }}
         />
       )}
@@ -282,7 +347,7 @@ export function Sharing({
         <AddContact
           start={addingContact}
           me={info.did}
-          contacts={contacts.data ?? []}
+          contacts={sorted}
           onClose={() => setAddingContact(undefined)}
           onAdded={() => {
             setAddingContact(undefined);
@@ -715,312 +780,175 @@ function LendDialog({
   );
 }
 
-/** Add a contact, the one way in: an invite they sent (which names them
- * and what they share), or their ID; with this data center's own ID to
- * copy, for them to add you. */
-function AddContact({
-  start,
-  me,
-  contacts,
-  onClose,
-  onAdded,
-}: {
-  start: "code" | "id";
-  /** This data center's own ID, which is never a contact. */
-  me: string;
-  contacts: Contact[];
-  onClose: () => void;
-  onAdded: () => void;
-}) {
-  const client = useClient();
-  const toast = useToast();
-  const [how, setHow] = useState(start);
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
-  const [did, setDid] = useState("");
-  // A problem with one field, shown under that field.
-  const [problem, setProblem] = useState<{ field: "code" | "name" | "id"; message: string }>();
-  const action = useAction();
-  // The node's words name what is wrong with a code; other failures get
-  // the general wording.
-  const describeCode: Describe = (e) => (e.code === "invalid" || e.code === "conflict" ? asSentence(e) : undefined);
-  const edited = () => {
-    setProblem(undefined);
-    action.clear();
-  };
-  // The dialog opens on its first control; the field to fill is focused
-  // after it, and again when the way changes (the dialog's effect runs first).
-  useEffect(() => {
-    document
-      .querySelector<HTMLElement>(how === "code" ? '#add-contact [name="invite-code"]' : '#add-contact [name="contact-name"]')
-      ?.focus();
-  }, [how]);
+/** Members of a group share on a page of the panel. */
+const MEMBERS_PAGE = 20;
+/** Where Stop still has something to stop. */
+const STOPPABLE = new Set(["sending", "waiting", "accepted"]);
 
-  const submit = async () => {
-    if (how === "code") {
-      if (!code.trim()) {
-        setProblem({ field: "code", message: s.inviteCodeRequired });
-        return;
-      }
-      if (await action.run(() => client.addInvite({ invite: code }), describeCode)) onAdded();
-      return;
-    }
-    const id = fullId(did);
-    const known = contacts.find((c) => c.did === id);
-    const field = !name.trim()
-      ? { field: "name" as const, message: strings.common.nameRequired }
-      : !did.trim()
-        ? { field: "id" as const, message: s.idRequired }
-        : id === me
-          ? { field: "id" as const, message: s.idIsYours }
-          : known
-            ? { field: "id" as const, message: s.idTaken(known.name) }
-            : undefined;
-    setProblem(field);
-    if (field) return;
-    let invalid = false;
-    const added = await action.run(
-      () => client.addContact({ did: id, name: name.trim() }),
-      (err) => {
-        invalid = err.code === "invalid";
-        return undefined;
-      },
-    );
-    if (added) {
-      toast(strings.toast.contactAdded(name.trim()));
-      onAdded();
-    } else if (invalid) {
-      action.clear();
-      setProblem({ field: "id", message: s.idInvalid });
-    }
-  };
-
-  return (
-    <Dialog
-      title={s.addContact}
-      closeLabel={strings.common.close}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>{strings.common.cancel}</Button>
-          <Button type="submit" form="add-contact" variant="primary" disabled={action.busy}>
-            {how === "code" ? s.addInviteYes : s.add}
-          </Button>
-        </>
-      }
-    >
-      <form
-        id="add-contact"
-        className="screen-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <ChoiceList
-          label={s.addHow}
-          name="add-contact-how"
-          value={how}
-          onChange={(value) => {
-            setHow(value === "code" ? "code" : "id");
-            edited();
-          }}
-          choices={[
-            { value: "id", title: s.byId, meta: s.byIdHelp, leading: <Icon name="person-plus" /> },
-            { value: "code", title: s.byInvite, meta: s.byInviteHelp, leading: <Icon name="key" /> },
-          ]}
-        />
-        {how === "code" ? (
-          <TextArea
-            label={s.inviteCode}
-            name="invite-code"
-            hint={s.inviteCodeHint}
-            value={code}
-            onChange={(value) => {
-              setCode(value);
-              edited();
-            }}
-            error={problem?.field === "code" ? problem.message : (action.error ?? undefined)}
-            mono
-            autoFocus
-          />
-        ) : (
-          <>
-            <TextField
-              label={s.contactName}
-              name="contact-name"
-              value={name}
-              onChange={(value) => {
-                setName(value);
-                edited();
-              }}
-              error={problem?.field === "name" ? problem.message : undefined}
-              autoFocus
-            />
-            <TextField
-              label={s.contactId}
-              name="contact-id"
-              value={did}
-              onChange={(value) => {
-                setDid(value);
-                edited();
-              }}
-              error={problem?.field === "id" ? problem.message : undefined}
-              mono
-            />
-            {action.error && <ErrorText>{action.error}</ErrorText>}
-          </>
-        )}
-      </form>
-      <InsetWell>
-        <div className="screen-your-id">
-          <span className="screen-your-id__text">
-            <span className="oik-label">{s.yourId}</span>
-            <span className="oik-mono" translate="no">
-              {shortId(me)}
-            </span>
-            <span className="screen-help">{s.yourIdBody}</span>
-          </span>
-          <CopyButton value={shortId(me)} copyLabel={strings.common.copy} copiedLabel={strings.common.copied} />
-        </div>
-      </InsetWell>
-    </Dialog>
-  );
-}
-
-function Contacts({
-  contacts,
-  fromThem,
-  lenders,
-  shares,
+/**
+ * A share with a group: one row, its members' states counted; opened, each
+ * member with Stop (theirs alone) or Share Again (a share of their own),
+ * searchable and 20 at a time.
+ */
+function GroupShareRows({
+  share,
+  onShareAgain,
   onChange,
 }: {
-  contacts: Contact[];
-  /** Collections shared with you, each from a data center. */
-  fromThem: SpaceSummary[];
-  /** Data centers that lend you their computer. */
-  lenders: string[];
-  shares: Share[];
+  share: GroupShare;
+  onShareAgain: (did: string) => void;
   onChange: () => void;
 }) {
   const client = useClient();
-  const [editing, setEditing] = useState<string>();
-  const [newName, setNewName] = useState("");
-  const [removing, setRemoving] = useState<Contact>();
-  const action = useAction();
-  const remove = useAction();
   const toast = useToast();
-
+  const stop = useAction();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const on = share.status === "active";
+  const members = share.members;
+  const accepted = members.filter((m) => m.state === "accepted").length;
+  const states = [...new Set(members.map((m) => m.state))];
+  const words = query.trim().toLowerCase();
+  const matching = words ? members.filter((m) => (m.name ?? "").toLowerCase().includes(words)) : members;
+  const page = matching.slice(offset, offset + MEMBERS_PAGE);
+  const panelId = `group-share-${share.id}`;
   return (
     <>
-      <Group
-        title={s.contacts}
-        footnote={s.contactsFootnote}
-      >
-        {contacts.length === 0 && <Row title={s.noContacts} muted />}
-        {contacts.map((contact) => {
-          const count = shares.filter((share) => share.did === contact.did).length;
-          const theirs = fromThem.filter((space) => space.fromDid === contact.did).map((space) => space.name);
-          const lends = lenders.includes(contact.did);
-          if (editing === contact.did) {
-            return (
-              <GroupPanel key={contact.did}>
-                <form
-                  className="screen-inline-form"
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!newName.trim()) {
-                      action.fail(strings.common.nameRequired);
-                      return;
-                    }
-                    const done = await action.run(() =>
-                      client.renameContact({ did: contact.did, name: newName.trim() }),
-                    );
-                    if (done) {
-                      toast(strings.toast.contactRenamed(newName.trim()));
-                      setEditing(undefined);
-                      onChange();
-                    }
+      <tr className={on ? undefined : "screen-row-ended"}>
+        <td className="screen-cell-mono" translate="no">
+          {share.space}
+        </td>
+        <td>
+          <button
+            type="button"
+            className="screen-cell-person screen-group-toggle"
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={() => setOpen(!open)}
+          >
+            <GroupAvatar names={members.map((m) => m.name ?? "?")} />
+            {s.groupWith(share.groupName, members.length)}
+            <Icon name="chevron" />
+          </button>
+          {on && <span className="screen-cell-sub">{s.acceptedOf(accepted, members.length)}</span>}
+        </td>
+        <td>
+          {on ? (
+            <Status kind={share.access === "copy" ? "run" : "ok"}>
+              {share.access === "copy" ? s.accessCopyShort : s.accessViewShort}
+            </Status>
+          ) : (
+            <Status kind="off">{share.status === "expired" ? s.expired : s.endedShort}</Status>
+          )}
+        </td>
+        <td className="screen-cell-mono">{dateFromSeconds(share.expiresAt)}</td>
+        <td className="screen-cell-action">
+          {on && (
+            <Button
+              variant="quiet"
+              disabled={stop.busy}
+              aria-label={`${s.stop}: ${share.space}, ${share.groupName}`}
+              onClick={async () => {
+                const done = await stop.run(() => client.stopGroupShare({ id: share.id }));
+                if (done) {
+                  toast(strings.toast.stopped(share.space, share.groupName));
+                  onChange();
+                }
+              }}
+            >
+              {s.stopShort}
+            </Button>
+          )}
+        </td>
+      </tr>
+      {open && (
+        <tr className="screen-group-members-row">
+          <td colSpan={5} id={panelId}>
+            <div className="screen-group-members">
+              <p className="screen-group-members__counts">
+                {states
+                  .map((state) => `${s.memberState[state]} ${members.filter((m) => m.state === state).length}`)
+                  .join(" · ")}
+              </p>
+              {members.length > MEMBERS_PAGE && (
+                <TextField
+                  label={s.searchPeople}
+                  name="members-search"
+                  value={query}
+                  onChange={(value) => {
+                    setQuery(value);
+                    setOffset(0);
                   }}
-                >
-                  <TextField
-                    label={s.contactName}
-                    name="contact-name"
-                    value={newName}
-                    onChange={(value) => {
-                      setNewName(value);
-                      action.clear();
-                    }}
-                    error={action.error}
-                    autoFocus
-                  />
-                  <Button
-                    onClick={() => {
-                      setEditing(undefined);
-                      action.clear();
-                    }}
-                  >
-                    {strings.common.cancel}
-                  </Button>
-                  <Button type="submit" disabled={action.busy}>
-                    {strings.common.save}
-                  </Button>
-                </form>
-              </GroupPanel>
-            );
-          }
-          return (
-            <Row
-              key={contact.did}
-              leading={<Avatar name={contact.name} />}
-              title={contact.name}
-              meta={[
-                count > 0 ? s.sharesCount(count) : theirs.length === 0 && !lends ? s.noShares : null,
-                theirs.length > 0 ? s.sharesWithYou(theirs) : null,
-                lends ? s.lendsYouShort : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              trailing={
-                <Menu
-                  label={strings.common.moreActions(contact.name)}
-                  items={[
-                    {
-                      label: s.rename,
-                      onSelect: () => {
-                        setEditing(contact.did);
-                        setNewName(contact.name);
-                      },
-                    },
-                    { label: s.remove, destructive: true, onSelect: () => setRemoving(contact) },
-                  ]}
                 />
-              }
-            />
-          );
-        })}
-      </Group>
-      {removing && (
-        <ConfirmDialog
-          title={s.removeTitle(removing.name)}
-          body={s.removeBody}
-          confirmLabel={s.remove}
-          cancelLabel={strings.common.cancel}
-          busy={remove.busy}
-          error={remove.error}
-          onConfirm={async () => {
-            const done = await remove.run(() => client.removeContact({ did: removing.did }));
-            if (done) {
-              toast(strings.toast.removed(removing.name));
-              setRemoving(undefined);
-              onChange();
-            }
-          }}
-          onCancel={() => {
-            setRemoving(undefined);
-            remove.clear();
-          }}
-        />
+              )}
+              <ul className="screen-group-members__list">
+                {matching.length === 0 && <li className="screen-muted">{s.nobodyMatches}</li>}
+                {page.map((m) => {
+                  const name = m.name ?? strings.common.unknown;
+                  return (
+                    <li key={m.share} className="screen-group-members__item">
+                      <span className="screen-cell-person">
+                        <Avatar name={name} small />
+                        {name}
+                      </span>
+                      <span className="screen-muted">{s.memberState[m.state]}</span>
+                      {on && STOPPABLE.has(m.state) && m.state !== "sending" && (
+                        <Button
+                          variant="quiet"
+                          disabled={stop.busy}
+                          aria-label={`${s.stop}: ${share.space}, ${name}`}
+                          onClick={async () => {
+                            const done = await stop.run(() => client.revokeShare({ id: m.share }));
+                            if (done) {
+                              toast(strings.toast.stopped(share.space, name));
+                              onChange();
+                            }
+                          }}
+                        >
+                          {s.stopShort}
+                        </Button>
+                      )}
+                      {!STOPPABLE.has(m.state) && m.name && (
+                        <Button
+                          variant="quiet"
+                          aria-label={s.shareAgainWith(name, share.space)}
+                          onClick={() => onShareAgain(m.did)}
+                        >
+                          {s.shareAgain}
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {matching.length > MEMBERS_PAGE && (
+                <div className="screen-pager">
+                  <span className="screen-muted">
+                    {s.invitesRange(offset + 1, Math.min(offset + MEMBERS_PAGE, matching.length), matching.length)}
+                  </span>
+                  <span>
+                    <Button
+                      variant="quiet"
+                      disabled={offset === 0}
+                      onClick={() => setOffset(Math.max(0, offset - MEMBERS_PAGE))}
+                    >
+                      {strings.collections.previous}
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      disabled={offset + MEMBERS_PAGE >= matching.length}
+                      onClick={() => setOffset(offset + MEMBERS_PAGE)}
+                    >
+                      {strings.collections.next}
+                    </Button>
+                  </span>
+                </div>
+              )}
+              {stop.error && <ErrorText>{stop.error}</ErrorText>}
+            </div>
+          </td>
+        </tr>
       )}
     </>
   );

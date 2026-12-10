@@ -259,6 +259,13 @@ export const fr: Strings = {
     stopped: (space: string, name: string) => `Partage ${de(space)} avec ${name} arrêté.`,
     contactAdded: (name: string) => `${name} fait maintenant partie de vos contacts.`,
     contactRenamed: (name: string) => `Contact renommé : ${name}.`,
+    groupCreated: (name: string) => `Groupe ${name} créé.`,
+    groupDeleted: (name: string) => `Groupe ${name} supprimé.`,
+    addedToGroup: (names: string[], group: string) =>
+      names.length === 1
+        ? `${names[0]} fait maintenant partie de ${group}.`
+        : `${num(names.length)} personnes font maintenant partie de ${group}.`,
+    removedFromGroup: (name: string, group: string) => `${name} ne fait plus partie de ${group}.`,
     renamed: (name: string) => `Votre centre de données s’appelle maintenant ${name}.`,
     keySaved: "Clé de récupération enregistrée.",
     storageAdded: (label: string) => `${label} ajouté.`,
@@ -1249,6 +1256,88 @@ export const fr: Strings = {
       "Les noms des contacts sont conservés uniquement sur cet ordinateur. L’autre personne ne les voit jamais.",
     yourId: "Votre identifiant",
     yourIdBody: "Donnez-le aux personnes qui veulent partager avec vous.",
+    // Contact groups (#38).
+    groupsLabel: "Groupes",
+    allContacts: "Tous",
+    people: (n: number) => `${num(n)} ${pl(n, { one: "personne", other: "personnes" })}`,
+    groupChip: (name: string, n: number) => `${name}, ${num(n)} ${pl(n, { one: "personne", other: "personnes" })}`,
+    groupPeople: (name: string, n: number) => `${name} · ${num(n)} ${pl(n, { one: "personne", other: "personnes" })}`,
+    moreGroups: "Plus",
+    findGroup: "Rechercher un groupe",
+    newGroup: "Nouveau groupe",
+    addPeople: "Ajouter des personnes",
+    addPeopleTo: (group: string) => `Ajouter des personnes à ${group}`,
+    renameGroupTitle: (group: string) => `Renommer ${group}`,
+    deleteGroup: "Supprimer le groupe",
+    groupName: "Nom",
+    groupNameRequired: "Donnez un nom au groupe.",
+    members: "Membres",
+    searchPeople: "Rechercher des personnes",
+    chosen: (n: number) => `${num(n)} ${pl(n, { one: "sélectionnée", other: "sélectionnées" })}`,
+    untickToFit: (n: number, max: number) => `Un groupe compte au plus ${num(max)} personnes. Décochez-en encore ${num(n)} pour continuer.`,
+    selectAll: "Tout sélectionner",
+    clearSelection: "Tout désélectionner",
+    nobodyInGroup: (group: string) => `Personne n’est encore dans ${group}.`,
+    nobodyMatches: "Aucun résultat.",
+    everyoneInGroup: (group: string) => `Tous vos contacts sont déjà dans ${group}.`,
+    create: "Créer",
+    addToGroup: "Ajouter à un groupe",
+    addToGroupTitle: (name: string) => `Ajouter ${name} à un groupe`,
+    inEveryGroup: (name: string) => `${name} est déjà dans tous les groupes.`,
+    removeFrom: (group: string) => `Retirer de ${group}`,
+    removeFromTitle: (name: string, group: string) => `Retirer ${name} de ${group} ?`,
+    sharesThrough: (name: string, n: number, group: string, spaces: string) =>
+      `${name} a ${num(n)} ${pl(n, { one: "partage", other: "partages" })} via ${group} : ${spaces}.`,
+    theseShares: "Ces partages",
+    stopThem: "Les arrêter",
+    keepAsTheirs: (name: string) => `Les garder, comme partages propres à ${name}`,
+    keepAsEach: "Les garder, comme partages propres à chaque personne",
+    deleteGroupTitle: (group: string) => `Supprimer ${group} ?`,
+    groupShares: (group: string, n: number, spaces: string) =>
+      `${group} a ${num(n)} ${pl(n, { one: "partage", other: "partages" })} : ${spaces}.`,
+    deleteGroupBody: "Les personnes qu’il contient restent dans vos contacts.",
+    delete: "Supprimer",
+    shareTooTitle: (names: string[]) =>
+      names.length === 1 ? `Partager aussi avec ${names[0]} ?` : `Partager aussi avec ${num(names.length)} personnes ?`,
+    shareTooBody: (group: string, spaces: string) =>
+      `Ils recevront ce que vous partagez avec ${group} : ${spaces}. Chaque partage se termine le même jour que pour le reste du groupe.`,
+    notNow: "Plus tard",
+    namesAndMore: (names: string[], more: number) =>
+      more > 0 ? `${names.join(", ")} et ${num(more)} autres` : names.join(", "),
+    seeAllContacts: (n: number) => `Voir les ${num(n)} contacts`,
+    contactsLede: (people: number, groups: number) =>
+      `${num(people)} ${pl(people, { one: "personne", other: "personnes" })} · ${num(groups)} ${pl(groups, { one: "groupe", other: "groupes" })}`,
+    searchContacts: "Rechercher des contacts",
+    contactsSection: "Contacts",
+    withPlaceholder: "Nom d’un contact ou d’un groupe",
+    nothingMatches: "Aucun contact ni groupe ne correspond.",
+    groupEmpty: (group: string) => `Personne n’est encore dans ${group}. Ajoutez-y d’abord des personnes.`,
+    sharingWithTitle: (space: string, group: string) => `Partage ${de(space)} avec ${group}`,
+    sentOf: (sent: number, all: number) => `Envoi : ${num(sent)} sur ${num(all)}…`,
+    sendingOn: "Vous pouvez fermer cette fenêtre. Le reste est envoyé en arrière-plan.",
+    sharedWithTitle: (group: string) => `Partagé avec ${group}`,
+    groupDelivered: (n: number) =>
+      n === 1
+        ? "1 personne a reçu l’invitation dans son Oikome."
+        : `${num(n)} personnes ont reçu l’invitation dans leur Oikome.`,
+    groupMissed: (n: number) =>
+      n === 1
+        ? "1 personne n’a pas pu être jointe et ne l’a donc pas reçue. Vous pourrez partager avec elle séparément plus tard."
+        : `${num(n)} personnes n’ont pas pu être jointes et ne l’ont donc pas reçue. Vous pourrez partager avec elles séparément plus tard.`,
+    groupWith: (name: string, n: number) => `${name} (${num(n)})`,
+    acceptedOf: (accepted: number, all: number) => `Acceptée par ${num(accepted)} sur ${num(all)}`,
+    memberState: {
+      sending: "Envoi en cours",
+      not_delivered: "Non remise",
+      waiting: "Pas encore acceptée",
+      accepted: "Acceptée",
+      stopped: "Arrêté",
+      expired: "Expiré",
+    } as Record<string, string>,
+    shareAgain: "Partager à nouveau",
+    shareAgainWith: (name: string, space: string) => `Partager à nouveau ${space} avec ${name}`,
+    allGroups: "Tous les groupes",
+    groupFilter: "Groupe",
   },
 
   activity: {

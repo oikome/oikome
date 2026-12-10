@@ -35,6 +35,7 @@ import { Onboarding } from "./screens/Onboarding";
 import { Settings } from "./screens/Settings";
 import { PlaceDetail, placePath, THIS_COMPUTER } from "./screens/Place";
 import { Invites } from "./screens/Invites";
+import { CONTACTS_PATH, ContactsPage } from "./screens/Contacts";
 import { Sharing } from "./screens/Sharing";
 import { PublicPage } from "./screens/PublicPage";
 import { strings } from "./strings";
@@ -169,6 +170,8 @@ function Root({ phone }: { phone?: PhonePlatform }) {
     );
   } else if (path === INVITES_PATH) {
     screen = <Invites />;
+  } else if (path === CONTACTS_PATH) {
+    screen = <ContactsPage key={query.get("group") ?? ""} info={info} group={query.get("group") ?? undefined} />;
   } else if (path === "/sharing") {
     screen = (
       <Sharing
@@ -222,7 +225,9 @@ function Root({ phone }: { phone?: PhonePlatform }) {
         ? decodeSafe(path.slice("/places/".length))
         : path === INVITES_PATH
           ? strings.sharing.invitesLabel
-          : undefined;
+          : path === CONTACTS_PATH
+            ? strings.sharing.contacts
+            : undefined;
   return (
     <Shell info={info} current={section?.to} path={path} sub={sub} folder={folderOf(query)} phone={phone}>
       {screen}

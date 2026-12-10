@@ -2068,7 +2068,9 @@
   min-height: 24px;
   margin-bottom: 10px;
 }
-.screen-invites__all {
+/* "See All ›", and the like, at the end of a card's head: quiet text that
+   leads to the whole list (Invites, Contacts, Home's panels). */
+.screen-see-all {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -2081,13 +2083,326 @@
   text-decoration: none;
   transition: color 150ms var(--ease), background-color 150ms var(--ease);
 }
-.screen-invites__all:hover {
+.screen-see-all:hover {
   color: var(--ink);
   background: var(--hover);
 }
-.screen-invites__all .oik-icon {
+.screen-see-all .oik-icon {
   width: 14px;
   height: 14px;
+}
+/* Contacts and their groups (#38). The card's head keeps its count beside
+   the label and See All at the end. */
+.screen-contacts__head {
+  justify-content: flex-start;
+  gap: var(--space-2);
+}
+/* All, a button for each group, More, New Group: one picked at a time,
+   as the filter chips of Google Contacts and Gmail are. */
+.screen-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 12px var(--space-4);
+  border-bottom: 1px solid var(--line2);
+}
+.screen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 11px;
+  border: var(--bw) solid var(--stroke);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--ink);
+  font: var(--text-button);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+}
+.screen-chip:hover {
+  background: var(--hover);
+}
+.screen-chip[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--active);
+}
+.screen-chip__count {
+  color: var(--ink3);
+  font: var(--text-meta);
+}
+.screen-chip--add {
+  border-style: dashed;
+  color: var(--ink2);
+}
+.screen-chip--add .oik-icon {
+  width: 14px;
+  height: 14px;
+}
+.screen-chips .oik-menu__chip {
+  height: 28px;
+  border-radius: 999px;
+  font: var(--text-button);
+}
+/* The picked group's own line: who is in it, and what can be done to it. */
+.screen-group-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 8px var(--space-4);
+  border-bottom: 1px solid var(--line2);
+  font: var(--text-meta);
+}
+.screen-group-bar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+/* Its More menu as quiet as the rows' below it. */
+.screen-group-bar__actions .oik-menu > .oik-icon-button--filled,
+[data-theme="bold"] .screen-group-bar__actions .oik-menu > .oik-icon-button--filled {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+.screen-group-bar__actions .oik-menu > .oik-icon-button--filled:hover:not(:disabled),
+.screen-group-bar__actions .oik-menu > .oik-icon-button--filled[aria-expanded="true"] {
+  background: var(--hover);
+}
+.screen-contacts__search {
+  padding: 12px var(--space-4) 0;
+}
+.screen-contacts__pager {
+  padding: 10px var(--space-4);
+  border-top: 1px solid var(--line2);
+}
+/* People to tick: a search box, how many are ticked, and the list,
+   scrolling inside when it is long. */
+.screen-picker > .oik-field {
+  margin-bottom: 0;
+}
+/* Select All for the ones shown; how many are ticked, and Clear Selection. */
+.screen-picker__all {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 46px;
+  margin-top: var(--space-2);
+  /* Its box in line with the list's, inside the list's border. */
+  padding: 0 calc(12px + var(--bw));
+}
+.screen-picker__count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.screen-picker__list {
+  max-height: 280px;
+  margin: var(--space-1) 0 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: var(--bw) solid var(--line2);
+  border-radius: var(--r-btn);
+}
+.screen-picker__list > li {
+  padding: 6px 12px;
+}
+/* Two members' faces, overlapping but apart enough that neither letter is
+   covered: a group, where one face is a person. */
+.screen-avatar-pair {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 34px;
+  height: 30px;
+}
+.screen-avatar-pair > .oik-avatar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+  box-shadow: 0 0 0 2px var(--raised);
+}
+.screen-avatar-pair > .oik-avatar + .oik-avatar {
+  top: auto;
+  left: auto;
+  right: 0;
+  bottom: 0;
+}
+/* With: a box to type a name in, the groups and contacts that match under it. */
+.screen-with {
+  position: relative;
+}
+.screen-with__control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.screen-with__leading {
+  position: absolute;
+  left: 8px;
+  display: inline-flex;
+  pointer-events: none;
+}
+.screen-with__input {
+  width: 100%;
+  padding-left: 48px;
+}
+.screen-with__list {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 280px;
+  margin: 4px 0 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: 0 12px 32px rgba(20, 19, 16, 0.12);
+}
+.screen-with__section {
+  display: block;
+  padding: 6px 10px 4px;
+  color: var(--ink3);
+  font: var(--text-small);
+}
+.screen-with__first + .screen-with__first,
+li:not(.screen-with__first) + .screen-with__first {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line2);
+}
+.screen-with__option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--r-btn);
+  cursor: pointer;
+}
+.screen-with__option[aria-selected="true"] {
+  background: var(--hover);
+}
+.screen-with__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screen-with__meta {
+  color: var(--ink3);
+  font: var(--text-small);
+}
+.screen-with__none {
+  padding: 8px 10px;
+  color: var(--ink3);
+}
+/* Shared by You's head: how many, and which group's, at the right. */
+.screen-shares__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+/* A group share's With: its name opens the members under the row. */
+.screen-group-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.screen-group-toggle > .oik-icon {
+  width: 12px;
+  height: 12px;
+  color: var(--ink3);
+  transition: transform 150ms var(--ease);
+}
+.screen-group-toggle[aria-expanded="true"] > .oik-icon {
+  transform: rotate(90deg);
+}
+.screen-group-members-row > td {
+  padding-top: 0;
+}
+.screen-group-members {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-2) 38px;
+}
+.screen-group-members__counts {
+  margin: 0;
+  font: var(--text-meta);
+  color: var(--ink2);
+}
+.screen-group-members__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screen-group-members__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 36px;
+}
+.screen-group-members__item > .screen-cell-person {
+  flex: 1;
+  min-width: 0;
+}
+.screen-group-members__item + .screen-group-members__item {
+  border-top: 1px solid var(--line2);
+}
+/* A group with access: a line of its own, its members under it on demand. */
+.screen-share-person__toggle {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.screen-share-person__toggle:hover {
+  text-decoration: underline;
+}
+.screen-share-person--group {
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.screen-share-person__members {
+  max-height: 180px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font: var(--text-small);
+}
+.screen-share-person__members > li {
+  padding: 2px 0;
 }
 .screen-invites__full {
   margin-bottom: var(--space-3);

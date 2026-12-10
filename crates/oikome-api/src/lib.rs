@@ -41,6 +41,7 @@ pub mod error;
 mod examples;
 mod file_analysis;
 mod google;
+mod groups;
 mod in_place;
 mod invites;
 mod knowledge;
@@ -294,6 +295,8 @@ pub struct Api {
     backup_job: backup::Job,
     /// Short-lived QR pairings, in the serving process only.
     device_pairings: devices::Pairings,
+    /// Invites of shares with groups on their way (#38).
+    group_sends: groups::Sending,
 }
 
 impl std::fmt::Debug for Api {
@@ -464,6 +467,7 @@ impl Api {
             registry: registry::Endpoints::default(),
             public_live: public::LiveState::default(),
             backup_job: backup::Job::default(),
+            group_sends: groups::Sending::default(),
             device_pairings: devices::Pairings::default(),
         }
     }
@@ -1773,6 +1777,15 @@ impl Api {
             .into_iter()
             .map(|c| (c.did, c.name))
             .collect();
+        let groups: HashMap<String, String> = self
+            .catalog
+            .list_group_shares()
+            .into_iter()
+            .flat_map(|g| {
+                let id = g.id;
+                g.members.into_iter().map(move |m| (m.share, id.clone()))
+            })
+            .collect();
         let now = unix_now();
         let mut shares = Vec::new();
         for ucan in self.catalog.list_issued_ucans() {
@@ -1806,6 +1819,7 @@ impl Api {
                 && network::allowed(&settings, &network::share_key(&ucan.id));
             shares.push(Share {
                 waiting: false,
+                group_share: groups.get(&ucan.id).cloned(),
                 reach_outside,
                 contact_name: names.get(&ucan.audience).cloned(),
                 id: ucan.id,
@@ -1880,6 +1894,24 @@ impl Api {
         in_use
     }
 
+    /// Whether a Space can be shared so: it exists, and a copy is kept only
+    /// of an analytical Space not viewed in place.
+    fn check_shareable(&self, space: &str, allow_copy: bool) -> Result<(), ApiError> {
+        let found = self.catalog.get_space(space)?;
+        if allow_copy && self.session(None).in_place_location(space)?.is_some() {
+            return Err(ApiError::invalid(
+                "a folder viewed in place can be shared to view, not to keep a copy of; \
+                 save it as a collection of its own to share a copy",
+            ));
+        }
+        if allow_copy && found.kind != oikome_core::SpaceKind::Analytical {
+            return Err(ApiError::invalid(
+                "only analytical spaces can be copied; publish a transactional space and share the publication",
+            ));
+        }
+        Ok(())
+    }
+
     /// Share a whole Space with a contact: grant them every table of it
     /// (now and later) and issue the token they mount it with.
     pub async fn share_space(
@@ -1901,19 +1933,8 @@ impl Api {
                 "{did} is not a contact; add it before sharing with it"
             )));
         }
-        let space = self.catalog.get_space(&req.space)?;
         let allow_copy = req.allow_copy.unwrap_or(false);
-        if allow_copy && self.session(None).in_place_location(&req.space)?.is_some() {
-            return Err(ApiError::invalid(
-                "a folder viewed in place can be shared to view, not to keep a copy of; \
-                 save it as a collection of its own to share a copy",
-            ));
-        }
-        if allow_copy && space.kind != oikome_core::SpaceKind::Analytical {
-            return Err(ApiError::invalid(
-                "only analytical spaces can be copied; publish a transactional space and share the publication",
-            ));
-        }
+        self.check_shareable(&req.space, allow_copy)?;
         let session = self.session(None);
         let had_grant = self.catalog.has_space_grant(&did, &req.space);
         session.grant_space(&req.space, std::slice::from_ref(&did))?;
@@ -1973,6 +1994,16 @@ impl Api {
     ) -> Result<Vec<Share>, ApiError> {
         caller.require_read()?;
         self.refresh()?;
+        Ok(self
+            .listed_shares()
+            .await?
+            .into_iter()
+            .filter(|s| req.space.as_ref().is_none_or(|space| &s.space == space))
+            .collect())
+    }
+
+    /// Every share, newest first, with whether the contact has accepted it.
+    async fn listed_shares(&self) -> Result<Vec<Share>, ApiError> {
         // Over every share, so what is kept of the others stays.
         let mut shares = self.shares()?;
         let active: Vec<(String, u64)> = shares
@@ -1984,10 +2015,7 @@ impl Api {
         for share in &mut shares {
             share.waiting = share.status == ShareStatus::Active && !in_use.contains(&share.id);
         }
-        Ok(shares
-            .into_iter()
-            .filter(|s| req.space.as_ref().is_none_or(|space| &s.space == space))
-            .collect())
+        Ok(shares)
     }
 
     /// Revoke a share. When it was the contact's last active share of the

@@ -10,6 +10,8 @@ const n = count("ru"); const p = plural("ru");
 const NOTES = { one: "заметка", few: "заметки", many: "заметок", other: "заметки" };
 const ROWS = { one: "строка", few: "строки", many: "строк", other: "строки" };
 const COLLECTIONS = { one: "коллекция", few: "коллекции", many: "коллекций", other: "коллекции" };
+const PERSONS = { one: "человек", few: "человека", many: "человек", other: "человека" };
+const COLLECTIONS_DAT = { one: "коллекции", few: "коллекциям", many: "коллекциям", other: "коллекциям" };
 const TASKS = { one: "задача", few: "задачи", many: "задач", other: "задачи" };
 const TIMES = { one: "раз", few: "раза", many: "раз", other: "раза" };
 const FILES = { one: "файл", few: "файла", many: "файлов", other: "файла" };
@@ -275,6 +277,13 @@ export const ru: Strings = {
     stopped: (space: string, name: string) => `${name} больше не видит коллекцию ${space}.`,
     contactAdded: (name: string) => `Контакт ${name} добавлен.`,
     contactRenamed: (name: string) => `Новое имя: ${name}.`,
+    groupCreated: (name: string) => `Группа ${name} создана.`,
+    groupDeleted: (name: string) => `Группа ${name} удалена.`,
+    addedToGroup: (names: string[], group: string) =>
+      names.length === 1
+        ? `Контакт ${names[0]} добавлен в группу ${group}.`
+        : `В группу ${group} добавлено: ${n(names.length)} ${p(names.length, PERSONS)}.`,
+    removedFromGroup: (name: string, group: string) => `Контакт ${name} убран из группы ${group}.`,
     renamed: (name: string) => `Теперь ваш дата-центр называется ${name}.`,
     keySaved: "Ключ восстановления сохранён.",
     storageAdded: (label: string) => `Добавлено: ${label}.`,
@@ -1252,6 +1261,86 @@ export const ru: Strings = {
     contactsFootnote: "Имена контактов хранятся только на этом компьютере. Сами контакты их не видят.",
     yourId: "Ваш ID",
     yourIdBody: "Дайте его тем, кто хочет поделиться с вами.",
+    // Contact groups (#38).
+    groupsLabel: "Группы",
+    allContacts: "Все",
+    people: (n: number) => `${n.toLocaleString("ru")} ${p(n, PERSONS)}`,
+    groupChip: (name: string, n: number) => `${name}, ${n.toLocaleString("ru")} ${p(n, PERSONS)}`,
+    groupPeople: (name: string, n: number) => `${name} · ${n.toLocaleString("ru")} ${p(n, PERSONS)}`,
+    moreGroups: "Ещё",
+    findGroup: "Найти группу",
+    newGroup: "Новая группа",
+    addPeople: "Добавить людей",
+    addPeopleTo: (group: string) => `Добавить людей в группу ${group}`,
+    renameGroupTitle: (group: string) => `Переименовать группу ${group}`,
+    deleteGroup: "Удалить группу",
+    groupName: "Название",
+    groupNameRequired: "Дайте группе название.",
+    members: "Участники",
+    searchPeople: "Поиск людей",
+    chosen: (n: number) => `Выбрано: ${n.toLocaleString("ru")}`,
+    untickToFit: (n: number, max: number) =>
+      `В группе может быть не больше ${max.toLocaleString("ru")} ${p(max, PERSONS)}. Уберите из выбора ещё ${n.toLocaleString("ru")}, чтобы продолжить.`,
+    selectAll: "Выбрать все",
+    clearSelection: "Снять выбор",
+    nobodyInGroup: (group: string) => `В группе ${group} пока никого нет.`,
+    nobodyMatches: "Никого не найдено.",
+    everyoneInGroup: (group: string) => `Все ваши контакты уже в группе ${group}.`,
+    create: "Создать",
+    addToGroup: "Добавить в группу",
+    addToGroupTitle: (name: string) => `Добавить контакт ${name} в группу`,
+    inEveryGroup: (name: string) => `Контакт ${name} уже во всех группах.`,
+    removeFrom: (group: string) => `Убрать из группы ${group}`,
+    removeFromTitle: (name: string, group: string) => `Убрать контакт ${name} из группы ${group}?`,
+    sharesThrough: (name: string, n: number, group: string, spaces: string) =>
+      `Через группу ${group} у контакта ${name} есть доступ к ${n.toLocaleString("ru")} ${p(n, COLLECTIONS_DAT)}: ${spaces}.`,
+    theseShares: "Доступ",
+    stopThem: "Закрыть доступ",
+    keepAsTheirs: (name: string) => `Оставить как личный доступ контакта ${name}`,
+    keepAsEach: "Оставить как личный доступ каждого",
+    deleteGroupTitle: (group: string) => `Удалить группу ${group}?`,
+    groupShares: (group: string, n: number, spaces: string) =>
+      `У группы ${group} есть доступ к ${n.toLocaleString("ru")} ${p(n, COLLECTIONS_DAT)}: ${spaces}.`,
+    deleteGroupBody: "Люди из неё останутся в ваших контактах.",
+    delete: "Удалить",
+    shareTooTitle: (names: string[]) =>
+      names.length === 1
+        ? `Поделиться и с контактом ${names[0]}?`
+        : `Поделиться и с этими людьми (${n(names.length)})?`,
+    shareTooBody: (group: string, spaces: string) =>
+      `Они получат то, чем вы делитесь с группой ${group}: ${spaces}. Доступ закончится в тот же день, что и у остальных в группе.`,
+    notNow: "Не сейчас",
+    namesAndMore: (names: string[], more: number) =>
+      more > 0 ? `${names.join(", ")} и ещё ${n(more)}` : names.join(", "),
+    seeAllContacts: (n: number) => `Все контакты (${n.toLocaleString("ru")})`,
+    contactsLede: (people: number, groups: number) =>
+      `${n(people)} ${p(people, PERSONS)} · ${n(groups)} ${p(groups, { one: "группа", few: "группы", many: "групп", other: "группы" })}`,
+    searchContacts: "Поиск контактов",
+    contactsSection: "Контакты",
+    withPlaceholder: "Имя контакта или название группы",
+    nothingMatches: "Ни контактов, ни групп не найдено.",
+    groupEmpty: (group: string) => `В группе ${group} пока никого нет. Сначала добавьте людей.`,
+    sharingWithTitle: (space: string, group: string) => `Делимся коллекцией ${space} с группой ${group}`,
+    sentOf: (sent: number, all: number) => `Отправлено: ${n(sent)} из ${n(all)}…`,
+    sendingOn: "Окно можно закрыть: остальные приглашения отправятся в фоне.",
+    sharedWithTitle: (group: string) => `Доступ открыт группе ${group}`,
+    groupDelivered: (n: number) => `Приглашение в Oikome получили: ${n.toLocaleString("ru")} ${p(n, PERSONS)}.`,
+    groupMissed: (n: number) =>
+      `Не удалось связаться: ${n.toLocaleString("ru")} ${p(n, PERSONS)}, приглашение им не пришло. Позже можно поделиться с ними по отдельности.`,
+    groupWith: (name: string, n: number) => `${name} (${n.toLocaleString("ru")})`,
+    acceptedOf: (accepted: number, all: number) => `Приняли: ${n(accepted)} из ${n(all)}`,
+    memberState: {
+      sending: "Отправляется",
+      not_delivered: "Не доставлено",
+      waiting: "Ещё не принято",
+      accepted: "Принято",
+      stopped: "Доступ закрыт",
+      expired: "Истекло",
+    } as Record<string, string>,
+    shareAgain: "Поделиться снова",
+    shareAgainWith: (name: string, space: string) => `Снова поделиться коллекцией ${space} с контактом ${name}`,
+    allGroups: "Все группы",
+    groupFilter: "Группа",
   },
 
   activity: {

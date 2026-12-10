@@ -100,13 +100,23 @@ impl OikomeCatalog {
         })
     }
 
-    /// Remove a contact. Grants and UCANs issued to the DID are not touched
-    /// here; revoking them is the caller's decision.
+    /// Remove a contact, from their groups and their groups' shares too.
+    /// Grants and UCANs issued to the DID are not touched here; revoking
+    /// them is the caller's decision.
     pub fn remove_contact(&self, did: &str) -> Result<Contact, CatalogError> {
         self.mutate_registry(|reg| {
-            reg.contacts
+            let contact = reg
+                .contacts
                 .remove(did)
-                .ok_or_else(|| CatalogError::ContactNotFound(did.to_string()))
+                .ok_or_else(|| CatalogError::ContactNotFound(did.to_string()))?;
+            for group in reg.groups.values_mut() {
+                group.members.remove(did);
+            }
+            for share in reg.group_shares.values_mut() {
+                share.members.retain(|m| m.did != did);
+            }
+            crate::group::forget_empty_group_shares(reg);
+            Ok(contact)
         })
     }
 

@@ -6,9 +6,9 @@
 // Each line opens what it means and where to act on it, as the prototype's.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Avatar, Button, Card, Dialog, EmptyState, ErrorText, Segmented, Status } from "@oikome/ui";
+import { Avatar, Button, Card, Dialog, EmptyState, ErrorText, Menu, Segmented, Status } from "@oikome/ui";
 import type { AccessItem } from "@oikome/client";
-import { errorMessage, useClient } from "../data";
+import { errorMessage, useClient, useLoad } from "../data";
 import { ago, listNames } from "../format";
 import { ScreenHeader } from "../parts";
 import { navigate } from "../router";
@@ -204,6 +204,9 @@ function kindOf(item: AccessItem): Filter | undefined {
 export function Activity() {
   const client = useClient();
   const [filter, setFilter] = useState<Filter>("all");
+  // Under People, one contact group's members alone (#38).
+  const [group, setGroup] = useState<string>();
+  const groups = useLoad(() => client.listGroups(), []);
   const [open, setOpen] = useState<AccessItem>();
   const [items, setItems] = useState<AccessItem[]>([]);
   const [more, setMore] = useState(false);
@@ -267,9 +270,13 @@ export function Activity() {
 
   // Newest first by when it happened: the first steps of a data center set
   // up before Activity kept them are written later, with their own times.
+  const members = filter === "people" ? groups.data?.find((g) => g.id === group)?.members : undefined;
   const shown = items
     .filter((item) => filter === "all" || kindOf(item) === filter)
+    .filter((item) => !members || (item.did !== null && members.includes(item.did)))
     .sort((a, b) => b.atMs - a.atMs);
+  const groupList = groups.data ?? [];
+  const chosen = groupList.find((g) => g.id === group);
 
   return (
     <div className="screen-column screen-column--wide">
@@ -286,6 +293,17 @@ export function Activity() {
               { value: "assistants", label: s.assistants },
               { value: "plugins", label: s.plugins },
               { value: "you", label: s.you },
+            ]}
+          />
+        )}
+        {items.length > 0 && filter === "people" && groupList.length > 0 && (
+          <Menu
+            label={strings.sharing.groupFilter}
+            trigger={{ chip: true, text: chosen?.name ?? strings.sharing.allGroups }}
+            search={strings.sharing.findGroup}
+            items={[
+              { label: strings.sharing.allGroups, checked: !chosen, onSelect: () => setGroup(undefined) },
+              ...groupList.map((g) => ({ label: g.name, checked: g.id === chosen?.id, onSelect: () => setGroup(g.id) })),
             ]}
           />
         )}

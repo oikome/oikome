@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Avatar, Button, Checkbox, Dialog, ErrorText, Status, Tile, collectionTones, useToast } from "@oikome/ui";
+import { Avatar, Button, Checkbox, Dialog, ErrorText, Icon, Status, Tile, collectionTones, useToast } from "@oikome/ui";
 import type { IconName, TileTone } from "@oikome/ui";
 import type {
   AccessItem,
@@ -127,7 +127,8 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     : undefined;
   const active = (shares.data ?? []).filter((x) => x.status === "active");
   const people = new Set(active.map((x) => x.did)).size;
-  const activeShares = active.length;
+  // A share with a group counts once, however many are in it (#38).
+  const activeShares = new Set(active.map((x) => x.groupShare ?? x.id)).size;
   const places = storages.data ?? [];
   const sourceList = sources.data ?? [];
   const failing = sourceList.filter((x) => x.failedAtMs != null).length;
@@ -741,8 +742,9 @@ function Panel({
       <header className="screen-panel__head">
         <h2 className="oik-label">{title}</h2>
         {link && (
-          <Link to={link.to} className="oik-link">
+          <Link to={link.to} className="screen-see-all">
             {link.label}
+            <Icon name="chevron" />
           </Link>
         )}
       </header>

@@ -107,6 +107,17 @@ import type {
   Share,
   ShareRef,
   ShareSpace,
+  DeleteGroup,
+  Group,
+  GroupChanged,
+  GroupMembers,
+  GroupRename,
+  GroupShare,
+  GroupShareRef,
+  NewGroup,
+  RemoveGroupMember,
+  ShareWithGroup,
+  StoppedGroupShare,
   ShowFolder,
   SaveTextFile,
   SaveTo,
@@ -295,6 +306,20 @@ export interface NodeClient {
   shareSpace(request: ShareSpace): Promise<NewShare>;
   listShares(request?: ListShares): Promise<Share[]>;
   revokeShare(request: ShareRef): Promise<RevokedShare>;
+  /** Contact groups (#38), by name. */
+  listGroups(): Promise<Group[]>;
+  createGroup(request: NewGroup): Promise<Group>;
+  renameGroup(request: GroupRename): Promise<Group>;
+  /** Add contacts to a group; `share` also gives them its active shares. */
+  addGroupMembers(request: GroupMembers): Promise<Group>;
+  /** Take someone out of a group; `stop` stops the shares they have through it. */
+  removeGroupMember(request: RemoveGroupMember): Promise<GroupChanged>;
+  /** Delete a group; `stop` stops its shares, otherwise each member's becomes their own. */
+  deleteGroup(request: DeleteGroup): Promise<GroupChanged>;
+  /** Share with each member of a group; the invites go out in the background. */
+  shareWithGroup(request: ShareWithGroup): Promise<GroupShare>;
+  listGroupShares(request?: ListShares): Promise<GroupShare[]>;
+  stopGroupShare(request: GroupShareRef): Promise<StoppedGroupShare>;
   /** A page of the invites here, open ones first, and how many there are. */
   listInvites(request?: ListInvites): Promise<InvitePage>;
   addInvite(request: InviteCode): Promise<Invite>;
@@ -808,6 +833,42 @@ export class HttpClient implements NodeClient {
 
   revokeShare(request: ShareRef): Promise<RevokedShare> {
     return this.#json("revoke_share", request);
+  }
+
+  listGroups(): Promise<Group[]> {
+    return this.#json("list_groups", {});
+  }
+
+  createGroup(request: NewGroup): Promise<Group> {
+    return this.#json("create_group", request);
+  }
+
+  renameGroup(request: GroupRename): Promise<Group> {
+    return this.#json("rename_group", request);
+  }
+
+  addGroupMembers(request: GroupMembers): Promise<Group> {
+    return this.#json("add_group_members", request);
+  }
+
+  removeGroupMember(request: RemoveGroupMember): Promise<GroupChanged> {
+    return this.#json("remove_group_member", request);
+  }
+
+  deleteGroup(request: DeleteGroup): Promise<GroupChanged> {
+    return this.#json("delete_group", request);
+  }
+
+  shareWithGroup(request: ShareWithGroup): Promise<GroupShare> {
+    return this.#json("share_with_group", request);
+  }
+
+  listGroupShares(request: ListShares = {}): Promise<GroupShare[]> {
+    return this.#json("list_group_shares", request);
+  }
+
+  stopGroupShare(request: GroupShareRef): Promise<StoppedGroupShare> {
+    return this.#json("stop_group_share", request);
   }
 
   listInvites(request: ListInvites = {}): Promise<InvitePage> {

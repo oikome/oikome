@@ -116,8 +116,10 @@ impl From<CatalogError> for ApiError {
             | CatalogError::ViewNotFound(_)
             | CatalogError::PolicyNotFound(_)
             | CatalogError::ContactNotFound(_)
+            | CatalogError::GroupNotFound(_)
             | CatalogError::StorageNotFound(_) => Self::not_found(e.to_string()),
             CatalogError::SpaceExists(_)
+            | CatalogError::GroupExists(_)
             | CatalogError::ViewExists(_)
             | CatalogError::PolicyExists(_)
             | CatalogError::LocationHasWriter { .. } => {

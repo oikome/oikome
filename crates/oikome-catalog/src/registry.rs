@@ -30,6 +30,7 @@ use crate::catalog::OikomeCatalog;
 use crate::compute::{ComputeItem, ComputeQuota};
 use crate::contact::Contact;
 use crate::graph::GraphDef;
+use crate::group::{ContactGroup, GroupShare};
 use crate::peer::Peer;
 use crate::source::SourceDef;
 use crate::space::{
@@ -47,6 +48,8 @@ const GRAPHS_FILE: &str = "graphs.json";
 const GRANTS_FILE: &str = "grants.json";
 const SPACE_GRANTS_FILE: &str = "space_grants.json";
 const CONTACTS_FILE: &str = "contacts.json";
+const GROUPS_FILE: &str = "groups.json";
+const GROUP_SHARES_FILE: &str = "group_shares.json";
 const SOURCES_FILE: &str = "sources.json";
 const COMPUTE_FILE: &str = "compute.json";
 const POLICIES_FILE: &str = "policies.json";
@@ -98,6 +101,10 @@ pub(crate) struct Registry {
     pub(crate) storages: BTreeMap<String, StorageDef>,
     /// The owner's contacts, keyed by DID.
     pub(crate) contacts: BTreeMap<String, Contact>,
+    /// The owner's contact groups, keyed by id.
+    pub(crate) groups: BTreeMap<String, ContactGroup>,
+    /// Shares with groups, keyed by id.
+    pub(crate) group_shares: BTreeMap<String, GroupShare>,
     /// Registered sources (connectors), keyed by name.
     pub(crate) sources: BTreeMap<String, SourceDef>,
     /// Compute methods offered to peers.
@@ -197,6 +204,8 @@ impl Registry {
         let peers: Vec<Peer> = read_items(&dir.join(PEERS_FILE), &mut h)?;
         let storages: Vec<StorageDef> = read_items(&dir.join(STORAGES_FILE), &mut h)?;
         let contacts: Vec<Contact> = read_items(&dir.join(CONTACTS_FILE), &mut h)?;
+        let groups: Vec<ContactGroup> = read_items(&dir.join(GROUPS_FILE), &mut h)?;
+        let group_shares: Vec<GroupShare> = read_items(&dir.join(GROUP_SHARES_FILE), &mut h)?;
         let sources: Vec<SourceDef> = read_items(&dir.join(SOURCES_FILE), &mut h)?;
         let compute: Vec<ComputeItem> = read_items(&dir.join(COMPUTE_FILE), &mut h)?;
         let mut compute_offers = BTreeSet::new();
@@ -225,6 +234,11 @@ impl Registry {
             peers: peers.into_iter().map(|p| (p.did.clone(), p)).collect(),
             storages: storages.into_iter().map(|s| (s.name.clone(), s)).collect(),
             contacts: contacts.into_iter().map(|c| (c.did.clone(), c)).collect(),
+            groups: groups.into_iter().map(|g| (g.id.clone(), g)).collect(),
+            group_shares: group_shares
+                .into_iter()
+                .map(|s| (s.id.clone(), s))
+                .collect(),
             sources: sources.into_iter().map(|s| (s.name.clone(), s)).collect(),
             compute_offers,
             compute_quotas,
@@ -282,6 +296,14 @@ impl Registry {
         write_items(
             &dir.join(CONTACTS_FILE),
             self.contacts.values().cloned().collect(),
+        )?;
+        write_items(
+            &dir.join(GROUPS_FILE),
+            self.groups.values().cloned().collect(),
+        )?;
+        write_items(
+            &dir.join(GROUP_SHARES_FILE),
+            self.group_shares.values().cloned().collect(),
         )?;
         write_items(
             &dir.join(SOURCES_FILE),

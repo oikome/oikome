@@ -2427,6 +2427,169 @@ pub struct RemovedContact {
     pub revoked_shares: u32,
 }
 
+/// A contact group (#38): a named set of contacts, to find them and share
+/// with them at once. Only the owner sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    pub created_at_ms: u64,
+    /// The members' DIDs, each a contact; at most 200.
+    pub members: Vec<String>,
+}
+
+/// `create_group`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct NewGroup {
+    pub name: String,
+    /// Contacts' DIDs.
+    #[serde(default)]
+    pub members: Option<Vec<String>>,
+}
+
+/// `rename_group`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRename {
+    pub id: String,
+    pub name: String,
+}
+
+/// `add_group_members`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct GroupMembers {
+    pub id: String,
+    /// Contacts' DIDs; those already in the group stay as they are.
+    pub members: Vec<String>,
+    /// Also give the new members the group's active shares, ending when
+    /// they end for the rest; each invite is sent once.
+    #[serde(default)]
+    pub share: Option<bool>,
+}
+
+/// `remove_group_member`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct RemoveGroupMember {
+    pub id: String,
+    pub did: String,
+    /// Stop the shares they have through the group; otherwise those
+    /// become shares of their own.
+    #[serde(default)]
+    pub stop: Option<bool>,
+}
+
+/// `delete_group`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct DeleteGroup {
+    pub id: String,
+    /// Stop the group's shares; otherwise each member's becomes their own.
+    #[serde(default)]
+    pub stop: Option<bool>,
+}
+
+/// `delete_group`, `remove_group_member`: what changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupChanged {
+    pub group: Group,
+    /// How many shares were stopped.
+    pub stopped_shares: u32,
+}
+
+/// `share_with_group`: give each member of a group a share of a whole
+/// Space, the same for each.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct ShareWithGroup {
+    pub space: String,
+    /// The group's id.
+    pub group: String,
+    /// As for `share_space`.
+    #[serde(default)]
+    pub allow_copy: Option<bool>,
+    /// 1 to 366 days; default 365.
+    #[serde(default)]
+    pub expires_in_days: Option<u32>,
+    #[serde(default)]
+    pub reach: Option<ReachChoice>,
+}
+
+/// Where a member of a group share is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupMemberState {
+    /// Their invite is on its way.
+    Sending,
+    /// Their data center couldn't be reached (or had too many invites):
+    /// they weren't given it, and can be shared with on their own.
+    NotDelivered,
+    /// They have the invite and haven't accepted it.
+    Waiting,
+    Accepted,
+    /// Their share was stopped.
+    Stopped,
+    /// Their share ended.
+    Expired,
+}
+
+/// A member a group share was given to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupShareMember {
+    pub did: String,
+    /// The contact's name, if they still are one.
+    pub name: Option<String>,
+    /// Their own share's id.
+    pub share: String,
+    pub state: GroupMemberState,
+}
+
+/// A share with a group (#38): one share each for the members it was
+/// given to, listed as one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupShare {
+    pub id: String,
+    pub space: String,
+    /// The group's id; it may have been deleted since.
+    pub group: String,
+    pub group_name: String,
+    pub access: ShareAccess,
+    pub issued_at_ms: u64,
+    /// Seconds since the Unix epoch.
+    pub expires_at: u64,
+    /// Active while it hasn't ended and someone still has it (or is being
+    /// sent it).
+    pub status: ShareStatus,
+    pub members: Vec<GroupShareMember>,
+}
+
+/// Names one group share.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupShareRef {
+    pub id: String,
+}
+
+/// `stop_group_share`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StoppedGroupShare {
+    pub id: String,
+    /// How many members' shares were stopped.
+    pub stopped_shares: u32,
+}
+
 /// `share_space`: let a contact read a whole Space.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -3382,6 +3545,9 @@ pub struct Share {
     /// Active, and the contact's data center hasn't used it yet: they
     /// haven't accepted the invite (#37). Declining isn't told.
     pub waiting: bool,
+    /// The share with a group it was given by (#38), listed with the
+    /// group's others.
+    pub group_share: Option<String>,
 }
 
 /// `list_shares`.

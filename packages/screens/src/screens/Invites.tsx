@@ -148,7 +148,7 @@ export function InviteStack({ page, onDone }: { page: InvitePage; onDone: () => 
         </h2>
         <span className="screen-group-count">{total}</span>
         {total > 1 && (
-          <Link to={INVITES_PATH} className="screen-invites__all" label={s.seeAllLabel(total)}>
+          <Link to={INVITES_PATH} className="screen-see-all" label={s.seeAllLabel(total)}>
             {s.seeAll}
             <Icon name="chevron" />
           </Link>

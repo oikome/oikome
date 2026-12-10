@@ -21,8 +21,9 @@ use crate::common::{ints, Node};
 use std::time::Duration;
 
 use oikome_api::{
-    AcceptInvite, Caller, ContactInput, Invite, InviteCode, InviteKind, ListInvites, ListShares,
-    NewShare, SetLending, ShareSpace,
+    AcceptInvite, Caller, ContactInput, DeleteGroup, GroupMemberState, GroupMembers, GroupShare,
+    Invite, InviteCode, InviteKind, ListInvites, ListShares, NewGroup, NewShare, RemoveGroupMember,
+    SetLending, Share, ShareSpace, ShareStatus, ShareWithGroup,
 };
 use oikome_network::protocol::METHOD_DELIVER_INVITE;
 use oikome_network::PeerClient;
@@ -330,4 +331,240 @@ async fn lending_hands_each_contact_its_invite() {
     assert_eq!(invites.len(), 1);
     assert_eq!(invites[0].kind, InviteKind::Compute);
     assert_eq!(invites[0].from_name, "Alice");
+}
+
+/// A group share once none of its invites is still on its way.
+async fn settled(node: &Node, id: &str) -> GroupShare {
+    for _ in 0..300 {
+        let share = node
+            .api
+            .list_group_shares(&OWNER, ListShares::default())
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == id)
+            .expect("the group share is listed");
+        if share
+            .members
+            .iter()
+            .all(|m| m.state != GroupMemberState::Sending)
+        {
+            return share;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("a group's invites were still on their way");
+}
+
+fn state(share: &GroupShare, did: &str) -> Option<GroupMemberState> {
+    share.members.iter().find(|m| m.did == did).map(|m| m.state)
+}
+
+/// Every share Alice made with `did`.
+async fn shares_with(node: &Node, did: &str) -> Vec<Share> {
+    node.api
+        .list_shares(&OWNER, ListShares::default())
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.did == did)
+        .collect()
+}
+
+async fn share_with(node: &Node, group: &str) -> GroupShare {
+    node.api
+        .share_with_group(
+            &OWNER,
+            ShareWithGroup {
+                space: "blog".into(),
+                group: group.to_string(),
+                allow_copy: None,
+                expires_in_days: Some(30),
+                reach: None,
+            },
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_group_share_reaches_each_member_once_and_follows_the_owners_answers() {
+    // Bob and Dave are online; Carol, a contact too, can't be reached.
+    let (alice, bob) = alice_and_bob(131, 132).await;
+    let dave = Node::new(133).serve().await;
+    let carol = Node::new(134);
+    add_contact(&alice, &dave, "Dave").await;
+    alice.catalog.record_peer(&dave.did(), dave.url()).unwrap();
+    add_contact(&alice, &carol, "Carol").await;
+    add_contact(&bob, &alice, "Alice").await;
+    add_contact(&dave, &alice, "Alice").await;
+    let family = alice
+        .api
+        .create_group(
+            &OWNER,
+            NewGroup {
+                name: "Family".into(),
+                members: Some(vec![bob.did(), carol.did()]),
+            },
+        )
+        .await
+        .unwrap();
+
+    // Each member gets a share of their own; Carol's invite doesn't arrive,
+    // so hers is taken back at once and not sent again.
+    let made = share_with(&alice, &family.id).await;
+    assert_eq!(made.members.len(), 2);
+    let sent = settled(&alice, &made.id).await;
+    assert_eq!(state(&sent, &bob.did()), Some(GroupMemberState::Waiting));
+    assert_eq!(
+        state(&sent, &carol.did()),
+        Some(GroupMemberState::NotDelivered)
+    );
+    assert_eq!(sent.status, ShareStatus::Active);
+    assert!(alice.catalog.has_space_grant(&bob.did(), "blog"));
+    assert!(!alice.catalog.has_space_grant(&carol.did(), "blog"));
+    assert_eq!(invites(&bob).await.len(), 1);
+    let bobs = shares_with(&alice, &bob.did()).await;
+    assert_eq!(bobs.len(), 1);
+    assert_eq!(bobs[0].group_share.as_deref(), Some(made.id.as_str()));
+    assert_eq!(
+        shares_with(&alice, &carol.did()).await[0].status,
+        ShareStatus::Revoked
+    );
+
+    // Dave joins and the owner shares with him too: once, ending with the rest.
+    let joined = GroupMembers {
+        id: family.id.clone(),
+        members: vec![dave.did()],
+        share: Some(true),
+    };
+    alice
+        .api
+        .add_group_members(&OWNER, joined.clone())
+        .await
+        .unwrap();
+    let sent = settled(&alice, &made.id).await;
+    assert_eq!(state(&sent, &dave.did()), Some(GroupMemberState::Waiting));
+    assert_eq!(invites(&dave).await.len(), 1);
+    let daves = shares_with(&alice, &dave.did()).await;
+    assert_eq!(daves.len(), 1);
+    assert!(daves[0].expires_at.abs_diff(made.expires_at) <= 1);
+    // Added again, he gets nothing more.
+    alice.api.add_group_members(&OWNER, joined).await.unwrap();
+    assert_eq!(shares_with(&alice, &dave.did()).await.len(), 1);
+
+    // Bob leaves, keeping what he has as his own share.
+    let changed = alice
+        .api
+        .remove_group_member(
+            &OWNER,
+            RemoveGroupMember {
+                id: family.id.clone(),
+                did: bob.did(),
+                stop: Some(false),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed.stopped_shares, 0);
+    assert!(!changed.group.members.contains(&bob.did()));
+    let bobs = shares_with(&alice, &bob.did()).await;
+    assert_eq!(bobs[0].status, ShareStatus::Active);
+    assert_eq!(bobs[0].group_share, None);
+    assert_eq!(state(&settled(&alice, &made.id).await, &bob.did()), None);
+
+    // Dave leaves, his share stopped; it stays listed with the group.
+    let changed = alice
+        .api
+        .remove_group_member(
+            &OWNER,
+            RemoveGroupMember {
+                id: family.id.clone(),
+                did: dave.did(),
+                stop: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed.stopped_shares, 1);
+    assert!(!alice.catalog.has_space_grant(&dave.did(), "blog"));
+    let sent = settled(&alice, &made.id).await;
+    assert_eq!(state(&sent, &dave.did()), Some(GroupMemberState::Stopped));
+    // No one has it any more.
+    assert_eq!(sent.status, ShareStatus::Revoked);
+
+    // Both back, without its shares; shared with again, then the group is
+    // deleted and its shares stopped. Bob keeps his own share, and with it
+    // the grant.
+    alice
+        .api
+        .add_group_members(
+            &OWNER,
+            GroupMembers {
+                id: family.id.clone(),
+                members: vec![bob.did(), dave.did()],
+                share: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(shares_with(&alice, &dave.did()).await.len(), 1);
+    let again = share_with(&alice, &family.id).await;
+    settled(&alice, &again.id).await;
+    let deleted = alice
+        .api
+        .delete_group(
+            &OWNER,
+            DeleteGroup {
+                id: family.id.clone(),
+                stop: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(deleted.stopped_shares, 2);
+    assert!(alice.catalog.has_space_grant(&bob.did(), "blog"));
+    assert!(!alice.catalog.has_space_grant(&dave.did(), "blog"));
+    let listed = settled(&alice, &again.id).await;
+    assert_eq!(listed.group_name, "Family");
+    assert_eq!(listed.status, ShareStatus::Revoked);
+
+    // A group deleted keeping its shares: each member's becomes their own.
+    let friends = alice
+        .api
+        .create_group(
+            &OWNER,
+            NewGroup {
+                name: "Friends".into(),
+                members: Some(vec![dave.did()]),
+            },
+        )
+        .await
+        .unwrap();
+    let theirs = share_with(&alice, &friends.id).await;
+    settled(&alice, &theirs.id).await;
+    alice
+        .api
+        .delete_group(
+            &OWNER,
+            DeleteGroup {
+                id: friends.id.clone(),
+                stop: None,
+            },
+        )
+        .await
+        .unwrap();
+    let kept: Vec<Share> = shares_with(&alice, &dave.did())
+        .await
+        .into_iter()
+        .filter(|s| s.status == ShareStatus::Active)
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].group_share, None);
+    let left = alice
+        .api
+        .list_group_shares(&OWNER, ListShares::default())
+        .await
+        .unwrap();
+    assert!(left.iter().all(|s| s.id != theirs.id));
 }

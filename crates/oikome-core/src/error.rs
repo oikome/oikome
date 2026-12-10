@@ -87,6 +87,12 @@ pub enum CatalogError {
     #[error("Contact not found: {0}")]
     ContactNotFound(String),
 
+    #[error("Group not found: {0}")]
+    GroupNotFound(String),
+
+    #[error("A group is already called '{0}'")]
+    GroupExists(String),
+
     #[error("Registry error: {0}")]
     Registry(String),
 

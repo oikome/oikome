@@ -3029,7 +3029,147 @@ reachOutside: boolean,
  * Active, and the contact's data center hasn't used it yet: they
  * haven't accepted the invite (#37). Declining isn't told.
  */
-waiting: boolean, };
+waiting: boolean,
+/**
+ * The share with a group it was given by (#38), listed with the
+ * group's others.
+ */
+groupShare: string | null, };
+
+/**
+ * A contact group (#38): a named set of contacts, to find them and share
+ * with them at once. Only the owner sees it.
+ */
+export type Group = { id: string, name: string, createdAtMs: number,
+/**
+ * The members' DIDs, each a contact; at most 200.
+ */
+members: Array<string>, };
+
+/**
+ * `create_group`.
+ */
+export type NewGroup = { name: string,
+/**
+ * Contacts' DIDs.
+ */
+members?: Array<string>, };
+
+/**
+ * `rename_group`.
+ */
+export type GroupRename = { id: string, name: string, };
+
+/**
+ * `add_group_members`.
+ */
+export type GroupMembers = { id: string,
+/**
+ * Contacts' DIDs; those already in the group stay as they are.
+ */
+members: Array<string>,
+/**
+ * Also give the new members the group's active shares, ending when
+ * they end for the rest; each invite is sent once.
+ */
+share?: boolean, };
+
+/**
+ * `remove_group_member`.
+ */
+export type RemoveGroupMember = { id: string, did: string,
+/**
+ * Stop the shares they have through the group; otherwise those
+ * become shares of their own.
+ */
+stop?: boolean, };
+
+/**
+ * `delete_group`.
+ */
+export type DeleteGroup = { id: string,
+/**
+ * Stop the group's shares; otherwise each member's becomes their own.
+ */
+stop?: boolean, };
+
+/**
+ * `delete_group`, `remove_group_member`: what changed.
+ */
+export type GroupChanged = { group: Group,
+/**
+ * How many shares were stopped.
+ */
+stoppedShares: number, };
+
+/**
+ * `share_with_group`: give each member of a group a share of a whole
+ * Space, the same for each.
+ */
+export type ShareWithGroup = { space: string,
+/**
+ * The group's id.
+ */
+group: string,
+/**
+ * As for `share_space`.
+ */
+allowCopy?: boolean,
+/**
+ * 1 to 366 days; default 365.
+ */
+expiresInDays?: number, reach?: ReachChoice, };
+
+/**
+ * Where a member of a group share is.
+ */
+export type GroupMemberState = "sending" | "not_delivered" | "waiting" | "accepted" | "stopped" | "expired";
+
+/**
+ * A member a group share was given to.
+ */
+export type GroupShareMember = { did: string,
+/**
+ * The contact's name, if they still are one.
+ */
+name: string | null,
+/**
+ * Their own share's id.
+ */
+share: string, state: GroupMemberState, };
+
+/**
+ * A share with a group (#38): one share each for the members it was
+ * given to, listed as one.
+ */
+export type GroupShare = { id: string, space: string,
+/**
+ * The group's id; it may have been deleted since.
+ */
+group: string, groupName: string, access: ShareAccess, issuedAtMs: number,
+/**
+ * Seconds since the Unix epoch.
+ */
+expiresAt: number,
+/**
+ * Active while it hasn't ended and someone still has it (or is being
+ * sent it).
+ */
+status: ShareStatus, members: Array<GroupShareMember>, };
+
+/**
+ * Names one group share.
+ */
+export type GroupShareRef = { id: string, };
+
+/**
+ * `stop_group_share`.
+ */
+export type StoppedGroupShare = { id: string,
+/**
+ * How many members' shares were stopped.
+ */
+stoppedShares: number, };
 
 /**
  * `list_shares`.

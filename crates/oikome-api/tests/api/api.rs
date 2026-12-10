@@ -423,6 +423,319 @@ async fn dropping_a_space_or_a_contact_revokes_their_shares() {
         .is_empty());
 }
 
+fn new_group(name: &str, members: &[&String]) -> NewGroup {
+    NewGroup {
+        name: name.to_string(),
+        members: Some(members.iter().map(|d| d.to_string()).collect()),
+    }
+}
+
+async fn contact(n: &Node, did: &str, name: &str) {
+    n.api
+        .add_contact(
+            &OWNER,
+            ContactInput {
+                did: did.to_string(),
+                name: name.to_string(),
+            },
+        )
+        .await
+        .unwrap();
+}
+
+/// A group share once none of its invites is still on its way.
+async fn settled(n: &Node, id: &str) -> GroupShare {
+    for _ in 0..300 {
+        let share = n
+            .api
+            .list_group_shares(&OWNER, ListShares::default())
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == id)
+            .expect("the group share is listed");
+        if share
+            .members
+            .iter()
+            .all(|m| m.state != GroupMemberState::Sending)
+        {
+            return share;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("a group's invites were still on their way");
+}
+
+#[tokio::test]
+async fn groups_hold_contacts_by_name_and_up_to_two_hundred() {
+    let n = node();
+    let bob = did(2);
+    let carol = did(3);
+    // Only contacts go in a group.
+    let e = n
+        .api
+        .create_group(&OWNER, new_group("Family", &[&bob]))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+    contact(&n, &bob, "Bob").await;
+    contact(&n, &carol, "Carol").await;
+
+    let family = n
+        .api
+        .create_group(&OWNER, new_group(" Family ", &[&bob]))
+        .await
+        .unwrap();
+    assert_eq!(family.name, "Family");
+    for (name, code) in [("family", ErrorCode::Conflict), ("  ", ErrorCode::Invalid)] {
+        let e = n
+            .api
+            .create_group(&OWNER, new_group(name, &[]))
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, code, "{name:?}");
+    }
+    let work = n
+        .api
+        .create_group(&OWNER, new_group("Colleagues", &[&carol, &bob]))
+        .await
+        .unwrap();
+    let names: Vec<String> = n
+        .api
+        .list_groups(&OWNER, Empty {})
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|g| g.name)
+        .collect();
+    assert_eq!(names, ["Colleagues", "Family"]);
+
+    let rename = |name: &str| GroupRename {
+        id: family.id.clone(),
+        name: name.to_string(),
+    };
+    let e = n
+        .api
+        .rename_group(&OWNER, rename("COLLEAGUES"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    let home = n.api.rename_group(&OWNER, rename("Home")).await.unwrap();
+    assert_eq!(home.name, "Home");
+    let home = n
+        .api
+        .add_group_members(
+            &OWNER,
+            GroupMembers {
+                id: family.id.clone(),
+                members: vec![carol.clone(), carol.clone()],
+                share: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(home.members.len(), 2);
+
+    // Dropping a contact takes them out of every group.
+    n.api
+        .remove_contact(&OWNER, DidRef { did: bob.clone() })
+        .await
+        .unwrap();
+    for group in n.api.list_groups(&OWNER, Empty {}).await.unwrap() {
+        assert!(!group.members.contains(&bob));
+    }
+
+    // At most 200 people in a group.
+    let many: Vec<String> = (10..=210u8).map(did).collect();
+    for (i, d) in many.iter().enumerate() {
+        contact(&n, d, &format!("Person {i}")).await;
+    }
+    let all: Vec<&String> = many.iter().collect();
+    let e = n
+        .api
+        .create_group(&OWNER, new_group("Everyone", &all))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Invalid);
+    let big = n
+        .api
+        .create_group(&OWNER, new_group("Everyone", &all[..200]))
+        .await
+        .unwrap();
+    assert_eq!(big.members.len(), 200);
+    let e = n
+        .api
+        .add_group_members(
+            &OWNER,
+            GroupMembers {
+                id: big.id.clone(),
+                members: vec![many[200].clone()],
+                share: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Invalid);
+
+    let gone = DeleteGroup {
+        id: work.id.clone(),
+        stop: None,
+    };
+    let changed = n.api.delete_group(&OWNER, gone.clone()).await.unwrap();
+    assert_eq!(changed.stopped_shares, 0);
+    assert_eq!(n.api.list_groups(&OWNER, Empty {}).await.unwrap().len(), 2);
+    let e = n.api.delete_group(&OWNER, gone).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+
+    // Only the owner keeps groups.
+    let principal = Caller::Principal { did: did(9) };
+    let e = n
+        .api
+        .create_group(&principal, new_group("Mine", &[]))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::PermissionDenied);
+}
+
+#[tokio::test]
+async fn a_group_share_not_delivered_is_taken_back_and_listed_so() {
+    let n = node();
+    notes(&n).await;
+    let bob = did(2);
+    let carol = did(3);
+    contact(&n, &bob, "Bob").await;
+    contact(&n, &carol, "Carol").await;
+    let with = |group: &str, days: Option<u32>| ShareWithGroup {
+        space: "notes".into(),
+        group: group.to_string(),
+        allow_copy: None,
+        expires_in_days: days,
+        reach: None,
+    };
+
+    let empty = n
+        .api
+        .create_group(&OWNER, new_group("Empty", &[]))
+        .await
+        .unwrap();
+    let e = n
+        .api
+        .share_with_group(&OWNER, with(&empty.id, None))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Invalid);
+    let family = n
+        .api
+        .create_group(&OWNER, new_group("Family", &[&bob, &carol]))
+        .await
+        .unwrap();
+    let e = n
+        .api
+        .share_with_group(&OWNER, with(&family.id, Some(0)))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Invalid);
+
+    let made = n
+        .api
+        .share_with_group(&OWNER, with(&family.id, Some(7)))
+        .await
+        .unwrap();
+    assert_eq!(made.members.len(), 2);
+    assert_eq!(made.group_name, "Family");
+    assert_eq!(made.access, ShareAccess::Query);
+
+    // This node reaches no one: no invite arrives, and each member's share
+    // is taken back at once.
+    let sent = settled(&n, &made.id).await;
+    assert!(sent
+        .members
+        .iter()
+        .all(|m| m.state == GroupMemberState::NotDelivered));
+    assert_eq!(sent.status, ShareStatus::Revoked);
+    assert!(!n.catalog.has_space_grant(&bob, "notes"));
+    assert!(!n.catalog.has_space_grant(&carol, "notes"));
+    let shares = n
+        .api
+        .list_shares(&OWNER, ListShares::default())
+        .await
+        .unwrap();
+    assert_eq!(shares.len(), 2);
+    for share in &shares {
+        assert_eq!(share.group_share.as_deref(), Some(made.id.as_str()));
+        assert_eq!(share.status, ShareStatus::Revoked);
+    }
+
+    // It is listed under the group's name as it changes.
+    n.api
+        .rename_group(
+            &OWNER,
+            GroupRename {
+                id: family.id.clone(),
+                name: "Home".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let listed = n
+        .api
+        .list_group_shares(
+            &OWNER,
+            ListShares {
+                space: Some("notes".into()),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].group_name, "Home");
+
+    // Nothing is left to stop.
+    let stopped = n
+        .api
+        .stop_group_share(
+            &OWNER,
+            GroupShareRef {
+                id: made.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(stopped.stopped_shares, 0);
+
+    // Bob leaves keeping his (ended) share as his own; Carol is still in it.
+    n.api
+        .remove_group_member(
+            &OWNER,
+            RemoveGroupMember {
+                id: family.id.clone(),
+                did: bob.clone(),
+                stop: Some(false),
+            },
+        )
+        .await
+        .unwrap();
+    let listed = n
+        .api
+        .list_group_shares(&OWNER, ListShares::default())
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].members.len(), 1);
+    // Carol, the last one in it, is removed as a contact: a share with a
+    // group of no one isn't listed.
+    n.api
+        .remove_contact(&OWNER, DidRef { did: carol.clone() })
+        .await
+        .unwrap();
+    let listed = n
+        .api
+        .list_group_shares(&OWNER, ListShares::default())
+        .await
+        .unwrap();
+    assert!(listed.is_empty());
+}
+
 #[tokio::test]
 async fn principals_cannot_use_owner_operations() {
     let n = node();

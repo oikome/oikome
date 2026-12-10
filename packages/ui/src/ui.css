@@ -1065,6 +1065,10 @@
   font: 500 14px/1.6 var(--mono);
   color: var(--ink);
   overflow-wrap: anywhere;
+  /* An invite code runs to hundreds of characters: three lines show, the
+     rest scroll inside, so the dialog's buttons stay on screen. */
+  max-height: calc(3 * 1.6em);
+  overflow-y: auto;
 }
 .oik-copy__done {
   display: inline-flex;

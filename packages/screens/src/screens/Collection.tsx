@@ -57,6 +57,7 @@ import { AddFiles } from "../import";
 import { Link, navigate, plainClick, previousPage, useLocation } from "../router";
 import { strings } from "../strings";
 import { ShareDialog } from "./ShareDialog";
+import { byName } from "./Contacts";
 import { SaveDialog } from "./SaveDialog";
 import { DatasetAnalysisDialog } from "./DatasetAnalysisDialog";
 import { KnowledgeView } from "./Knowledge";
@@ -82,6 +83,8 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
   const spaces = useLoad(() => client.listSpaces(), []);
   const shares = useLoad(() => client.listShares(), []);
   const contacts = useLoad(() => client.listContacts(), []);
+  const groups = useLoad(() => client.listGroups(), []);
+  const groupShares = useLoad(() => client.listGroupShares(), []);
   const storages = useLoad(() => client.listStorages(), []);
   const sources = useLoad(() => client.listSources(), []);
   const [confirming, setConfirming] = useState(false);
@@ -122,6 +125,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
   const reload = () => {
     spaces.reload();
     shares.reload();
+    groupShares.reload();
   };
 
   if (spaces.error) return <ErrorText>{spaces.error}</ErrorText>;
@@ -355,8 +359,10 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
         <ShareDialog
           collection={space.name}
           spaces={mine}
-          contacts={contacts.data ?? []}
+          contacts={byName(contacts.data ?? [])}
+          groups={groups.data ?? []}
           shares={shares.data ?? []}
+          groupShares={groupShares.data ?? []}
           toneOf={toneOf}
           publicAllowed={saved}
           onClose={() => setSharing(false)}

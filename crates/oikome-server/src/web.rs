@@ -74,6 +74,10 @@ use oikome_api::{
     AnalysisChart, AnalysisValues, AnalysisViewRef, RemoveAnalysisView, SaveAnalysisView,
 };
 use oikome_api::{
+    DeleteGroup, GroupMembers, GroupRename, GroupShareRef, NewGroup, RemoveGroupMember,
+    ShareWithGroup,
+};
+use oikome_api::{
     ExtensionRef, FileRef, FinishDropbox, GoogleCallback, ListFiles, RevokeSaveConfirmation,
     SaveTextFile, SaveTo, SetNetwork, ShowFolder, StartDropbox, StartGoogleDrive, ViewInPlace,
 };
@@ -573,6 +577,15 @@ impl WebState {
             "rename_contact" => json_op!(rename_contact, ContactInput),
             "remove_contact" => json_op!(remove_contact, DidRef),
             "share_space" => json_op!(share_space, ShareSpace),
+            "list_groups" => json_op!(list_groups, Empty),
+            "create_group" => json_op!(create_group, NewGroup),
+            "rename_group" => json_op!(rename_group, GroupRename),
+            "add_group_members" => json_op!(add_group_members, GroupMembers),
+            "remove_group_member" => json_op!(remove_group_member, RemoveGroupMember),
+            "delete_group" => json_op!(delete_group, DeleteGroup),
+            "share_with_group" => json_op!(share_with_group, ShareWithGroup),
+            "list_group_shares" => json_op!(list_group_shares, ListShares),
+            "stop_group_share" => json_op!(stop_group_share, GroupShareRef),
             "list_invites" => json_op!(list_invites, ListInvites),
             "add_invite" => json_op!(add_invite, InviteCode),
             "accept_invite" => json_op!(accept_invite, AcceptInvite),

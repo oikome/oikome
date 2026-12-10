@@ -194,6 +194,7 @@ Each task follows this flow:
 1. **Read AGENT.md** (this file).
 2. **Read the relevant architecture sections** in `docs/architecture.md`.
 3. **Communicate and design** — **before writing code, discuss the design fully with the user; implementation starts only after the user confirms it. Coding without confirmation is forbidden.**
+   - **Research before deciding alone.** Whenever you notice you are about to settle a behavior, wording or limit yourself (the PRD and the user haven't said how), first look up how several mainstream products handle it, from their own pages, and bring the findings with sources to the user; do not just build what seems right to you. This covers the details too: what happens at a limit, bulk actions at the scale the feature is designed for, empty and long content. If nothing settles it, say so and offer the options rather than picking one silently.
 4. **Make a plan** — if the task spans several files or is complex, use Plan Mode to write a detailed implementation plan and get the user's approval.
 5. **Write tests first** — TDD first, especially for storage and query engines.
 6. **Implement** — with idiomatic, concise Rust.

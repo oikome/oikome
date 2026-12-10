@@ -73,6 +73,7 @@ use oikome_api::{
 use oikome_api::{
     AnalysisChart, AnalysisValues, AnalysisViewRef, RemoveAnalysisView, SaveAnalysisView,
 };
+use oikome_api::{BrowsePlugins, CatalogPluginRef, PluginSwitch};
 use oikome_api::{
     DeleteGroup, GroupMembers, GroupRename, GroupShareRef, NewGroup, RemoveGroupMember,
     ShareWithGroup,
@@ -596,6 +597,11 @@ impl WebState {
             "install_plugin" => json_op!(install_plugin, InstallPlugin),
             "list_registry_plugins" => json_op!(list_registry_plugins, Empty),
             "install_registry_plugin" => json_op!(install_registry_plugin, RegistryPluginRef),
+            "browse_plugins" => json_op!(browse_plugins, BrowsePlugins),
+            "check_plugins" => json_op!(check_plugins, Empty),
+            "install_catalog_plugin" => json_op!(install_catalog_plugin, CatalogPluginRef),
+            "set_plugin_enabled" => json_op!(set_plugin_enabled, PluginSwitch),
+            "set_plugin_auto_update" => json_op!(set_plugin_auto_update, PluginSwitch),
             "set_plugin_collections" => json_op!(set_plugin_collections, PluginCollections),
             "set_plugin_network" => json_op!(set_plugin_network, SetPluginNetwork),
             "remove_plugin" => json_op!(remove_plugin, PluginRef),

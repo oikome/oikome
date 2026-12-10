@@ -48,6 +48,7 @@ mod knowledge;
 mod lending;
 mod network;
 mod places;
+mod plugin_catalog;
 mod plugins;
 mod previews;
 mod public;
@@ -290,6 +291,8 @@ pub struct Api {
     rooms: Arc<std::sync::Mutex<Rooms>>,
     /// The independent official plugin catalog, or a test's.
     registry: registry::Endpoints,
+    /// One catalog check or catalog install at a time (plugin_catalog.rs).
+    plugin_checks: plugin_catalog::Checks,
     public_live: public::LiveState,
     /// The backup or check under way.
     backup_job: backup::Job,
@@ -465,6 +468,7 @@ impl Api {
             dropbox_sign_ins: dropbox::SignIns::default(),
             rooms: Arc::default(),
             registry: registry::Endpoints::default(),
+            plugin_checks: plugin_catalog::Checks::default(),
             public_live: public::LiveState::default(),
             backup_job: backup::Job::default(),
             group_sends: groups::Sending::default(),
@@ -484,8 +488,18 @@ impl Api {
     pub fn with_registry_endpoints(mut self, index: String, download_prefix: String) -> Self {
         self.registry = registry::Endpoints {
             index,
+            catalog: None,
             download_prefix,
         };
+        self
+    }
+
+    /// Read the plugin catalog (`catalog.json`, with `downloads.json` and
+    /// `status.json` beside it) from elsewhere in an integration test.
+    #[doc(hidden)]
+    pub fn with_plugin_catalog(mut self, catalog: String, download_prefix: String) -> Self {
+        self.registry.catalog = Some(catalog);
+        self.registry.download_prefix = download_prefix;
         self
     }
 

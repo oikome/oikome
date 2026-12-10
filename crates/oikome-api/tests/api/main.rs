@@ -19,3 +19,4 @@
 
 mod api;
 mod bindings;
+mod plugin_catalog;

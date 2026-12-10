@@ -9880,6 +9880,30 @@ async fn a_raw_file_is_shown_by_an_installed_preview_plugin_in_the_sandbox() {
         .unwrap();
     assert_eq!(changed.bytes, bigger, "upright already: left as stored");
 
+    // Turned off, the plugin shows nothing; turned on again, it does.
+    let switch = |on| PluginSwitch {
+        id: "stored-picture".into(),
+        on,
+    };
+    n.api
+        .set_plugin_enabled(&OWNER, switch(false))
+        .await
+        .unwrap();
+    let off = n
+        .api
+        .file_preview(&OWNER, file("IMG_0001.DNG"))
+        .await
+        .unwrap_err();
+    assert_eq!(off.code, ErrorCode::NotFound);
+    n.api
+        .set_plugin_enabled(&OWNER, switch(true))
+        .await
+        .unwrap();
+    n.api
+        .file_preview(&OWNER, file("IMG_0001.DNG"))
+        .await
+        .unwrap();
+
     // Without the plugin a RAW file has no preview.
     n.api
         .remove_plugin(

@@ -304,6 +304,13 @@ impl PluginNetwork {
     /// Revoke a plugin and immediately stop its active calls.
     pub fn revoke(&self, plugin: &str) -> Result<(), SessionError> {
         self.store.revoke(plugin)?;
+        self.interrupt(plugin);
+        Ok(())
+    }
+
+    /// Stop a plugin's active calls, keeping the owner's consent: it was
+    /// turned off.
+    pub fn interrupt(&self, plugin: &str) {
         let calls = self
             .cancellations
             .lock()
@@ -314,7 +321,6 @@ impl PluginNetwork {
         for call in calls.values() {
             call.cancel();
         }
-        Ok(())
     }
 
     /// Construct the host for one component call and register its cancellation.

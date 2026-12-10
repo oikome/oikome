@@ -35,11 +35,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::invites::read_private;
 use crate::{
-    encode_rows, now_ms, Api, ApiError, Caller, Empty, ErrorCode, InstallPlugin,
+    encode_rows, now_ms, Api, ApiError, Caller, CatalogNotice, Empty, ErrorCode, InstallPlugin,
     McpClientCapability, McpClientConfig, McpConfigFormat, Plugin, PluginCapabilities,
     PluginCapabilityText, PluginCardCapability, PluginCollections, PluginColumn, PluginFolder,
-    PluginNetwork, PluginNetworkSecret, PluginPlatform, PluginRead, PluginRef, PluginShape,
-    PluginSupport, PluginText, Rows, SetPluginNetwork, SourceKind,
+    PluginNetwork, PluginNetworkSecret, PluginOrigin, PluginPlatform, PluginRead, PluginRef,
+    PluginShape, PluginState, PluginSupport, PluginText, PluginUpdated, Rows, SetPluginNetwork,
+    SourceKind,
 };
 
 /// The bridge every plugin page loads first (`/plugins/sdk.js`).
@@ -189,6 +190,9 @@ struct Manifest {
     version: String,
     #[serde(default)]
     min_app_version: Option<String>,
+    /// The plugin interface it is written for; 1 when it doesn't say.
+    #[serde(default)]
+    manifest_version: Option<u32>,
     #[serde(default = "default_manifest_platforms")]
     platforms: ManifestPlatforms,
     #[serde(default)]
@@ -266,12 +270,12 @@ pub(crate) type Files = Vec<(String, Vec<u8>)>;
 /// An installed plugin, as kept in `.oikome/plugins.json`.
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Installed {
-    id: String,
+    pub(crate) id: String,
     /// The principal it reads as.
-    did: String,
+    pub(crate) did: String,
     name: String,
     by: String,
-    version: String,
+    pub(crate) version: String,
     #[serde(default)]
     min_app_version: Option<String>,
     #[serde(default = "desktop_platforms")]
@@ -306,10 +310,63 @@ pub(crate) struct Installed {
     /// Its words in other languages (M8); none for one added before.
     #[serde(default)]
     translations: BTreeMap<String, PluginText>,
+    /// The plugin interface it is written for (also read by the node).
+    #[serde(default = "first_interface")]
+    pub(crate) manifest_version: u32,
+    /// None for one added before origins were kept: see [`Installed::origin`].
+    #[serde(default)]
+    origin: Option<PluginOrigin>,
+    /// Published by Oikome, as the catalog said when it was added.
+    #[serde(default)]
+    pub(crate) official: bool,
+    /// The owner's choice (also read by the node).
+    #[serde(default = "yes")]
+    pub(crate) enabled: bool,
+    #[serde(default = "yes")]
+    pub(crate) auto_update: bool,
+    /// Turned off by the catalog's block list, and why (also read by the
+    /// node); cleared when the list no longer names it.
+    #[serde(default)]
+    pub(crate) blocked: Option<CatalogNotice>,
+    /// The last update installed.
+    #[serde(default)]
+    pub(crate) updated: Option<PluginUpdated>,
 }
 
 fn legacy_home_by_default() -> bool {
     true
+}
+
+fn first_interface() -> u32 {
+    1
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// How a package is being installed.
+#[derive(Clone, Copy)]
+pub(crate) struct InstallAs {
+    pub(crate) origin: PluginOrigin,
+    pub(crate) official: bool,
+}
+
+impl InstallAs {
+    const BUILT_IN: Self = Self {
+        origin: PluginOrigin::BuiltIn,
+        official: true,
+    };
+    const FOLDER: Self = Self {
+        origin: PluginOrigin::Folder,
+        official: false,
+    };
+    pub(crate) fn catalog(official: bool) -> Self {
+        Self {
+            origin: PluginOrigin::Catalog,
+            official,
+        }
+    }
 }
 
 pub(crate) fn network_declaration(plugin: &Plugin) -> Option<NetworkDeclaration> {
@@ -343,6 +400,52 @@ fn declared_network(declaration: Option<&NetworkDeclaration>) -> Option<PluginNe
 }
 
 impl Installed {
+    /// Where it came from. One added before origins were kept is Oikome's
+    /// own or else taken as from a folder: it may be the owner's own version
+    /// of a catalog plugin, which an update from the catalog would replace.
+    pub(crate) fn origin(&self) -> PluginOrigin {
+        self.origin.unwrap_or(if self.built_in {
+            PluginOrigin::BuiltIn
+        } else {
+            PluginOrigin::Folder
+        })
+    }
+
+    /// Whether it runs, and if not, why.
+    pub(crate) fn state(&self) -> PluginState {
+        if !oikome_node::PLUGIN_MANIFEST_VERSIONS.contains(&self.manifest_version) {
+            PluginState::NotCompatible
+        } else if self.blocked.is_some() {
+            PluginState::Blocked
+        } else if !self.enabled {
+            PluginState::Disabled
+        } else {
+            PluginState::Ready
+        }
+    }
+
+    pub(crate) fn runs(&self) -> bool {
+        self.state() == PluginState::Ready
+    }
+
+    /// Refuse what a plugin that doesn't run would do.
+    pub(crate) fn ensure_runs(&self) -> Result<(), ApiError> {
+        match self.state() {
+            PluginState::Ready => Ok(()),
+            PluginState::NotCompatible => Err(ApiError::invalid(format!(
+                "{} is written for a plugin interface this Oikome doesn't run",
+                self.name
+            ))
+            .because("plugin_not_compatible")
+            .with("id", self.id.as_str())),
+            PluginState::Disabled | PluginState::Blocked => {
+                Err(ApiError::invalid(format!("{} is turned off", self.name))
+                    .because("plugin_disabled")
+                    .with("id", self.id.as_str()))
+            }
+        }
+    }
+
     fn capabilities(&self) -> PluginCapabilities {
         self.capabilities
             .clone()
@@ -408,12 +511,24 @@ impl Installed {
             translations: current
                 .map(|plugin| plugin.translations)
                 .unwrap_or_else(|| self.translations.clone()),
+            manifest_version: Some(self.manifest_version),
+            management: None,
         }
+    }
+
+    /// Whether `network` is what this plugin declares now.
+    pub(crate) fn network(&self) -> Option<&PluginNetwork> {
+        self.network.as_ref()
     }
 }
 
 /// Text from a manifest: trimmed, one line, within `max` characters.
-fn field(value: &str, what: &str, max: usize, required: bool) -> Result<String, ApiError> {
+pub(crate) fn field(
+    value: &str,
+    what: &str,
+    max: usize,
+    required: bool,
+) -> Result<String, ApiError> {
     let value = value.trim();
     if (required && value.is_empty())
         || value.chars().count() > max
@@ -427,7 +542,7 @@ fn field(value: &str, what: &str, max: usize, required: bool) -> Result<String, 
     Ok(value.to_string())
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     id.len() <= 40
         && id.starts_with(|c: char| c.is_ascii_lowercase())
         && id
@@ -435,7 +550,7 @@ fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-fn version_parts(value: &str) -> Option<[u64; 3]> {
+pub(crate) fn version_parts(value: &str) -> Option<[u64; 3]> {
     let parts: Vec<&str> = value.split('.').collect();
     if parts.len() != 3
         || parts
@@ -555,6 +670,13 @@ pub(crate) fn read_manifest(bytes: &[u8], built_in: bool) -> Result<Plugin, ApiE
             "the plugin's minAppVersion must be three numeric parts, such as 0.3.0; got {:?}",
             min_app_version.as_deref().unwrap_or_default()
         )));
+    }
+    let manifest_version = m.manifest_version.unwrap_or(1);
+    if !oikome_node::PLUGIN_MANIFEST_VERSIONS.contains(&manifest_version) {
+        return Err(unfit(format!(
+            "the plugin is written for plugin interface {manifest_version}, which this Oikome doesn't run"
+        ))
+        .because("plugin_not_compatible"));
     }
     let platforms = m.platforms.0;
     let name = field(&m.name, "name", 60, true)?;
@@ -804,6 +926,8 @@ pub(crate) fn read_manifest(bytes: &[u8], built_in: bool) -> Result<Plugin, ApiE
         network: declared_network(m.network.as_ref()),
         home_by_default: false,
         translations,
+        manifest_version: m.manifest_version,
+        management: None,
         id: m.id,
     })
 }
@@ -817,7 +941,7 @@ fn unfit(detail: impl Into<String>) -> ApiError {
         .with("detail", detail)
 }
 
-fn node_platform() -> Option<PluginPlatform> {
+pub(crate) fn node_platform() -> Option<PluginPlatform> {
     match std::env::consts::OS {
         "macos" => Some(PluginPlatform::Macos),
         "windows" => Some(PluginPlatform::Windows),
@@ -931,7 +1055,7 @@ fn with_sdk(html: &str) -> String {
 }
 
 impl Api {
-    fn plugins_path(&self) -> PathBuf {
+    pub(crate) fn plugins_path(&self) -> PathBuf {
         self.catalog.oikome_dir().join(PLUGINS_FILE)
     }
 
@@ -943,7 +1067,7 @@ impl Api {
         self.catalog.oikome_dir().join(REMOVED_BUILT_INS_FILE)
     }
 
-    fn installed(&self) -> Result<Vec<Installed>, ApiError> {
+    pub(crate) fn installed(&self) -> Result<Vec<Installed>, ApiError> {
         read_private(&self.plugins_path())
     }
 
@@ -954,7 +1078,7 @@ impl Api {
         self.ensure_built_ins()?;
         for installed in self.installed()? {
             let package = installed.plugin();
-            if !compatible_here(&package) {
+            if !compatible_here(&package) || !installed.runs() {
                 continue;
             }
             if let Some(source) = package
@@ -1039,7 +1163,9 @@ impl Api {
         client: &str,
     ) -> Result<McpClientCapability, ApiError> {
         self.ensure_built_ins()?;
-        let package = self.installed_plugin(plugin)?.plugin();
+        let installed = self.installed_plugin(plugin)?;
+        installed.ensure_runs()?;
+        let package = installed.plugin();
         package
             .capabilities
             .mcp_clients
@@ -1084,7 +1210,7 @@ impl Api {
                 .iter()
                 .map(|(name, bytes)| (name.to_string(), bytes.to_vec()))
                 .collect();
-            self.install_package(plugin, files)?;
+            self.install_package(plugin, files, InstallAs::BUILT_IN)?;
         }
         Ok(())
     }
@@ -1127,7 +1253,15 @@ impl Api {
                 })?;
             }
         }
-        let mut out: Vec<Plugin> = installed.iter().map(Installed::plugin).collect();
+        let kept = self.kept_catalog();
+        let mut out: Vec<Plugin> = installed
+            .iter()
+            .map(|record| {
+                let mut plugin = record.plugin();
+                plugin.management = Some(self.management(record, &kept));
+                plugin
+            })
+            .collect();
         for plugin in &mut out {
             if let Some(declaration) = network_declaration(plugin) {
                 let allowed = self
@@ -1249,6 +1383,11 @@ impl Api {
         // installed before anything has listed the plugins, would otherwise
         // make the node look old, and they would never be installed.
         self.ensure_built_ins()?;
+        let how = if req.built_in.is_some() {
+            InstallAs::BUILT_IN
+        } else {
+            InstallAs::FOLDER
+        };
         let (plugin, files) = match (&req.built_in, &req.path) {
             (Some(id), None) => {
                 let files = Self::built_in(id).ok_or_else(|| {
@@ -1275,11 +1414,18 @@ impl Api {
                 )
             }
         };
-        self.install_package(plugin, files)
+        self.install_package(plugin, files, how)
     }
 
     /// Install already validated package files through the common lifecycle.
-    pub(crate) fn install_package(&self, plugin: Plugin, files: Files) -> Result<Plugin, ApiError> {
+    /// An update keeps the owner's choices: on or off, automatic updates,
+    /// grants; its origin is the one it is installed from now.
+    pub(crate) fn install_package(
+        &self,
+        plugin: Plugin,
+        files: Files,
+        how: InstallAs,
+    ) -> Result<Plugin, ApiError> {
         ensure_compatible(&plugin)?;
         let existing = self.installed_plugin(&plugin.id).ok();
         if existing.is_none() && self.installed()?.len() >= MAX_INSTALLED {
@@ -1367,8 +1513,15 @@ impl Api {
             installed_at_ms: now_ms(),
             capabilities: Some(plugin.capabilities),
             network: plugin.network,
-            home_by_default: existing.map(|p| p.home_by_default).unwrap_or(false),
+            home_by_default: existing.as_ref().is_some_and(|p| p.home_by_default),
             translations: plugin.translations,
+            manifest_version: plugin.manifest_version.unwrap_or(1),
+            origin: Some(how.origin),
+            official: how.official,
+            enabled: existing.as_ref().is_none_or(|p| p.enabled),
+            auto_update: existing.as_ref().is_none_or(|p| p.auto_update),
+            blocked: existing.as_ref().and_then(|p| p.blocked.clone()),
+            updated: existing.and_then(|p| p.updated),
         };
         let installed = self.grant_plugin(installed, collections)?;
         if Self::built_in(&installed.id).is_some() {
@@ -1466,6 +1619,7 @@ impl Api {
         let device = matches!(caller, Caller::OwnerDevice { .. });
         self.refresh()?;
         let plugin = self.installed_plugin(&req.plugin)?;
+        plugin.ensure_runs()?;
         let log = |outcome: Outcome, reason: Option<String>| {
             if device {
                 return;
@@ -1581,7 +1735,7 @@ impl Api {
         self.ensure_built_ins()?;
         let mut formats = crate::in_place::PreviewFormats::new();
         for plugin in self.installed()? {
-            if !compatible_here(&plugin.plugin()) {
+            if !compatible_here(&plugin.plugin()) || !plugin.runs() {
                 continue;
             }
             for preview in plugin.capabilities().preview {
@@ -1604,7 +1758,7 @@ impl Api {
     ) -> Result<Option<crate::previews::Previewer>, ApiError> {
         self.ensure_built_ins()?;
         for plugin in self.installed()? {
-            if !compatible_here(&plugin.plugin()) {
+            if !compatible_here(&plugin.plugin()) || !plugin.runs() {
                 continue;
             }
             for preview in plugin.capabilities().preview {
@@ -1632,6 +1786,10 @@ impl Api {
             return None;
         }
         let plugin = self.installed_plugin(id).ok()?;
+        // A plugin turned off doesn't run: its pages aren't served.
+        if !plugin.runs() {
+            return None;
+        }
         let dir = self.plugins_dir().join(id);
         let file = oikome_core::paths::canonical(dir.join(path)).ok()?;
         if !file.starts_with(oikome_core::paths::canonical(&dir).ok()?) || !file.is_file() {

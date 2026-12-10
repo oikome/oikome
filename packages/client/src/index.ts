@@ -95,6 +95,11 @@ import type {
   SetPluginNetwork,
   PluginCatalog,
   RegistryPluginRef,
+  BrowsePlugins,
+  CatalogPluginRef,
+  PluginBrowse,
+  PluginCheck,
+  PluginSwitch,
   ReadFileRows,
   ReadRow,
   ReadRows,
@@ -384,6 +389,14 @@ export interface NodeClient {
   installPlugin(request: InstallPlugin): Promise<Plugin>;
   listRegistryPlugins(): Promise<PluginCatalog>;
   installRegistryPlugin(request: RegistryPluginRef): Promise<Plugin>;
+  /** One page of the plugin catalog as last read; never waits on the network. */
+  browsePlugins(request: BrowsePlugins): Promise<PluginBrowse>;
+  /** Read the plugin catalog now and install the updates that go in by themselves. */
+  checkPlugins(): Promise<PluginCheck>;
+  /** Add a catalog plugin, or update one, to an exact version. */
+  installCatalogPlugin(request: CatalogPluginRef): Promise<Plugin>;
+  setPluginEnabled(request: PluginSwitch): Promise<Plugin>;
+  setPluginAutoUpdate(request: PluginSwitch): Promise<Plugin>;
   setPluginCollections(request: PluginCollections): Promise<Plugin>;
   setPluginNetwork(request: SetPluginNetwork): Promise<Plugin>;
   removePlugin(request: PluginRef): Promise<Plugin[]>;
@@ -1059,6 +1072,26 @@ export class HttpClient implements NodeClient {
 
   installRegistryPlugin(request: RegistryPluginRef): Promise<Plugin> {
     return this.#json("install_registry_plugin", request);
+  }
+
+  browsePlugins(request: BrowsePlugins): Promise<PluginBrowse> {
+    return this.#json("browse_plugins", request);
+  }
+
+  checkPlugins(): Promise<PluginCheck> {
+    return this.#json("check_plugins", {});
+  }
+
+  installCatalogPlugin(request: CatalogPluginRef): Promise<Plugin> {
+    return this.#json("install_catalog_plugin", request);
+  }
+
+  setPluginEnabled(request: PluginSwitch): Promise<Plugin> {
+    return this.#json("set_plugin_enabled", request);
+  }
+
+  setPluginAutoUpdate(request: PluginSwitch): Promise<Plugin> {
+    return this.#json("set_plugin_auto_update", request);
   }
 
   setPluginCollections(request: PluginCollections): Promise<Plugin> {

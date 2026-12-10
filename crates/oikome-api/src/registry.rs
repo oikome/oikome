@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::Digest;
 
-use crate::plugins::{compatible_here, read_manifest, safe_path, Files};
+use crate::plugins::{compatible_here, read_manifest, safe_path, Files, InstallAs};
 use crate::{
     Api, ApiError, Caller, Empty, Plugin, PluginCatalog, PluginCategory, RegistryPlugin,
     RegistryPluginRef,
@@ -23,14 +23,20 @@ use crate::{
 const DEFAULT_INDEX: &str =
     "https://github.com/oikome/oikome-plugins/releases/latest/download/index.json";
 const DEFAULT_DOWNLOAD: &str = "https://github.com/oikome/oikome-plugins/releases/download/";
+/// The catalog Browse and update checks read (schema 2), with `downloads.json`
+/// and `status.json` beside it.
+const DEFAULT_CATALOG: &str =
+    "https://github.com/oikome/oikome-plugins/releases/latest/download/catalog.json";
 const MAX_INDEX_BYTES: usize = 2 << 20;
-const MAX_PACKAGE_BYTES: u64 = 9 << 20;
+pub(crate) const MAX_PACKAGE_BYTES: u64 = 9 << 20;
 const MAX_FILES: usize = 200;
 const MAX_UNPACKED_BYTES: usize = 8 << 20;
 
 #[derive(Clone)]
 pub(crate) struct Endpoints {
     pub(crate) index: String,
+    /// None: the catalog is never read (`OIKOME_PLUGIN_CATALOG` set empty).
+    pub(crate) catalog: Option<String>,
     pub(crate) download_prefix: String,
 }
 
@@ -39,6 +45,11 @@ impl Default for Endpoints {
         Self {
             index: std::env::var("OIKOME_PLUGIN_REGISTRY_INDEX")
                 .unwrap_or_else(|_| DEFAULT_INDEX.into()),
+            catalog: match std::env::var("OIKOME_PLUGIN_CATALOG") {
+                Ok(url) if url.trim().is_empty() => None,
+                Ok(url) => Some(url),
+                Err(_) => Some(DEFAULT_CATALOG.into()),
+            },
             download_prefix: std::env::var("OIKOME_PLUGIN_DOWNLOAD_PREFIX")
                 .unwrap_or_else(|_| DEFAULT_DOWNLOAD.into()),
         }
@@ -86,7 +97,11 @@ fn invalid(detail: impl Into<String>) -> ApiError {
     ApiError::invalid(detail).because("plugin_registry_invalid")
 }
 
-async fn download(client: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>, ApiError> {
+pub(crate) async fn download(
+    client: &reqwest::Client,
+    url: &str,
+    max: usize,
+) -> Result<Vec<u8>, ApiError> {
     let response = client.get(url).send().await.map_err(|e| {
         ApiError::invalid(format!(
             "the official plugin catalog could not be reached: {e}"
@@ -121,6 +136,47 @@ async fn download(client: &reqwest::Client, url: &str, max: usize) -> Result<Vec
     Ok(bytes)
 }
 
+/// The catalog's categories this Oikome can read: an id, and names in up to
+/// 40 languages including English. Others are skipped.
+pub(crate) fn categories(values: Vec<Value>) -> Vec<PluginCategory> {
+    let mut category_ids = BTreeSet::new();
+    let mut categories = Vec::new();
+    for value in values {
+        let Ok(category) = serde_json::from_value::<IndexCategory>(value) else {
+            tracing::warn!("skipping an official plugin category this Oikome cannot read");
+            continue;
+        };
+        let names_valid = category.names.contains_key("en")
+            && category.names.len() <= 40
+            && category.names.iter().all(|(language, name)| {
+                crate::plugins::valid_language(language)
+                    && !name.trim().is_empty()
+                    && name.chars().count() <= 80
+                    && !name.chars().any(char::is_control)
+            });
+        if category.id.is_empty()
+            || category.id.len() > 40
+            || !category
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            || !names_valid
+            || !category_ids.insert(category.id.clone())
+        {
+            tracing::warn!(
+                category = %category.id,
+                "skipping an official plugin category that is not valid or repeated"
+            );
+            continue;
+        }
+        categories.push(PluginCategory {
+            id: category.id,
+            names: category.names,
+        });
+    }
+    categories
+}
+
 impl Api {
     async fn registry_entries(&self) -> Result<(Vec<PluginCategory>, Vec<Entry>), ApiError> {
         let client = reqwest::Client::builder()
@@ -136,41 +192,7 @@ impl Api {
                 "the official plugin index has an unsupported shape",
             ));
         }
-        let mut category_ids = BTreeSet::new();
-        let mut categories = Vec::new();
-        for value in index.categories {
-            let Ok(category) = serde_json::from_value::<IndexCategory>(value) else {
-                tracing::warn!("skipping an official plugin category this Oikome cannot read");
-                continue;
-            };
-            let names_valid = category.names.contains_key("en")
-                && category.names.len() <= 40
-                && category.names.iter().all(|(language, name)| {
-                    crate::plugins::valid_language(language)
-                        && !name.trim().is_empty()
-                        && name.chars().count() <= 80
-                        && !name.chars().any(char::is_control)
-                });
-            if category.id.is_empty()
-                || category.id.len() > 40
-                || !category
-                    .id
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-                || !names_valid
-                || !category_ids.insert(category.id.clone())
-            {
-                tracing::warn!(
-                    category = %category.id,
-                    "skipping an official plugin category that is not valid or repeated"
-                );
-                continue;
-            }
-            categories.push(PluginCategory {
-                id: category.id,
-                names: category.names,
-            });
-        }
+        let categories = categories(index.categories);
         let mut ids = BTreeSet::new();
         let mut out = Vec::new();
         for value in index.plugins {
@@ -302,11 +324,11 @@ impl Api {
             ));
         }
         self.refresh()?;
-        self.install_package(plugin, files)
+        self.install_package(plugin, files, InstallAs::catalog(true))
     }
 }
 
-fn read_zip(bytes: &[u8]) -> Result<(Plugin, Files), ApiError> {
+pub(crate) fn read_zip(bytes: &[u8]) -> Result<(Plugin, Files), ApiError> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
         .map_err(|e| invalid(format!("the official plugin is not a valid ZIP: {e}")))?;
     if archive.len() > MAX_FILES {

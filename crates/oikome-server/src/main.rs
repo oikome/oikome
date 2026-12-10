@@ -1235,6 +1235,17 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                     backup_api.back_up_when_due().await;
                 }
             }));
+            // The plugin catalog is read when the node starts and every 12
+            // hours: updates, and the block list (plugin management, 4.12).
+            let plugin_api = api.clone();
+            let _plugin_checks = AbortOnDrop(tokio::spawn(async move {
+                let mut every = tokio::time::interval(Duration::from_secs(60));
+                every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    every.tick().await;
+                    plugin_api.check_plugins_when_due().await;
+                }
+            }));
             let listener = TcpListener::bind(listen).await?;
             let scheme = if plaintext { "http" } else { "https" };
             tracing::info!(did = %identity.did(), addr = %listener.local_addr()?, %scheme, "serving Arrow Flight");

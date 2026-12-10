@@ -21,6 +21,8 @@ x-node: &node
     OIKOME_STORAGE_NAS_PASSWORD: ${E2E_NAS_PASSWORD:-}
     # The script refreshes copies itself.
     OIKOME_STORAGE_SYNC: "0"
+    # No plugin catalog from GitHub.
+    OIKOME_PLUGIN_CATALOG: ""
 
 services:
   node-a:

@@ -2864,7 +2864,17 @@ homeByDefault: boolean,
  * Its name and descriptions in other languages, by language tag
  * (`de`, `zh-Hans`); an app falls back to the fields above.
  */
-translations: { [key in string]: PluginText }, };
+translations: { [key in string]: PluginText },
+/**
+ * The plugin interface it is written for (`manifestVersion`); none
+ * means 1.
+ */
+manifestVersion?: number,
+/**
+ * Where an installed plugin came from, whether it runs, and what the
+ * catalog says about it; none for a package not installed.
+ */
+management?: PluginManagement, };
 
 /**
  * A plugin's words in one language; a missing one falls back to English.
@@ -2903,6 +2913,184 @@ export type PluginCatalog = { plugins: Array<RegistryPlugin>, categories: Array<
  * verify and install through the ordinary package lifecycle.
  */
 export type RegistryPluginRef = { id: string, version: string, };
+
+/**
+ * Where an installed plugin came from.
+ */
+export type PluginOrigin = "builtIn" | "catalog" | "folder";
+
+/**
+ * Whether an installed plugin runs.
+ */
+export type PluginState = "ready" | "disabled" | "blocked" | "notCompatible";
+
+/**
+ * What the catalog says about a plugin, and why: in English, with the
+ * catalog's translations by language tag.
+ */
+export type CatalogNotice = { reason: string, translations: { [key in string]: string },
+/**
+ * For a plugin no longer maintained: the one to use instead.
+ */
+replacement?: string, };
+
+/**
+ * A newer version waiting for the owner: auto-update is off for it, or it
+ * asks for sites the owner hasn't allowed.
+ */
+export type PluginUpdate = { version: string,
+/**
+ * Its release notes, as its maker wrote them.
+ */
+notes: string,
+/**
+ * Sites it connects to that the installed version does not.
+ */
+newDomains: Array<string>,
+/**
+ * Installing it needs the owner to allow `new_domains`.
+ */
+needsApproval: boolean, };
+
+/**
+ * The last update installed.
+ */
+export type PluginUpdated = { id: string, from: string, to: string, atMs: number, notes: string, };
+
+/**
+ * An installed plugin's management.
+ */
+export type PluginManagement = { origin: PluginOrigin,
+/**
+ * Published by Oikome (catalog plugins only).
+ */
+official: boolean,
+/**
+ * The owner's choice; a blocked plugin keeps it for when it is unblocked.
+ */
+enabled: boolean, autoUpdate: boolean, state: PluginState, blocked?: CatalogNotice,
+/**
+ * No longer maintained: it still runs and is still updated.
+ */
+deprecated?: CatalogNotice,
+/**
+ * No longer in the catalog: it still runs, without updates.
+ */
+removed?: CatalogNotice, update?: PluginUpdate, updated?: PluginUpdated, };
+
+/**
+ * What a plugin offers, as Browse filters it.
+ */
+export type PluginKind = "cards" | "sources" | "preview" | "mcpClients";
+
+/**
+ * Who published a catalog plugin.
+ */
+export type PluginPublisher = "all" | "oikome" | "community";
+
+/**
+ * How Browse orders catalog plugins.
+ */
+export type PluginSort = "downloads" | "added" | "updated" | "name";
+
+/**
+ * `browse_plugins`: one page of the kept catalog, searched and filtered.
+ */
+export type BrowsePlugins = {
+/**
+ * Words in the name, description or maker, in any app language.
+ */
+query?: string, kind?: PluginKind, category?: string, publisher?: PluginPublisher, sort?: PluginSort,
+/**
+ * Only plugins listed in the last 14 days.
+ */
+newOnly?: boolean,
+/**
+ * From 1.
+ */
+page?: number,
+/**
+ * 24 unless given; at most 48.
+ */
+perPage?: number, };
+
+/**
+ * A catalog plugin's words in one language; missing ones fall back to English.
+ */
+export type CatalogPluginText = { name?: string, description?: string,
+/**
+ * What each card reads, in the order of `reads`.
+ */
+reads?: Array<string>, };
+
+/**
+ * A plugin in the catalog, with the version this Oikome would install.
+ */
+export type CatalogPlugin = { id: string, name: string, by: string, description: string, category?: string, tags: Array<string>, kinds: Array<PluginKind>,
+/**
+ * What each of its cards reads.
+ */
+reads: Array<string>,
+/**
+ * Sites it connects to.
+ */
+domains: Array<string>,
+/**
+ * Published by Oikome.
+ */
+official: boolean,
+/**
+ * Where its source is.
+ */
+source: string, downloads: number, listedAtMs: number, updatedAtMs: number, version: string,
+/**
+ * That version's release notes.
+ */
+notes: string, bytes: number, translations: { [key in string]: CatalogPluginText },
+/**
+ * The version installed here, if it is.
+ */
+installedVersion?: string, };
+
+/**
+ * One page of the catalog.
+ */
+export type PluginBrowse = { plugins: Array<CatalogPlugin>,
+/**
+ * How many match, on all pages.
+ */
+total: number, page: number, perPage: number, categories: Array<PluginCategory>,
+/**
+ * When the catalog was last read; none before the first time.
+ */
+checkedAtMs?: number, };
+
+/**
+ * `check_plugins`: the catalog read again, and what came of it.
+ */
+export type PluginCheck = { checkedAtMs: number,
+/**
+ * Updates installed now.
+ */
+updated: Array<PluginUpdated>,
+/**
+ * Updates waiting for the owner.
+ */
+waiting: number, };
+
+/**
+ * `install_catalog_plugin`: add a catalog plugin or update one to `version`.
+ */
+export type CatalogPluginRef = { id: string, version: string,
+/**
+ * Allow the sites this version connects to, in the same step.
+ */
+allowNetwork?: boolean, };
+
+/**
+ * `set_plugin_enabled`, `set_plugin_auto_update`: turn something on or off.
+ */
+export type PluginSwitch = { id: string, on: boolean, };
 
 /**
  * `inspect_plugin`: a folder on this computer that may hold a plugin.

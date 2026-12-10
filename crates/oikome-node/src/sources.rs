@@ -648,6 +648,11 @@ impl OikomeSession {
         self.deny_principal("pulling a source")?;
         let pulled = async {
             let (def, config) = self.source_config(name)?;
+            if let Some(plugin) = def.target.plugin.as_deref() {
+                if !self.plugin_runs(plugin)? {
+                    return Err(SessionError::PluginDisabled(plugin.to_string()));
+                }
+            }
             if self.network_required(&def)? {
                 return Err(SessionError::PluginNetworkRequired(
                     def.target.plugin.unwrap_or_default(),
@@ -664,7 +669,11 @@ impl OikomeSession {
             }
         }
         .await;
-        if matches!(pulled, Err(SessionError::SyncInProgress(_))) {
+        // A plugin turned off pauses its sources: no failure is kept.
+        if matches!(
+            pulled,
+            Err(SessionError::SyncInProgress(_) | SessionError::PluginDisabled(_))
+        ) {
             return pulled;
         }
         let failure = pulled.as_ref().err().map(|e| SourceFailure {
@@ -925,6 +934,11 @@ impl OikomeSession {
             };
             if self.network_required(&def).unwrap_or(true) {
                 continue;
+            }
+            if let Some(plugin) = def.target.plugin.as_deref() {
+                if !self.plugin_runs(plugin).unwrap_or(false) {
+                    continue;
+                }
             }
             let due = match self.last_pull(&def.name).await {
                 Ok(Some(last)) => now.saturating_sub(last.pulled_at_ms) >= every * 1000,

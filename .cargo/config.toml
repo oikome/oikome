@@ -35,7 +35,7 @@ rustflags = ["-C", "symbol-mangling-version=v0"]
 rustflags = ["-C", "symbol-mangling-version=v0", "--cfg", 'getrandom_backend="wasm_js"']
 
 [alias]
-# The one shape of each job (AGENT.md §6.2.1): always over the whole workspace,
+# The one shape of each job (AGENTS.md §6.2.1): always over the whole workspace,
 # narrowed with --bin, --test, --lib or a name filter, never with -p, so every
 # run resolves dependency features the same way and reuses one set of builds.
 #   cargo node                  the `oikome` binary

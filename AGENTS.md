@@ -1,6 +1,6 @@
-# AGENT.md — Oikome Development Collaboration Protocol
+# AGENTS.md — Oikome Development Collaboration Protocol
 
-> **Purpose**: Defines the rules for collaboration between human developers and AI agents on the Oikome project.
+> **Purpose**: Defines the rules for collaboration between human developers and AI agents on the Oikome project. People contributing start with `CONTRIBUTING.md`; this file is the detailed protocol, read by coding agents (the [AGENTS.md](https://agents.md) convention).
 > **Document language**: Collaboration documents (this file, issues, PR descriptions) are in **English**; plans and replies to the user are in **Chinese**.
 > **Code language**: All source code, comments and identifiers are in **English**.
 > **License**: Apache-2.0 (in preparation for a later donation to the Apache Software Foundation).
@@ -62,7 +62,7 @@ L5: Interface layer (SQL API, HTTP, WASM, CLI, MCP) + connectors (Connector: app
 
 | Context | Language |
 |---------|----------|
-| This file (AGENT.md) | English |
+| This file (AGENTS.md) | English |
 | Development plans / roadmap | Roadmap (in this file): English; plans shown to the user: Chinese |
 | Product requirements (`docs/prd.md`) | English |
 | Code comments | English |
@@ -76,7 +76,7 @@ L5: Interface layer (SQL API, HTTP, WASM, CLI, MCP) + connectors (Connector: app
 
 Before each development session starts, the agent **must**:
 
-1. Read `AGENT.md` (this file).
+1. Read `AGENTS.md` (this file).
 2. Read `docs/architecture.md` for architecture context; requirements for the user-facing apps (web, later desktop and phone) are in `docs/prd.md`, and the prototype in `docs/prototype/` is authoritative for the interface.
 3. Check the current git branch and status.
 4. Review any pending tasks/plans for this session.
@@ -191,7 +191,7 @@ User-facing tests always connect to a local node (temporary data directory, test
 
 Each task follows this flow:
 
-1. **Read AGENT.md** (this file).
+1. **Read AGENTS.md** (this file).
 2. **Read the relevant architecture sections** in `docs/architecture.md`.
 3. **Communicate and design** — **before writing code, discuss the design fully with the user; implementation starts only after the user confirms it. Coding without confirmation is forbidden.**
    - **Research before deciding alone.** Whenever you notice you are about to settle a behavior, wording or limit yourself (the PRD and the user haven't said how), first look up how several mainstream products handle it, from their own pages, and bring the findings with sources to the user; do not just build what seems right to you. This covers the details too: what happens at a limit, bulk actions at the scale the feature is designed for, empty and long content. If nothing settles it, say so and offer the options rather than picking one silently.
@@ -262,7 +262,7 @@ oikome/
 ├── rust-toolchain.toml         # stable + rustfmt + clippy
 ├── deny.toml                   # cargo-deny license allowlist
 ├── LICENSE / NOTICE            # Apache-2.0 / dependency attribution
-├── AGENT.md                    # this file
+├── AGENTS.md                    # this file
 ├── crates/
 │   ├── oikome-core/           # errors, SpaceUri, SpaceKind/EngineKind/AccessMode
 │   ├── oikome-vfs/            # OpenDAL VFS; RemoteStore: a Space's folder on a storage (WebDAV, mounted folder)
@@ -431,7 +431,7 @@ The following protections cannot be turned off by a switch, configuration option
 - `docs/architecture.md` is the canonical text; v1 and v2 are deleted and remain only in git history.
 - Requirements for the user-facing apps are in `docs/prd.md`, and `docs/prototype/prototype.html` is authoritative for the interface; when one of the three changes, keep all three in sync.
 - Any architectural deviation must be recorded and approved.
-- Update `AGENT.md` when development practices change.
+- Update `AGENTS.md` when development practices change.
 
 ### 8.3 User Documentation
 
@@ -572,6 +572,7 @@ Records important architecture or process decisions:
 | 2026-12-08 | Share invites delivered directly (#37): sharing or lending hands the invite to the contact's node (`oikome.deliver_invite`, signed over the invite's own token), waiting at most 5 seconds; not reached, the code is shown at once and nothing is kept to retry, and sharing again replaces the invite still waiting. Only contacts' invites are taken. The sharer sees Hasn't accepted yet until the contact's node first uses the share; declining isn't told. The receiver gets a count on the sidebar's Sharing and a passing notice with View, never a question; the desktop app shows the system's notification while its window is away; the browser never asks to notify; the phone waits until it has Sharing. With more than one, Sharing stacks them behind the newest under a head with how many and See All, which opens their own list, 20 to a page (Previous and Next, as there are many to work through); up to 999 are kept, ended ones too, removed by hand (one, or Clear Ended); a sender turned away because the list is full is told so, and the receiver sees a banner; the badge stops at 99+ | Oikome has no server of its own and nothing that signs people in, so it can't email or keep invites to send later; only someone the receiver added can put things in their list; first use is already seen by the sharer's node, so no receipt is needed; a notice must not interrupt; a stack keeps Sharing short as most notification centers do, and a list with pages keeps 999 quick. See `docs/prd.md` (Sharing) and architecture §9, §13.4 |
 | 2026-12-09 | Contact groups (#38): a row of group buttons above Sharing's contacts (All, each group, More, New Group) and a Contacts page with search, 20 to a page, for hundreds of contacts; up to 200 people a group. A group grants nothing: sharing with it gives each member then a share of their own, each invite sent once in the background (16 at a time), and one not delivered is revoked at once, to share again by hand. Joining a group with shares asks whether to share them too (once, ending with the rest); leaving it, or deleting it, asks whether its shares stop (default) or stay as each person's own. A member's share stops alone. Shared by You lists a group's share as one row that opens to its members; Shared by You and Activity filter by group. Not for groups: lending compute, the phone, public links | What address books and most products with shares do; access that follows membership would grant without the owner seeing it, and an undelivered invite would be a live grant no one knows of. See `docs/prd.md` (Sharing) and architecture §13.4 |
 | 2026-12-10 | Every plugin is in the oikome-plugins repository (M10, with plugin management): Notion's code and tests move to `official/notion` as a crate of its own (1.1.0), and the main repository keeps no plugin. Oikome's own plugins come with it from that repository's release: `crates/oikome-api/built-in-plugins.json` names id, version and SHA-256, and `build.rs` downloads, checks and unpacks them (`OIKOME_BUILT_IN_PLUGINS` for a local folder of packages). After that they update from the catalog like any plugin, only from Oikome's own entries, never back to the bundled version. File Import and RustFS are part of Oikome, not plugins: Sources always offers them and they cannot be removed; old records are dropped. flomo's package moves too; its import stays in the data center (`crates/oikome-flomo`) until a sandboxed plugin can read a chosen file (P2) | VS Code's `product.json` `builtInExtensions` builds Oikome's own from pinned releases without committing them; one plugin repository with one release process for every plugin. Folders and object storage are what every data center needs, and Obsidian keeps such features as core plugins that ship with the app (https://obsidian.md/help/plugins, read 2026-12-10); a RustFS sandbox plugin could not reach the local network anyway |
+| 2026-12-10 | The repository's community files. `CONTRIBUTING.md` is where people start: talking first, where to start, bug reports, what is unlikely to be merged, using AI tools (allowed; read, run and say so; no unreviewed agent issues or PRs), checks, commits and pull requests. `SECURITY.md` is the security policy: GitHub private reporting, a fix and advisory aimed at within 90 days with no promised reply time, no bounty, safe harbor, what is out of scope, AI-assisted reports reproduced first, plugin problems to oikome-plugins. A bug report issue form. `CHANGELOG.md` in Keep a Changelog 1.1.0 form, with what is in `main` under Unreleased. `AGENT.md` is renamed `AGENTS.md`, with no link left under the old name | What current projects write (CONTRIBUTING: Zed, Tauri, Ghostty, Deno; SECURITY: Tauri, curl, Immich, Deno, Nextcloud, Bitwarden; read 2026-12-10). `AGENTS.md` is the name coding tools read (https://agents.md), and people need a page of their own rather than the agents' protocol. A code of conduct waits for a contact address |
 
 ---
 

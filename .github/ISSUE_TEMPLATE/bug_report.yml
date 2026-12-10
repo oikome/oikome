@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in Oikome doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security problem goes through [SECURITY.md](https://github.com/oikome/oikome/blob/main/SECURITY.md), not here. A problem with a plugin goes to [oikome-plugins](https://github.com/oikome/oikome-plugins/issues/new/choose).
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The Oikome version, or the commit you built.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Web app
+        - Desktop app
+        - Phone app
+        - Command line
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Such as macOS 15.2 on Apple silicon, Windows 11 or iOS 18.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened
+      description: The steps that show the problem, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Errors or logs
+      description: Take your own paths, names, keys and tokens out first.
+      render: text

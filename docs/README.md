@@ -12,6 +12,6 @@
 | [`prototype/`](prototype/prototype.html) | The design folder: the clickable prototype of the apps (`prototype.html`, nine languages in `i18n/`, photos in `lisbon/`) and the design references (`references/`) | — |
 | [`../tests/scenarios/`](../tests/scenarios/README.md) | The complete real-node acceptance workspace and fresh first-run mode, with one-command browser opening and isolated tests | English |
 
-`AGENT.md` at the repository root is the development protocol for contributors and agents.
+`CONTRIBUTING.md` at the repository root is where contributors start; `AGENTS.md` is the detailed development protocol coding agents and maintainers follow.
 
 When a decision changes one of these, update the others in the same change: the architecture for what the node does, the PRD for what people get, the prototype for how it looks. `node docs/prototype/i18n/check.cjs <lang>` checks a translation against `en.js`.

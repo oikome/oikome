@@ -265,7 +265,7 @@ function validPsd() {
 function copyProjectDocs(root) {
   const target = resolve(root, "oikome-docs");
   mkdirSync(target, { recursive: true });
-  copyFileSync(join(REPO, "AGENT.md"), join(target, "AGENT.md"));
+  copyFileSync(join(REPO, "AGENTS.md"), join(target, "AGENTS.md"));
   const copy = (from, to) => {
     for (const entry of readdirSync(from, { withFileTypes: true })) {
       if (entry.isDirectory() && entry.name !== "prototype") copy(join(from, entry.name), join(to, entry.name));

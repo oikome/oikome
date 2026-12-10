@@ -53,11 +53,11 @@ export DYLD_LIBRARY_PATH="$(dirname "$(find "$PWD/target/duckdb-download" -name 
 target/debug/oikome serve --web --web-root apps/web/dist
 ```
 
-Then, in another terminal in the same folder (on macOS, after the same `export`), `target/debug/oikome web open` opens Oikome's web app in your browser. Your data center lives in `~/Oikome` unless you pass `--root`, and it starts with a few examples to explore. [AGENT.md](AGENT.md) has the tests and checks for working on the code.
+Then, in another terminal in the same folder (on macOS, after the same `export`), `target/debug/oikome web open` opens Oikome's web app in your browser. Your data center lives in `~/Oikome` unless you pass `--root`, and it starts with a few examples to explore.
 
 ## Contributing
 
-Issues and pull requests are welcome. [AGENT.md](AGENT.md) has the rules of this repository, for people and coding agents alike.
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how to start, and [SECURITY.md](SECURITY.md) how to report a vulnerability. Coding agents follow [AGENTS.md](AGENTS.md).
 
 ## License
 

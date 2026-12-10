@@ -658,7 +658,7 @@ test("acceptance opens real content, storages and a shared peer", async ({ page 
     // The project's own documents, as a knowledge base: the agent protocol
     // at the top and the design documents in their folder, read in full.
     await page.goto(`${running.base}/collections/oikome-docs`);
-    await expect(page.locator("a.screen-ftile", { hasText: "AGENT.md" })).toBeVisible();
+    await expect(page.locator("a.screen-ftile", { hasText: "AGENTS.md" })).toBeVisible();
     await page.locator(".screen-cover--button", { hasText: "docs" }).click();
     await page.locator("a.screen-ftile").filter({ has: page.getByTitle("architecture.md", { exact: true }) }).click();
     const architecture = page.getByRole("dialog", { name: "architecture.md" });

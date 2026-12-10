@@ -14,7 +14,7 @@
 
 //! oikome-server's integration tests, one module per area, built as one test
 //! binary: each test binary links DuckDB, DataFusion and Lance, so one per
-//! crate keeps builds smaller and faster (AGENT.md §6.2.1).
+//! crate keeps builds smaller and faster (AGENTS.md §6.2.1).
 //! `cargo t --test server -- access_log::` runs one area.
 
 mod common;

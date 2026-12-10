@@ -202,6 +202,11 @@ zip (zip; reading flomo exports and official plugin packages)
   https://github.com/zip-rs/zip2  -  MIT License
   Copyright (c) 2014 Mathijs van de Nes
 
+ureq (ureq; downloading Oikome's own plugins from the plugin repository's
+  release while building, unmodified and only at compile time)
+  https://github.com/algesten/ureq  -  MIT License or Apache License 2.0
+  Copyright (c) 2019 Martin Algesten
+
 calamine (calamine; reading Excel and OpenDocument spreadsheets for analysis)
   https://github.com/tafia/calamine  -  MIT License
   Copyright (c) 2016 Johann Tuffe
@@ -376,8 +381,8 @@ Wasmtime (wasmtime, with Cranelift; the sandbox plugin code runs in, crates/oiko
   https://wasmtime.dev/  -  Apache License 2.0 WITH LLVM-exception
   Copyright The Bytecode Alliance
 
-wit-bindgen and wasm-tools (wit-bindgen in the test plugins and the Notion
-  source guest; wit-component encodes source components during build and test)
+wit-bindgen and wasm-tools (wit-bindgen in the sandbox's test plugins;
+  wit-component encodes their source components in the sandbox's tests)
   https://github.com/bytecodealliance/wit-bindgen, https://github.com/bytecodealliance/wasm-tools
   Apache License 2.0 WITH LLVM-exception OR Apache License 2.0 OR MIT
   Copyright The Bytecode Alliance

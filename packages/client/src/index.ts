@@ -93,8 +93,6 @@ import type {
   PluginRead,
   PluginRef,
   SetPluginNetwork,
-  PluginCatalog,
-  RegistryPluginRef,
   BrowsePlugins,
   CatalogPluginRef,
   PluginBrowse,
@@ -387,8 +385,6 @@ export interface NodeClient {
   listPlugins(): Promise<Plugin[]>;
   inspectPlugin(request: PluginFolder): Promise<Plugin>;
   installPlugin(request: InstallPlugin): Promise<Plugin>;
-  listRegistryPlugins(): Promise<PluginCatalog>;
-  installRegistryPlugin(request: RegistryPluginRef): Promise<Plugin>;
   /** One page of the plugin catalog as last read; never waits on the network. */
   browsePlugins(request: BrowsePlugins): Promise<PluginBrowse>;
   /** Read the plugin catalog now and install the updates that go in by themselves. */
@@ -1064,14 +1060,6 @@ export class HttpClient implements NodeClient {
 
   installPlugin(request: InstallPlugin): Promise<Plugin> {
     return this.#json("install_plugin", request);
-  }
-
-  listRegistryPlugins(): Promise<PluginCatalog> {
-    return this.#json("list_registry_plugins", {});
-  }
-
-  installRegistryPlugin(request: RegistryPluginRef): Promise<Plugin> {
-    return this.#json("install_registry_plugin", request);
   }
 
   browsePlugins(request: BrowsePlugins): Promise<PluginBrowse> {

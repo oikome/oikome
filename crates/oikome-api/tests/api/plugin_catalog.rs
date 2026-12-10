@@ -223,7 +223,11 @@ fn publish(served: &Served, plugins: Vec<Value>, status: Value, downloads: Value
         serde_json::to_vec(&json!({
             "schemaVersion": 2,
             "generatedAt": days_ago(0),
-            "categories": [{ "id": "photos", "names": { "en": "Photos", "zh-Hans": "照片" } }],
+            "categories": [
+                { "id": "photos", "names": { "en": "Photos", "zh-Hans": "照片" } },
+                { "id": "Not Valid", "names": { "en": "Broken" } },
+                { "names": { "en": "No id" } }
+            ],
             "plugins": plugins,
         }))
         .unwrap(),
@@ -255,6 +259,15 @@ fn management(plugin: &Plugin) -> &PluginManagement {
 
 async fn browse(n: &Node, req: BrowsePlugins) -> PluginBrowse {
     n.api.browse_plugins(&OWNER, req).await.unwrap()
+}
+
+/// The catalog's own plugins on a page, without Oikome's built-ins.
+fn catalog_ids(page: &PluginBrowse) -> Vec<&str> {
+    page.plugins
+        .iter()
+        .filter(|plugin| !plugin.built_in)
+        .map(|plugin| plugin.id.as_str())
+        .collect()
 }
 
 fn ids(page: &PluginBrowse) -> Vec<&str> {
@@ -304,6 +317,22 @@ async fn the_catalog_is_kept_and_browsed_offline() {
     // A download that would leave the release once resolved.
     let mut elsewhere = one("elsewhere", "1.0.0");
     elsewhere["download"] = format!("{base}/../elsewhere.zip").into();
+    // Only for a system this isn't.
+    let other_system = match std::env::consts::OS {
+        "macos" => "windows",
+        _ => "macos",
+    };
+    let mut elsewhere_only = one("other-system", "1.0.0");
+    elsewhere_only["platforms"] = json!({ other_system: "stable" });
+    // Fields this Oikome does not know are ignored, not refused.
+    let mut later = listed(
+        "later-fields",
+        false,
+        40,
+        vec![one("later-fields", "1.0.0")],
+    );
+    later["signature"] = "for a later Oikome".into();
+    later["versions"][0]["attestation"] = json!({ "anything": true });
     let mut plugins = vec![
         alpha,
         beta,
@@ -313,6 +342,8 @@ async fn the_catalog_is_kept_and_browsed_offline() {
         listed("bad-card", false, 30, vec![one("bad-card", "1.0.0")]),
         listed("bad-sha", false, 30, vec![bad_sha]),
         listed("elsewhere", false, 30, vec![elsewhere]),
+        listed("other-system", false, 30, vec![elsewhere_only]),
+        later,
         "not an entry".into(),
     ];
     for i in 0..30 {
@@ -330,16 +361,23 @@ async fn the_catalog_is_kept_and_browsed_offline() {
         json!({ "alpha-card": 50, "beta-card": 5, "filler-00": "many" }),
     );
 
-    // Nothing kept yet, and Browse never waits on the network.
+    // Nothing kept yet, and Browse never waits on the network: it offers
+    // Oikome's own plugins, which are never downloaded.
     let empty = browse(&n, BrowsePlugins::default()).await;
-    assert_eq!((empty.total, empty.checked_at_ms), (0, None));
+    assert_eq!(empty.checked_at_ms, None);
+    let own = empty.total;
+    assert!(own > 0);
+    assert!(empty
+        .plugins
+        .iter()
+        .all(|plugin| plugin.built_in && plugin.official && plugin.downloads == 0));
     let checked = n.api.check_plugins(&OWNER, Empty {}).await.unwrap();
     assert_eq!(checked.waiting, 0);
 
     let first = browse(&n, BrowsePlugins::default()).await;
     // Not offered: later Oikome, other interface, no longer maintained,
     // blocked, unreadable.
-    assert_eq!(first.total, 32);
+    assert_eq!(first.total, 33 + own);
     assert_eq!(
         (first.plugins.len(), first.per_page, first.page),
         (24, 24, 1)
@@ -348,7 +386,9 @@ async fn the_catalog_is_kept_and_browsed_offline() {
     assert_eq!(first.plugins[0].version, "1.0.0");
     assert_eq!(first.plugins[0].downloads, 50);
     assert_eq!(first.plugins[0].notes, "What changed in 1.0.0.");
+    assert_eq!(first.categories.len(), 1);
     assert_eq!(first.categories[0].names["zh-Hans"], "照片");
+    assert_eq!(first.plugins[0].min_app_version.as_deref(), Some("0.1.0"));
     assert!(first.checked_at_ms.is_some());
     let second = browse(
         &n,
@@ -358,7 +398,7 @@ async fn the_catalog_is_kept_and_browsed_offline() {
         },
     )
     .await;
-    assert_eq!(second.plugins.len(), 8);
+    assert_eq!(second.plugins.len() as u32, 9 + own);
     let past = browse(
         &n,
         BrowsePlugins {
@@ -367,7 +407,7 @@ async fn the_catalog_is_kept_and_browsed_offline() {
         },
     )
     .await;
-    assert!(past.plugins.is_empty() && past.total == 32);
+    assert!(past.plugins.is_empty() && past.total == 33 + own);
     let large = browse(
         &n,
         BrowsePlugins {
@@ -400,7 +440,8 @@ async fn the_catalog_is_kept_and_browsed_offline() {
         },
     )
     .await;
-    assert_eq!(ids(&official), ["alpha-card"]);
+    assert_eq!(catalog_ids(&official), ["alpha-card"]);
+    assert_eq!(official.total, 1 + own);
     let community = browse(
         &n,
         BrowsePlugins {
@@ -409,7 +450,7 @@ async fn the_catalog_is_kept_and_browsed_offline() {
         },
     )
     .await;
-    assert_eq!(community.total, 31);
+    assert_eq!(community.total, 32);
     let new = browse(
         &n,
         BrowsePlugins {
@@ -427,7 +468,7 @@ async fn the_catalog_is_kept_and_browsed_offline() {
         },
     )
     .await;
-    assert_eq!(previews.total, 0);
+    assert!(catalog_ids(&previews).is_empty());
     let by_name = browse(
         &n,
         BrowsePlugins {
@@ -436,8 +477,10 @@ async fn the_catalog_is_kept_and_browsed_offline() {
         },
     )
     .await;
-    assert_eq!(ids(&by_name)[..2], ["alpha-card", "beta-card"]);
-    assert_eq!(by_name.plugins[2].id, "filler-00");
+    assert_eq!(
+        catalog_ids(&by_name)[..3],
+        ["alpha-card", "beta-card", "filler-00"]
+    );
     let added = browse(
         &n,
         BrowsePlugins {
@@ -448,14 +491,14 @@ async fn the_catalog_is_kept_and_browsed_offline() {
     )
     .await;
     assert_eq!(ids(&added)[0], "alpha-card");
-    assert_eq!(*ids(&added).last().unwrap(), "beta-card");
+    assert_eq!(*catalog_ids(&added).last().unwrap(), "later-fields");
 
     // Offline: the kept catalog is still there.
     server.abort();
     let offline = browse(&n, BrowsePlugins::default()).await;
-    assert_eq!(offline.total, 32);
+    assert_eq!(offline.total, 33 + own);
     assert!(n.api.check_plugins(&OWNER, Empty {}).await.is_err());
-    assert_eq!(browse(&n, BrowsePlugins::default()).await.total, 32);
+    assert_eq!(browse(&n, BrowsePlugins::default()).await.total, 33 + own);
 }
 
 #[tokio::test]
@@ -491,6 +534,11 @@ async fn the_catalog_is_read_when_due() {
     // Read once at start, then not again for 12 hours.
     n.api.check_plugins_when_due().await;
     assert_eq!(served.catalog_reads.load(Ordering::SeqCst), 1);
+    // Read before the owner first looked: Oikome's own plugins still come.
+    let plugins = n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
+    assert!(plugins
+        .iter()
+        .any(|plugin| plugin.id == "photo-memories" && plugin.installed));
     server.abort();
 }
 
@@ -874,10 +922,7 @@ async fn the_block_list_turns_plugins_off_until_it_no_longer_names_them() {
         .await
         .unwrap_err();
     assert_eq!(error.reason.as_deref(), Some("plugin_blocked"));
-    assert!(browse(&n, BrowsePlugins::default())
-        .await
-        .plugins
-        .is_empty());
+    assert!(catalog_ids(&browse(&n, BrowsePlugins::default()).await).is_empty());
 
     // Taken off the list, it is back as the owner had it.
     publish(&served, vec![alpha], no_status(), json!({}));
@@ -968,7 +1013,7 @@ async fn deprecated_and_removed_plugins_keep_working() {
     assert_eq!(management(&gone).state, PluginState::Ready);
     assert!(n.api.plugin_file("gone-card", "index.html").is_some());
     // Neither is offered.
-    assert_eq!(browse(&n, BrowsePlugins::default()).await.total, 0);
+    assert!(catalog_ids(&browse(&n, BrowsePlugins::default()).await).is_empty());
     server.abort();
 }
 

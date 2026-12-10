@@ -1114,6 +1114,18 @@ impl Api {
         })
     }
 
+    /// Oikome's own plugins in this build that run on this computer.
+    pub(crate) fn built_in_plugins() -> Vec<Plugin> {
+        BUILT_IN
+            .iter()
+            .filter_map(|files| {
+                let (_, bytes) = files.iter().find(|(name, _)| *name == MANIFEST)?;
+                read_manifest(bytes, true).ok()
+            })
+            .filter(compatible_here)
+            .collect()
+    }
+
     /// The ids of Oikome's own plugins in this build.
     fn built_in_ids() -> Vec<String> {
         BUILT_IN

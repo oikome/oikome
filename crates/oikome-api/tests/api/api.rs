@@ -3365,6 +3365,44 @@ async fn a_plugin_source_records_its_collection_table_and_capability() {
     assert!(n.catalog.get_space("flomo-export").is_err());
     let registered = n.catalog.get_source("flomo-export").unwrap();
     assert_eq!(registered.target.table.as_deref(), Some("memos"));
+
+    // Its plugin turned off, the source pauses and can't be read now.
+    let switch = |on| PluginSwitch {
+        id: "flomo".into(),
+        on,
+    };
+    let flomo_source = |sources: Vec<SourceSummary>| {
+        sources
+            .into_iter()
+            .find(|s| s.name == "flomo-export")
+            .unwrap()
+    };
+    let before = flomo_source(n.api.list_sources(&OWNER, Empty {}).await.unwrap());
+    assert!(!before.plugin_off);
+    n.api
+        .set_plugin_enabled(&OWNER, switch(false))
+        .await
+        .unwrap();
+    let off = flomo_source(n.api.list_sources(&OWNER, Empty {}).await.unwrap());
+    assert!(off.plugin_off && off.paused);
+    let refused = n
+        .api
+        .pull_source(
+            &OWNER,
+            SourceRef {
+                source: "flomo-export".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.reason.as_deref(), Some("plugin_disabled"));
+    n.api
+        .set_plugin_enabled(&OWNER, switch(true))
+        .await
+        .unwrap();
+    let on = flomo_source(n.api.list_sources(&OWNER, Empty {}).await.unwrap());
+    assert!(!on.plugin_off);
+    assert_eq!(on.paused, before.paused);
 }
 
 /// A source can be paused and resumed; removed, its collection stays, and
@@ -7127,267 +7165,6 @@ async fn an_external_mcp_client_uses_the_same_manifest_driven_setup() {
     );
     let records = std::fs::read_to_string(n.catalog.oikome_dir().join("assistants.json")).unwrap();
     assert!(!records.contains(&connected.token));
-}
-
-#[tokio::test]
-async fn official_registry_packages_are_verified_before_installation() {
-    use sha2::Digest as _;
-    use std::io::Write as _;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let manifest: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/photo-memories/oikome-plugin.json"
-    ))
-    .unwrap();
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    zip.start_file("oikome-plugin.json", options).unwrap();
-    zip.write_all(&serde_json::to_vec(&manifest).unwrap())
-        .unwrap();
-    for (name, bytes) in [
-        (
-            "index.html",
-            &include_bytes!("../../../../plugins/photo-memories/index.html")[..],
-        ),
-        (
-            "main.js",
-            &include_bytes!("../../../../plugins/photo-memories/main.js")[..],
-        ),
-        (
-            "style.css",
-            &include_bytes!("../../../../plugins/photo-memories/style.css")[..],
-        ),
-    ] {
-        zip.start_file(name, options).unwrap();
-        zip.write_all(bytes).unwrap();
-    }
-    let package = zip.finish().unwrap().into_inner();
-    let bad_manifest: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/flomo/oikome-plugin.json"
-    ))
-    .unwrap();
-    let unsupported = match std::env::consts::OS {
-        "macos" => "windows",
-        "windows" | "linux" => "macos",
-        other => panic!("this test needs a supported desktop system, not {other}"),
-    };
-    let mut unsupported_manifest = manifest.clone();
-    unsupported_manifest["id"] = serde_json::Value::String("unsupported-card".into());
-    unsupported_manifest["platforms"] =
-        serde_json::from_str(&format!(r#"{{"{unsupported}":"stable"}}"#)).unwrap();
-    let mut future_manifest = manifest.clone();
-    future_manifest["id"] = serde_json::Value::String("future-card".into());
-    future_manifest["minAppVersion"] = serde_json::Value::String("999.0.0".into());
-    let index = serde_json::to_vec(&serde_json::json!({
-        "schemaVersion": 1,
-        "categories": [{"id": "photos", "names": {"en": "Photos", "zh-Hans": "照片"}}],
-        "plugins": [
-            {
-                "manifest": manifest,
-                "download": format!("http://{address}/photo-memories.zip"),
-                "sha256": format!("{:x}", sha2::Sha256::digest(&package)),
-                "bytes": package.len()
-            },
-            {
-                "manifest": bad_manifest,
-                "download": format!("http://{address}/photo-memories.zip"),
-                "sha256": "0".repeat(64),
-                "bytes": package.len()
-            },
-            {
-                "manifest": unsupported_manifest,
-                "download": format!("http://{address}/photo-memories.zip"),
-                "sha256": "0".repeat(64),
-                "bytes": package.len()
-            },
-            {
-                "manifest": future_manifest,
-                "download": format!("http://{address}/photo-memories.zip"),
-                "sha256": "0".repeat(64),
-                "bytes": package.len()
-            }
-        ]
-    }))
-    .unwrap();
-    let server = tokio::spawn(async move {
-        loop {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                break;
-            };
-            let index = index.clone();
-            let package = package.clone();
-            tokio::spawn(async move {
-                let mut request = Vec::new();
-                let mut buffer = [0u8; 1024];
-                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-                    let Ok(n) = socket.read(&mut buffer).await else {
-                        return;
-                    };
-                    if n == 0 {
-                        return;
-                    }
-                    request.extend_from_slice(&buffer[..n]);
-                }
-                let body = if request.starts_with(b"GET /index.json ") {
-                    index
-                } else if request.starts_with(b"GET /photo-memories.zip ") {
-                    package
-                } else {
-                    let response =
-                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                    let _ = socket.write_all(response).await;
-                    return;
-                };
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = socket.write_all(head.as_bytes()).await;
-                let _ = socket.write_all(&body).await;
-            });
-        }
-    });
-
-    let mut n = node();
-    n.api = n.api.clone().with_registry_endpoints(
-        format!("http://{address}/index.json"),
-        format!("http://{address}/"),
-    );
-    let offered = n.api.list_registry_plugins(&OWNER, Empty {}).await.unwrap();
-    assert_eq!(offered.plugins.len(), 2);
-    assert_eq!(offered.categories[0].names["zh-Hans"], "照片");
-    assert!(offered.plugins[0].plugin.installed);
-    let installed = n
-        .api
-        .install_registry_plugin(
-            &OWNER,
-            RegistryPluginRef {
-                id: "photo-memories".into(),
-                version: "1.0.1".into(),
-            },
-        )
-        .await
-        .unwrap();
-    assert!(installed.installed && installed.collections.is_empty());
-    let page =
-        String::from_utf8(n.api.plugin_file("photo-memories", "index.html").unwrap()).unwrap();
-    assert!(page.contains("/plugins/sdk.js"));
-    let flomo_before = n.api.plugin_file("flomo", "index.html").unwrap();
-    let error = n
-        .api
-        .install_registry_plugin(
-            &OWNER,
-            RegistryPluginRef {
-                id: "flomo".into(),
-                version: "1.0.1".into(),
-            },
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.reason.as_deref(), Some("plugin_registry_checksum"));
-    assert_eq!(
-        n.api.plugin_file("flomo", "index.html").unwrap(),
-        flomo_before
-    );
-    server.abort();
-}
-
-#[tokio::test]
-async fn the_official_registry_skips_what_this_oikome_cannot_read() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let readable: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/photo-memories/oikome-plugin.json"
-    ))
-    .unwrap();
-    // Written for a later Oikome: a manifest field this one does not know.
-    let mut later = readable.clone();
-    later["id"] = "later-card".into();
-    later["laterField"] = serde_json::json!({ "anything": true });
-    let entry = |manifest: &serde_json::Value| {
-        serde_json::json!({
-            "manifest": manifest,
-            "download": format!("http://{address}/package.zip"),
-            "sha256": "0".repeat(64),
-            "bytes": 1
-        })
-    };
-    // An entry field this Oikome does not know is ignored, not refused.
-    let mut with_later_field = entry(&readable);
-    with_later_field["signature"] = "for a later Oikome".into();
-    let mut off_prefix = entry(&readable);
-    off_prefix["download"] = "https://example.com/elsewhere.zip".into();
-    let index = serde_json::to_vec(&serde_json::json!({
-        "schemaVersion": 1,
-        "generatedAt": "2026-12-03T00:00:00Z",
-        "categories": [
-            { "id": "finance", "names": { "en": "Finance" }, "icon": "chart" },
-            { "id": "Not Valid", "names": { "en": "Broken" } },
-            { "names": { "en": "No id" } }
-        ],
-        "plugins": [
-            with_later_field,
-            entry(&later),
-            off_prefix,
-            entry(&readable),
-            "not an entry"
-        ]
-    }))
-    .unwrap();
-    let server = tokio::spawn(async move {
-        loop {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                break;
-            };
-            let index = index.clone();
-            tokio::spawn(async move {
-                let mut request = Vec::new();
-                let mut buffer = [0u8; 1024];
-                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-                    let Ok(n) = socket.read(&mut buffer).await else {
-                        return;
-                    };
-                    if n == 0 {
-                        return;
-                    }
-                    request.extend_from_slice(&buffer[..n]);
-                }
-                if !request.starts_with(b"GET /index.json ") {
-                    let response =
-                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                    let _ = socket.write_all(response).await;
-                    return;
-                }
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    index.len()
-                );
-                let _ = socket.write_all(head.as_bytes()).await;
-                let _ = socket.write_all(&index).await;
-            });
-        }
-    });
-
-    let mut n = node();
-    n.api = n.api.clone().with_registry_endpoints(
-        format!("http://{address}/index.json"),
-        format!("http://{address}/"),
-    );
-    let offered = n.api.list_registry_plugins(&OWNER, Empty {}).await.unwrap();
-    let ids: Vec<&str> = offered
-        .plugins
-        .iter()
-        .map(|p| p.plugin.id.as_str())
-        .collect();
-    assert_eq!(ids, ["photo-memories"]);
-    let categories: Vec<&str> = offered.categories.iter().map(|c| c.id.as_str()).collect();
-    assert_eq!(categories, ["finance"]);
-    server.abort();
 }
 
 #[tokio::test]

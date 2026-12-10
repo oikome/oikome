@@ -1777,6 +1777,10 @@ pub struct SourceSummary {
     /// This source cannot sync until its plugin's network declaration is allowed.
     #[serde(default)]
     pub network_required: bool,
+    /// Its plugin does not run (turned off, blocked or not compatible), so it
+    /// does not sync.
+    #[serde(default)]
+    pub plugin_off: bool,
     /// When it was last read.
     pub pulled_at_ms: Option<u64>,
     /// The last read failed: when, and why.
@@ -3435,16 +3439,6 @@ pub struct InstallPlugin {
     pub path: Option<String>,
 }
 
-/// One official package in the independent plugin repository's release index.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct RegistryPlugin {
-    pub plugin: Plugin,
-    pub download: String,
-    pub sha256: String,
-    pub bytes: u64,
-}
-
 /// A category maintained by the independent plugin repository. `names` is
 /// keyed by BCP 47 language tag and includes `en`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -3452,23 +3446,6 @@ pub struct RegistryPlugin {
 pub struct PluginCategory {
     pub id: String,
     pub names: std::collections::BTreeMap<String, String>,
-}
-
-/// The official plugin catalog: packages and the categories they use.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct PluginCatalog {
-    pub plugins: Vec<RegistryPlugin>,
-    pub categories: Vec<PluginCategory>,
-}
-
-/// `install_registry_plugin`: an exact official catalog version to download,
-/// verify and install through the ordinary package lifecycle.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct RegistryPluginRef {
-    pub id: String,
-    pub version: String,
 }
 
 /// What a plugin offers, as Browse filters it.
@@ -3568,6 +3545,10 @@ pub struct CatalogPlugin {
     pub listed_at_ms: u64,
     pub updated_at_ms: u64,
     pub version: String,
+    /// The oldest Oikome that version needs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub min_app_version: Option<String>,
     /// That version's release notes.
     pub notes: String,
     pub bytes: u64,
@@ -3576,6 +3557,9 @@ pub struct CatalogPlugin {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub installed_version: Option<String>,
+    /// Comes with Oikome: added from Oikome itself and updated with it.
+    #[serde(default)]
+    pub built_in: bool,
 }
 
 /// One page of the catalog.

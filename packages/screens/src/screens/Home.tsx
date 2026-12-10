@@ -402,6 +402,16 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     }
     if (id.startsWith("plugin:")) {
       const found = pluginCards.find(({ choice }) => choice.id === id);
+      // A plugin turned off keeps its place, its card saying why.
+      if (found && found.plugin.management && found.plugin.management.state !== "ready") {
+        return (
+          <Panel title={found.card.name}>
+            <p className="screen-panel__empty">
+              {s.pluginOffCard} <Link to="/plugins">{strings.sources.openPlugins}</Link>
+            </p>
+          </Panel>
+        );
+      }
       if (found) return <PluginCard plugin={found.plugin} card={found.card} />;
     } else {
       const space = spaceOf(id);

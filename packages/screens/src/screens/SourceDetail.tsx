@@ -192,7 +192,7 @@ export function SourceDetail({ name }: { name: string }) {
         <Button
           variant="primary"
           icon="sync"
-          disabled={sync.busy || running || source.networkRequired}
+          disabled={sync.busy || running || source.networkRequired || source.pluginOff}
           spinning={sync.busy}
           onClick={async () => {
             const done = await sync.run(() => client.pullSource({ source: source.name }));
@@ -207,7 +207,15 @@ export function SourceDetail({ name }: { name: string }) {
       </ScreenHeader>
       {sync.error && <ErrorText>{sync.error}</ErrorText>}
 
-      {source.networkRequired && (
+      {source.pluginOff && (
+        <Banner
+          title={s.pluginOffTitle}
+          body={s.pluginOffBody}
+          action={<Button onClick={() => navigate("/plugins")}>{s.openPlugins}</Button>}
+        />
+      )}
+
+      {source.networkRequired && !source.pluginOff && (
         <Banner
           title={strings.plugins.network.sourceRequired("Notion")}
           body={strings.plugins.network.sourceRequiredBody}

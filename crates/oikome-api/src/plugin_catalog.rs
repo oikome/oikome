@@ -111,6 +111,72 @@ struct Version {
     bytes: u64,
 }
 
+impl Listed {
+    /// One of Oikome's own plugins that the catalog doesn't list, so one
+    /// removed can be added back from Browse. It comes with Oikome: nothing
+    /// is downloaded, and the catalog's dates and counts don't apply.
+    fn built_in(plugin: Plugin) -> Self {
+        let capabilities = &plugin.capabilities;
+        let kinds = [
+            (!capabilities.cards.is_empty(), PluginKind::Cards),
+            (!capabilities.sources.is_empty(), PluginKind::Sources),
+            (!capabilities.preview.is_empty(), PluginKind::Preview),
+            (!capabilities.mcp_clients.is_empty(), PluginKind::McpClients),
+        ]
+        .into_iter()
+        .filter_map(|(has, kind)| has.then_some(kind))
+        .collect();
+        let translations = plugin
+            .translations
+            .iter()
+            .map(|(language, text)| {
+                let text = CatalogPluginText {
+                    name: text.name.clone(),
+                    description: text.description.clone(),
+                    reads: None,
+                };
+                (language.clone(), text)
+            })
+            .collect();
+        let version = Version {
+            version: plugin.version.clone(),
+            min_app_version: plugin.min_app_version.clone(),
+            manifest_version: plugin.manifest_version.unwrap_or(1),
+            platforms: plugin.platforms.clone(),
+            domains: plugin
+                .network
+                .as_ref()
+                .map(|network| network.domains.clone())
+                .unwrap_or_default(),
+            notes: String::new(),
+            published_at_ms: 0,
+            download: String::new(),
+            sha256: String::new(),
+            bytes: 0,
+        };
+        Listed {
+            reads: capabilities
+                .cards
+                .iter()
+                .map(|card| card.reads.clone())
+                .collect(),
+            id: plugin.id,
+            name: plugin.name,
+            by: plugin.by,
+            description: plugin.description,
+            category: plugin.category,
+            tags: plugin.tags,
+            kinds,
+            official: true,
+            source: String::new(),
+            translations,
+            listed_at_ms: 0,
+            updated_at_ms: 0,
+            versions: vec![version],
+        }
+    }
+}
+
 /// An entry of `status.json`.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -730,6 +796,12 @@ impl Api {
     /// Turn blocked catalog plugins off, and back to the owner's choice
     /// once the list no longer names them.
     fn apply_block_list(&self, kept: &Kept) -> Result<(), ApiError> {
+        // Nothing installed yet: writing the record now would make a new
+        // data center look like an old one, and Oikome's own plugins would
+        // never be installed.
+        if !self.plugins_path().exists() {
+            return Ok(());
+        }
         let newly = self.change_private(&self.plugins_path(), |all: &mut Vec<Installed>| {
             let mut newly = Vec::new();
             for record in all.iter_mut() {
@@ -862,24 +934,39 @@ impl Api {
             .collect();
         let new_since = now_ms().saturating_sub(NEW_FOR_MS);
         let publisher = req.publisher.unwrap_or_default();
+        // Oikome's own plugins are offered whether or not the catalog lists
+        // them; added from Oikome itself, they are never downloaded.
+        let built_ins = Self::built_in_plugins();
+        let own: Vec<Listed> = built_ins
+            .iter()
+            .filter(|plugin| !kept.plugins.iter().any(|listed| listed.id == plugin.id))
+            .cloned()
+            .map(Listed::built_in)
+            .collect();
         let mut found: Vec<(&Listed, &Version)> = kept
             .plugins
             .iter()
             .filter(|plugin| kept.offered(plugin))
-            .filter(|plugin| req.kind.is_none_or(|kind| plugin.kinds.contains(&kind)))
-            .filter(|plugin| {
+            .filter_map(|plugin| Some((plugin, kept.installable(plugin)?)))
+            .chain(
+                own.iter()
+                    .filter_map(|plugin| Some((plugin, plugin.versions.first()?))),
+            )
+            .filter(|(plugin, _)| req.kind.is_none_or(|kind| plugin.kinds.contains(&kind)))
+            .filter(|(plugin, _)| {
                 req.category
                     .as_deref()
                     .is_none_or(|category| plugin.category.as_deref() == Some(category))
             })
-            .filter(|plugin| match publisher {
+            .filter(|(plugin, _)| match publisher {
                 PluginPublisher::All => true,
                 PluginPublisher::Oikome => plugin.official,
                 PluginPublisher::Community => !plugin.official,
             })
-            .filter(|plugin| !req.new_only.unwrap_or(false) || plugin.listed_at_ms >= new_since)
-            .filter(|plugin| matches(plugin, &words))
-            .filter_map(|plugin| Some((plugin, kept.installable(plugin)?)))
+            .filter(|(plugin, _)| {
+                !req.new_only.unwrap_or(false) || plugin.listed_at_ms >= new_since
+            })
+            .filter(|(plugin, _)| matches(plugin, &words))
             .collect();
         let downloads = |plugin: &Listed| kept.downloads.get(&plugin.id).copied().unwrap_or(0);
         let name = |plugin: &Listed| (plugin.name.to_lowercase(), plugin.id.clone());
@@ -926,10 +1013,12 @@ impl Api {
                     listed_at_ms: plugin.listed_at_ms,
                     updated_at_ms: plugin.updated_at_ms,
                     version: version.version.clone(),
+                    min_app_version: version.min_app_version.clone(),
                     notes: version.notes.clone(),
                     bytes: version.bytes,
                     translations: plugin.translations.clone(),
                     installed_version: installed.get(&plugin.id).cloned(),
+                    built_in: built_ins.iter().any(|own| own.id == plugin.id),
                 }
             })
             .collect();

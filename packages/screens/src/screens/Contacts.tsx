@@ -32,7 +32,7 @@ import type { Contact, Group, GroupShare, NodeInfo, Share, SpaceSummary } from "
 import type { Describe } from "../data";
 import { asSentence, useAction, useClient, useLoad } from "../data";
 import { fullId, shortId } from "../format";
-import { ScreenHeader } from "../parts";
+import { Pager, ScreenHeader } from "../parts";
 import { Link } from "../router";
 import { strings } from "../strings";
 
@@ -376,24 +376,8 @@ function ContactsBody({
           );
         })}
       </ul>
-      {search && matching.length > PAGE && (
-        <div className="screen-pager screen-contacts__pager">
-          <span className="screen-muted">
-            {s.invitesRange(offset + 1, Math.min(offset + PAGE, matching.length), matching.length)}
-          </span>
-          <span>
-            <Button variant="quiet" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
-              {strings.collections.previous}
-            </Button>
-            <Button
-              variant="quiet"
-              disabled={offset + PAGE >= matching.length}
-              onClick={() => setOffset(offset + PAGE)}
-            >
-              {strings.collections.next}
-            </Button>
-          </span>
-        </div>
+      {search && (
+        <Pager className="screen-contacts__pager" offset={offset} size={PAGE} total={matching.length} onPage={setOffset} />
       )}
     </>
   );

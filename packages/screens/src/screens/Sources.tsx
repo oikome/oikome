@@ -66,7 +66,7 @@ export function placeName(place: string): string {
 
 /** How a source is doing, in one word and a glyph. */
 export function statusOf(source: SourceSummary): { kind: "ok" | "bad" | "idle" | "off"; label: string } {
-  if (source.networkRequired) return { kind: "off", label: s.paused };
+  if (source.pluginOff || source.networkRequired) return { kind: "off", label: s.paused };
   if (source.notion?.progress) return { kind: "idle", label: s.syncing };
   if (source.paused) return { kind: "off", label: s.paused };
   if (source.failedAtMs != null) return { kind: "bad", label: s.failed };
@@ -76,7 +76,7 @@ export function statusOf(source: SourceSummary): { kind: "ok" | "bad" | "idle" |
 
 /** When it was last read (or failed). */
 export function lastText(source: SourceSummary): string {
-  if (source.networkRequired) return s.pausedNext;
+  if (source.pluginOff || source.networkRequired) return s.pausedNext;
   if (source.notion?.progress) return s.syncing;
   if (source.failedAtMs != null && !source.paused) return s.failedAgo(since(source.failedAtMs));
   return source.pulledAtMs != null ? since(source.pulledAtMs) : "—";
@@ -167,7 +167,12 @@ function Row({
               {s.kinds[source.kind]} → <Link to={`/collections/${encodeURIComponent(source.space)}`}>{source.space}</Link>
             </span>
             {failed && source.failure && <span className="screen-source__failure">{source.failure}</span>}
-            {source.networkRequired && (
+            {source.pluginOff && (
+              <span className="screen-source__failure">
+                {s.pluginOff} <Link to="/plugins">{s.openPlugins}</Link>
+              </span>
+            )}
+            {source.networkRequired && !source.pluginOff && (
               <span className="screen-source__failure">
                 {strings.plugins.network.sourceRequired("Notion")} <AllowNotionNetwork source={source.name} onAllowed={onChange} />
               </span>
@@ -190,7 +195,7 @@ function Row({
         <IconButton
           icon="sync"
           label={s.syncNowFor(placeName(source.place))}
-          disabled={sync.busy || Boolean(source.notion?.progress) || source.networkRequired}
+          disabled={sync.busy || Boolean(source.notion?.progress) || source.networkRequired || source.pluginOff}
           spinning={sync.busy}
           onClick={async () => {
             const done = await sync.run(() => client.pullSource({ source: source.name }));

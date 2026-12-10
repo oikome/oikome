@@ -177,6 +177,87 @@ export function BackLink({
   );
 }
 
+/**
+ * The page numbers a pager shows: the first and the last, the current one
+ * and its neighbors, with `null` for each run left out ("1 2 3 … 13").
+ */
+export function pageNumbers(current: number, count: number): (number | null)[] {
+  if (count <= 7) return Array.from({ length: count }, (_, i) => i + 1);
+  const shown = new Set([1, count, current - 1, current, current + 1]);
+  // Near either end, five in a row there, so the run is never one number long.
+  if (current <= 4) [2, 3, 4, 5].forEach((page) => shown.add(page));
+  if (current >= count - 3) [count - 4, count - 3, count - 2, count - 1].forEach((page) => shown.add(page));
+  const pages = [...shown].filter((page) => page >= 1 && page <= count).sort((a, b) => a - b);
+  const out: (number | null)[] = [];
+  pages.forEach((page, i) => {
+    const before = pages[i - 1];
+    if (before !== undefined && page - before === 2) out.push(page - 1);
+    else if (before !== undefined && page - before > 2) out.push(null);
+    out.push(page);
+  });
+  return out;
+}
+
+/**
+ * Pages of a list whose length is known, the one pager every such list
+ * shares: "1–24 of 312" at the start, "Previous 1 2 3 … 13 Next" at the end.
+ * Nothing when everything fits on one page.
+ */
+export function Pager({
+  offset,
+  size,
+  total,
+  busy,
+  onPage,
+  className,
+}: {
+  /** Where the page shown starts, from 0. */
+  offset: number;
+  size: number;
+  total: number;
+  busy?: boolean;
+  /** Go to the page that starts at `offset`. */
+  onPage: (offset: number) => void;
+  className?: string;
+}) {
+  if (total <= size) return null;
+  const current = Math.floor(offset / size) + 1;
+  const count = Math.ceil(total / size);
+  const go = (page: number) => onPage((page - 1) * size);
+  return (
+    <nav className={["screen-pager", className].filter(Boolean).join(" ")} aria-label={strings.common.pages}>
+      <span className="screen-muted">{strings.common.range(offset + 1, Math.min(offset + size, total), total)}</span>
+      <span className="screen-pager__pages">
+        <Button variant="quiet" disabled={busy || current === 1} onClick={() => go(current - 1)}>
+          {strings.collections.previous}
+        </Button>
+        {pageNumbers(current, count).map((page, i) =>
+          page === null ? (
+            <span key={`gap-${i}`} className="screen-pager__gap" aria-hidden="true">
+              …
+            </span>
+          ) : (
+            <button
+              key={page}
+              type="button"
+              className="screen-pager__page"
+              aria-label={strings.common.page(page)}
+              aria-current={page === current ? "page" : undefined}
+              disabled={busy}
+              onClick={() => page !== current && go(page)}
+            >
+              {page}
+            </button>
+          ),
+        )}
+        <Button variant="quiet" disabled={busy || current === count} onClick={() => go(current + 1)}>
+          {strings.collections.next}
+        </Button>
+      </span>
+    </nav>
+  );
+}
+
 /** A value of a column as text; dates and times the way people write them. */
 export function show(field: Field, value: unknown): string | null {
   if (value === null || value === undefined) return null;

@@ -449,6 +449,11 @@ paused: boolean,
  */
 networkRequired: boolean,
 /**
+ * Its plugin does not run (turned off, blocked or not compatible), so it
+ * does not sync.
+ */
+pluginOff: boolean,
+/**
  * When it was last read.
  */
 pulledAtMs: number | null,
@@ -2893,26 +2898,10 @@ export type PluginCapabilityText = { name?: string, reads?: string, };
 export type InstallPlugin = { builtIn?: string, path?: string, };
 
 /**
- * One official package in the independent plugin repository's release index.
- */
-export type RegistryPlugin = { plugin: Plugin, download: string, sha256: string, bytes: number, };
-
-/**
  * A category maintained by the independent plugin repository. `names` is
  * keyed by BCP 47 language tag and includes `en`.
  */
 export type PluginCategory = { id: string, names: { [key in string]: string }, };
-
-/**
- * The official plugin catalog: packages and the categories they use.
- */
-export type PluginCatalog = { plugins: Array<RegistryPlugin>, categories: Array<PluginCategory>, };
-
-/**
- * `install_registry_plugin`: an exact official catalog version to download,
- * verify and install through the ordinary package lifecycle.
- */
-export type RegistryPluginRef = { id: string, version: string, };
 
 /**
  * Where an installed plugin came from.
@@ -3044,13 +3033,21 @@ official: boolean,
  */
 source: string, downloads: number, listedAtMs: number, updatedAtMs: number, version: string,
 /**
+ * The oldest Oikome that version needs.
+ */
+minAppVersion?: string,
+/**
  * That version's release notes.
  */
 notes: string, bytes: number, translations: { [key in string]: CatalogPluginText },
 /**
  * The version installed here, if it is.
  */
-installedVersion?: string, };
+installedVersion?: string,
+/**
+ * Comes with Oikome: added from Oikome itself and updated with it.
+ */
+builtIn: boolean, };
 
 /**
  * One page of the catalog.

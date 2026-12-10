@@ -483,17 +483,6 @@ impl Api {
         self
     }
 
-    /// Use another official-catalog endpoint pair in an integration test.
-    #[doc(hidden)]
-    pub fn with_registry_endpoints(mut self, index: String, download_prefix: String) -> Self {
-        self.registry = registry::Endpoints {
-            index,
-            catalog: None,
-            download_prefix,
-        };
-        self
-    }
-
     /// Read the plugin catalog (`catalog.json`, with `downloads.json` and
     /// `status.json` beside it) from elsewhere in an integration test.
     #[doc(hidden)]

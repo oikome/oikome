@@ -65,10 +65,10 @@ use oikome_api::{
     ListAccess, ListInvites, ListShares, NewDevicePairing, NewNotionSource, NewPublicShare,
     NewSource, NewSpace, NewStorage, NodeName, NotionSearch, PauseSource, PluginCollections,
     PluginFolder, PluginRead, PluginRef, PublicAuthRequest, PublicAuthVerification, PublicFileRef,
-    PublicQuery, PublicShareRef, ReadFileRows, ReadRow, ReadRows, RegistryPluginRef, RestoreBackup,
-    Rows, RunSql, Search, SetAnalysisField, SetAnalysisType, SetLending, SetPluginNetwork,
-    SetSourceEvery, ShareRef, ShareSpace, SourceRef, SpaceRef, SqlResult, StorageRef,
-    UpdateNotionSource, UseBorrowed, PLUGIN_SDK,
+    PublicQuery, PublicShareRef, ReadFileRows, ReadRow, ReadRows, RestoreBackup, Rows, RunSql,
+    Search, SetAnalysisField, SetAnalysisType, SetLending, SetPluginNetwork, SetSourceEvery,
+    ShareRef, ShareSpace, SourceRef, SpaceRef, SqlResult, StorageRef, UpdateNotionSource,
+    UseBorrowed, PLUGIN_SDK,
 };
 use oikome_api::{
     AnalysisChart, AnalysisValues, AnalysisViewRef, RemoveAnalysisView, SaveAnalysisView,
@@ -595,8 +595,6 @@ impl WebState {
             "list_plugins" => json_op!(list_plugins, Empty),
             "inspect_plugin" => json_op!(inspect_plugin, PluginFolder),
             "install_plugin" => json_op!(install_plugin, InstallPlugin),
-            "list_registry_plugins" => json_op!(list_registry_plugins, Empty),
-            "install_registry_plugin" => json_op!(install_registry_plugin, RegistryPluginRef),
             "browse_plugins" => json_op!(browse_plugins, BrowsePlugins),
             "check_plugins" => json_op!(check_plugins, Empty),
             "install_catalog_plugin" => json_op!(install_catalog_plugin, CatalogPluginRef),

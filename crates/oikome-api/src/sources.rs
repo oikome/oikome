@@ -92,6 +92,7 @@ fn summary(
         every_secs: def.every_secs,
         paused: def.paused,
         network_required: false,
+        plugin_off: false,
         pulled_at_ms,
         failed_at_ms: def.failure.as_ref().map(|f| f.at_ms),
         failure: def.failure.as_ref().map(|f| f.message.clone()),
@@ -369,9 +370,15 @@ impl Api {
                 None
             };
             let network_required = session.network_required(&def).unwrap_or(true);
+            let plugin_off = def
+                .target
+                .plugin
+                .as_deref()
+                .is_some_and(|plugin| !session.plugin_runs(plugin).unwrap_or(true));
             let mut summary = summary(&def, &config, pulled, notion);
             summary.network_required = network_required;
-            summary.paused |= network_required;
+            summary.plugin_off = plugin_off;
+            summary.paused |= network_required || plugin_off;
             out.push(SourceSummary {
                 progress,
                 ..summary
@@ -834,6 +841,11 @@ impl Api {
         caller.require_owner()?;
         self.refresh()?;
         let def = self.catalog.get_source(&req.source)?;
+        if let Some(plugin) = def.target.plugin.as_deref() {
+            if !self.session(None).plugin_runs(plugin)? {
+                return Err(SessionError::PluginDisabled(plugin.to_string()).into());
+            }
+        }
         if self.session(None).network_required(&def)? {
             return Err(SessionError::PluginNetworkRequired(
                 def.target.plugin.clone().unwrap_or_default(),

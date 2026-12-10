@@ -24,6 +24,16 @@ export const enGB: Strings = overlay(en, {
     invite_other: "This invite is for another data centre; ask them to share with your ID, from Settings.",
     backup_other_key: "The backups in that folder were made by another data centre. Choose another folder.",
     backup_key_needed: "This data centre's identity does not open these backups. Enter its recovery key to open them.",
+    plugin_catalog_off: "This data centre doesn't read the plugin catalogue.",
+    plugin_registry_unavailable: "The plugin catalogue couldn't be reached. Check the internet connection and try again.",
+    plugin_catalog_invalid: "The plugin catalogue sent something Oikome can't use. Try again later.",
+    plugin_registry_checksum: "The downloaded plugin doesn't match the catalogue, so it wasn't added. Try again later.",
+    plugin_catalog_version_unknown: "That version is no longer in the plugin catalogue. Check for updates and try again.",
+  },
+  plugins: {
+    stateRemoved: "Removed from the Catalogue",
+    folderUpdates: "Added from a folder, so it isn't updated from the catalogue.",
+    catalogNotRead: "The plugin catalogue hasn't been read yet. Check Now reads it.",
   },
   mobile: {
     welcomeBody: "See the data centre at home: Home, collections, files and search, without changing anything.",

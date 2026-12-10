@@ -40,7 +40,7 @@ import { toastReach, useReachPrompt } from "../reach";
 import type { ReachFor } from "../reach";
 import { ago, dateFromSeconds } from "../format";
 import { INVITES_ARRIVED, invitesHandled } from "../invites";
-import { ScreenHeader } from "../parts";
+import { Pager, ScreenHeader } from "../parts";
 import { navigate } from "../router";
 import { strings } from "../strings";
 import { InviteStack } from "./Invites";
@@ -922,29 +922,7 @@ function GroupShareRows({
                   );
                 })}
               </ul>
-              {matching.length > MEMBERS_PAGE && (
-                <div className="screen-pager">
-                  <span className="screen-muted">
-                    {s.invitesRange(offset + 1, Math.min(offset + MEMBERS_PAGE, matching.length), matching.length)}
-                  </span>
-                  <span>
-                    <Button
-                      variant="quiet"
-                      disabled={offset === 0}
-                      onClick={() => setOffset(Math.max(0, offset - MEMBERS_PAGE))}
-                    >
-                      {strings.collections.previous}
-                    </Button>
-                    <Button
-                      variant="quiet"
-                      disabled={offset + MEMBERS_PAGE >= matching.length}
-                      onClick={() => setOffset(offset + MEMBERS_PAGE)}
-                    >
-                      {strings.collections.next}
-                    </Button>
-                  </span>
-                </div>
-              )}
+              <Pager offset={offset} size={MEMBERS_PAGE} total={matching.length} onPage={setOffset} />
               {stop.error && <ErrorText>{stop.error}</ErrorText>}
             </div>
           </td>

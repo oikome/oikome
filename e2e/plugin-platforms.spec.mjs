@@ -14,7 +14,7 @@ import { BIN, ENV } from "./node.mjs";
 const WEB_ROOT = fileURLToPath(new URL("../apps/web/dist", import.meta.url));
 let root;
 let server;
-let registry;
+let catalog;
 let base;
 let page;
 
@@ -37,37 +37,68 @@ test.beforeAll(async ({ browser }) => {
   expect(existsSync(BIN), `${BIN} (cargo node)`).toBe(true);
   expect(existsSync(join(WEB_ROOT, "index.html")), "build apps/web first (npm run build)").toBe(true);
   const platform = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
-  const registryManifest = {
-    id: "registry-stable",
-    name: "Registry Stable",
-    by: "Oikome",
-    version: "1.0.0",
-    minAppVersion: "0.1.0",
-    platforms: { [platform]: "stable" },
-    capabilities: { cards: [{ id: "card", name: "Registry Stable", reads: "Anything", shape: "any", width: 4, height: 200, entry: "index.html" }] },
-  };
-  registry = http.createServer((request, response) => {
-    if (request.url !== "/index.json") {
+  // A catalog with one plugin for this system and one only for another;
+  // neither is added, so their packages are never fetched.
+  let files = {};
+  catalog = http.createServer((request, response) => {
+    if (!files[request.url]) {
       response.statusCode = 404;
       response.end();
       return;
     }
     response.setHeader("content-type", "application/json");
-    response.end(JSON.stringify({
-      schemaVersion: 1,
-      categories: [],
-      plugins: [{ manifest: registryManifest, download: `${registryBase}/registry-stable.zip`, sha256: "0".repeat(64), bytes: 1 }],
-    }));
+    response.end(JSON.stringify(files[request.url]));
   });
-  await new Promise((resolve) => registry.listen(0, "127.0.0.1", resolve));
-  const registryBase = `http://127.0.0.1:${registry.address().port}`;
+  await new Promise((resolve) => catalog.listen(0, "127.0.0.1", resolve));
+  const catalogBase = `http://127.0.0.1:${catalog.address().port}`;
+  const other = platform === "linux" ? "windows" : "linux";
+  const now = new Date().toISOString();
+  const listed = (id, name, platforms) => ({
+    id,
+    name,
+    by: "Oikome",
+    description: `${name}, for the platform test.`,
+    category: "photos",
+    tags: [],
+    kinds: ["cards"],
+    reads: ["Anything"],
+    official: true,
+    source: `https://github.com/oikome/oikome-plugins/tree/main/packages/${id}`,
+    translations: {},
+    listedAt: now,
+    updatedAt: now,
+    versions: [{
+      version: "1.0.0",
+      minAppVersion: "0.1.0",
+      platforms,
+      domains: [],
+      notes: "",
+      publishedAt: now,
+      download: `${catalogBase}/${id}-1.0.0.zip`,
+      sha256: "0".repeat(64),
+      bytes: 1,
+    }],
+  });
+  files = {
+    "/catalog.json": {
+      schemaVersion: 2,
+      generatedAt: now,
+      categories: [{ id: "photos", names: { en: "Photos" } }],
+      plugins: [
+        listed("catalog-stable", "Catalog Stable", { [platform]: "stable" }),
+        listed("other-system", "Other System", { [other]: "stable" }),
+      ],
+    },
+    "/status.json": { deprecated: [], removed: [], blocked: [] },
+    "/downloads.json": { downloads: { "catalog-stable": 42 } },
+  };
   root = mkdtempSync(join(tmpdir(), "oikome-plugin-platforms-"));
   server = spawn(BIN, [
     "--root", root, "serve", "--listen", "127.0.0.1:0", "--p2p-listen", "/ip4/127.0.0.1/tcp/0",
     "--no-mdns", "--no-port-mapping", "--web", "--web-listen", "127.0.0.1:0", "--web-root", WEB_ROOT,
   ], {
     stdio: ["ignore", "inherit", "inherit"],
-    env: { ...ENV, OIKOME_PLUGIN_REGISTRY_INDEX: `${registryBase}/index.json`, OIKOME_PLUGIN_DOWNLOAD_PREFIX: `${registryBase}/` },
+    env: { ...ENV, OIKOME_PLUGIN_CATALOG: `${catalogBase}/catalog.json`, OIKOME_PLUGIN_DOWNLOAD_PREFIX: `${catalogBase}/` },
   });
   for (let i = 0; !existsSync(join(root, ".oikome", "web", "login")); i++) {
     if (i === 200 || server.exitCode !== null) throw new Error("the node did not start its web app");
@@ -76,12 +107,13 @@ test.beforeAll(async ({ browser }) => {
   base = new URL(loginLink()).origin;
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   page = await context.newPage();
+  page.on("pageerror", (e) => console.error(`[page] ${e.message}`));
 });
 
 test.afterAll(async () => {
   await page?.context().close();
   server?.kill();
-  registry?.close();
+  catalog?.close();
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
@@ -138,5 +170,25 @@ test("a folder plugin shows Beta only on its Plugins entry", async ({}, testInfo
     await expect(page.getByRole("dialog", { name: "Add a Card" }).getByText("Beta", { exact: true })).toHaveCount(0);
   } finally {
     rmSync(packages, { recursive: true, force: true });
+  }
+});
+
+test("Browse offers only the catalog's plugins that run on this system", async ({}, testInfo) => {
+  expect((await api("check_plugins")).waiting).toBe(0);
+  await page.goto(`${base}/plugins?tab=browse`);
+  const stable = page.locator(".screen-catalog-card", { hasText: "Catalog Stable" }).first();
+  await expect(stable).toContainText("42 downloads");
+  await expect(page.locator(".screen-catalog-card", { hasText: "Other System" })).toHaveCount(0);
+  for (const theme of ["ink", "bold"]) {
+    await page.evaluate((theme) => localStorage.setItem("oikome.theme", theme), theme);
+    await page.reload();
+    await expect(stable).toBeVisible();
+    expect(await page.evaluate(auditContrast), `${theme} Browse desktop contrast`).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`browse-${theme}-desktop.png`), fullPage: true, animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(auditContrast), `${theme} Browse phone contrast`).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`browse-${theme}-phone.png`), fullPage: true, animations: "disabled" });
+    await page.setViewportSize({ width: 1280, height: 800 });
   }
 });

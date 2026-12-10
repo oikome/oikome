@@ -36,7 +36,7 @@ oikome-engine-sqlite = { path = "../oikome-engine-sqlite", optional = true }
 oikome-federation = { path = "../oikome-federation" }
 oikome-identity = { path = "../oikome-identity" }
 oikome-network = { path = "../oikome-network" }
-oikome-plugin-flomo = { path = "../../plugins/flomo/connector" }
+oikome-flomo = { path = "../oikome-flomo" }
 oikome-semantic = { path = "../oikome-semantic" }
 oikome-sandbox = { path = "../oikome-sandbox" }
 oikome-storage = { path = "../oikome-storage" }
@@ -90,7 +90,6 @@ windows-native-keyring-store = { version = "=1.1.0", default-features = false }
 
 [dev-dependencies]
 oikome-api = { path = "../oikome-api" }
-oikome-plugin-notion = { path = "../../plugins/notion/connector" }
 async-trait = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 base64 = { workspace = true }

@@ -1,7 +1,7 @@
 # cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
 # Run with: cargo deny check licenses
 #
-# Policy (AGENT.md §3.2): permissive licenses only. GPL / LGPL / AGPL / SSPL,
+# Policy (AGENTS.md §3.2): permissive licenses only. GPL / LGPL / AGPL / SSPL,
 # proprietary and "non-commercial" licenses are forbidden.
 
 [graph]

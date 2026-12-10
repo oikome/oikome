@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Real-account comparison of native and component sync. No Notion mock.
+//! A real Notion page synced through the Notion plugin that comes with
+//! Oikome, its component in the sandbox. No Notion mock.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -24,14 +25,12 @@ use base64::Engine;
 use iceberg::io::FileIO;
 use oikome_api::{Caller, Empty};
 use oikome_catalog::{OikomeCatalog, SourceTarget};
-use oikome_connect::files::FileConnector;
 use oikome_connect::network::{NetworkDeclaration, NetworkSecret};
 use oikome_connect::notion::{NotionRoot, NotionRootKind};
 use oikome_connect::SourceConfig;
 use oikome_core::CreateSpaceRequest;
 use oikome_node::access_log::{AccessLog, AccessQuery};
 use oikome_node::{EngineRegistry, NodeConfig, OikomeSession, SessionConfig};
-use oikome_plugin_notion::NotionSource;
 use reqwest::header::HeaderMap;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
@@ -94,7 +93,7 @@ fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn real_notion_native_and_wasm_sync_match_except_external_images() {
+async fn real_notion_page_syncs_through_the_plugin_component() {
     let (Ok(token), Ok(sandbox)) = (
         std::env::var("OIKOME_TEST_NOTION_TOKEN"),
         std::env::var("OIKOME_TEST_NOTION_PAGE"),
@@ -108,7 +107,7 @@ async fn real_notion_native_and_wasm_sync_match_except_external_images() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis();
-    let title = format!("Oikome Network Comparison {suffix}");
+    let title = format!("Oikome Component Sync {suffix}");
     let created = request(
         &client,
         &token,
@@ -182,15 +181,6 @@ async fn real_notion_native_and_wasm_sync_match_except_external_images() {
             data_source_id: None,
             title: None,
         };
-        let native = NotionSource::new(Zeroizing::new(token.clone()), vec![selected.clone()])
-            .map_err(|e| e.to_string())?;
-        let old = native.pull_files(None).await.map_err(|e| e.to_string())?;
-        let old: BTreeMap<String, Vec<u8>> = old
-            .writes
-            .into_iter()
-            .map(|write| (write.path, write.bytes))
-            .collect();
-
         let dir = tempfile::tempdir().unwrap();
         let catalog = Arc::new(
             OikomeCatalog::open(FileIO::new_with_fs(), dir.path().to_str().unwrap()).unwrap(),
@@ -269,29 +259,16 @@ async fn real_notion_native_and_wasm_sync_match_except_external_images() {
             .sum();
         eprintln!("real Notion component sync: {elapsed:?}, {requests} requests");
 
-        let old_external: Vec<&String> = old
-            .keys()
-            .filter(|path| path.ends_with("default.png"))
-            .collect();
-        assert_eq!(
-            old_external.len(),
-            1,
-            "the old external image was not downloaded"
-        );
+        // The page, linking the external image rather than downloading it,
+        // and the image uploaded to Notion, byte for byte.
+        let page_body = new
+            .iter()
+            .find(|(path, _)| path.ends_with(".md"))
+            .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
+            .ok_or("the page's Markdown is missing")?;
+        assert!(page_body.contains(EXTERNAL));
+        assert!(page_body.contains("oikome-network-probe.png"));
         assert!(!new.keys().any(|path| path.ends_with("default.png")));
-        let old_markdown = old_external[0].replace(".assets/default.png", ".md");
-        let old_body = String::from_utf8_lossy(&old[&old_markdown]).into_owned();
-        let new_body = String::from_utf8_lossy(&new[&old_markdown]).into_owned();
-        assert!(old_body.contains(".assets/default.png"));
-        assert!(new_body.contains(EXTERNAL));
-        assert!(!new_body.contains(".assets/default.png"));
-        assert_eq!(old.len(), new.len() + 1);
-        for (path, old_bytes) in &old {
-            if path == &old_markdown || path == old_external[0] {
-                continue;
-            }
-            assert_eq!(new.get(path), Some(old_bytes), "different bytes for {path}");
-        }
         let uploaded: Vec<_> = new
             .iter()
             .filter(|(path, _)| path.ends_with("oikome-network-probe.png"))

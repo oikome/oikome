@@ -12,12 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Build the bundled Notion source component from source. The component is
-//! never checked in; its only destination is this crate's OUT_DIR. Also list
-//! the example files for examples.rs to build in.
+//! Oikome's own plugins, taken from the plugin repository's catalog release
+//! by the version and SHA-256 `built-in-plugins.json` names, and the example
+//! files, both listed in OUT_DIR for the crate to build in.
+//!
+//! A package already downloaded is kept under the target directory and
+//! checked again. `OIKOME_BUILT_IN_PLUGINS` names a folder of
+//! `<id>-<version>.zip` packages to use first, such as the plugin
+//! repository's `dist/` while working on one of them; a package taken from
+//! there whose SHA-256 differs is used with a warning.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn watch(path: &Path) {
     println!("cargo:rerun-if-changed={}", path.display());
@@ -74,67 +80,156 @@ fn list_examples() {
     std::fs::write(out, code).expect("write the list of examples to OUT_DIR");
 }
 
-fn main() {
-    list_examples();
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let guest = root.join("plugins/notion/guest");
-    let target = root.join("target/plugin-guests");
-    for path in [
-        guest.join("Cargo.toml"),
-        guest.join("Cargo.lock"),
-        root.join("plugins/notion/connector/Cargo.toml"),
-        root.join("crates/oikome-connect/Cargo.toml"),
-        root.join("crates/oikome-sandbox/wit/source.wit"),
-        root.join("rust-toolchain.toml"),
-    ] {
-        watch(&path);
-    }
-    for path in [
-        guest.join("src"),
-        root.join("plugins/notion/connector/src"),
-        root.join("crates/oikome-connect/src"),
-    ] {
-        watch_sources(&path);
-    }
+/// Where downloaded packages are kept between builds.
+fn cache_dir() -> PathBuf {
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target"));
+    target.join("built-in-plugins")
+}
 
-    let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    for (key, _) in std::env::vars() {
-        if (key.starts_with("CARGO_") && key != "CARGO_HOME")
-            || matches!(key.as_str(), "RUSTFLAGS" | "CARGO_ENCODED_RUSTFLAGS")
-        {
-            cargo.env_remove(key);
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    format!("{:x}", sha2::Sha256::digest(bytes))
+}
+
+fn download(url: &str) -> Result<Vec<u8>, String> {
+    let mut last = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_secs(2 * attempt));
+        }
+        match ureq::get(url).call() {
+            Ok(mut response) => {
+                match response
+                    .body_mut()
+                    .with_config()
+                    .limit(64 * 1024 * 1024)
+                    .read_to_vec()
+                {
+                    Ok(bytes) => return Ok(bytes),
+                    Err(e) => last = e.to_string(),
+                }
+            }
+            Err(e) => last = e.to_string(),
         }
     }
-    let output = cargo
-        .current_dir(&guest)
-        .args([
-            "build",
-            "--release",
-            "--locked",
-            "--target",
-            "wasm32-unknown-unknown",
-        ])
-        .arg("--target-dir")
-        .arg(&target)
-        .output()
-        .expect("run the Notion guest's cargo build");
-    assert!(
-        output.status.success(),
-        "building the Notion guest failed:\n{}",
-        String::from_utf8_lossy(&output.stderr)
+    Err(last)
+}
+
+/// The package `<id>-<version>.zip`, checked against `sha256`.
+fn package(release: &str, id: &str, version: &str, expected: &str) -> Vec<u8> {
+    let name = format!("{id}-{version}.zip");
+    println!("cargo:rerun-if-env-changed=OIKOME_BUILT_IN_PLUGINS");
+    if let Some(dir) = std::env::var_os("OIKOME_BUILT_IN_PLUGINS") {
+        let path = PathBuf::from(dir).join(&name);
+        if path.is_file() {
+            watch(&path);
+            let bytes = std::fs::read(&path).expect("read a built-in plugin package");
+            if sha256(&bytes) != expected {
+                println!(
+                    "cargo:warning=built-in plugin {name} is taken from {} and differs from built-in-plugins.json",
+                    path.display()
+                );
+            }
+            return bytes;
+        }
+    }
+    let cached = cache_dir().join(&name);
+    if let Ok(bytes) = std::fs::read(&cached) {
+        if sha256(&bytes) == expected {
+            return bytes;
+        }
+    }
+    let url = format!("{release}/{name}");
+    let bytes = download(&url).unwrap_or_else(|e| {
+        panic!(
+            "could not download the built-in plugin {name} from {url}: {e}. \
+             Building Oikome needs it once; set OIKOME_BUILT_IN_PLUGINS to a folder holding it to build offline"
+        )
+    });
+    let got = sha256(&bytes);
+    assert_eq!(
+        got, expected,
+        "the built-in plugin {name} from {url} has SHA-256 {got}, not the one built-in-plugins.json names"
     );
-    let module = target.join("wasm32-unknown-unknown/release/oikome_notion_guest.wasm");
-    let component = wit_component::ComponentEncoder::default()
-        .module(&std::fs::read(&module).expect("read the built Notion module"))
-        .expect("read the Notion module as a core module")
-        .validate(true)
-        .encode()
-        .expect("encode the Notion component");
-    assert!(
-        component.len() <= 8 * 1024 * 1024,
-        "the Notion component is larger than 8 MiB: {}",
-        component.len()
+    std::fs::create_dir_all(cache_dir()).expect("create the built-in plugin cache");
+    std::fs::write(&cached, &bytes).expect("keep the built-in plugin package");
+    bytes
+}
+
+/// `built_in.rs` in OUT_DIR: `BUILT_IN`, each of Oikome's own plugins as its
+/// files, unpacked into OUT_DIR from its package.
+fn built_in_plugins() {
+    let list = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("built-in-plugins.json");
+    watch(&list);
+    let list: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&list).expect("read built-in-plugins.json"))
+            .expect("built-in-plugins.json is JSON");
+    let release = list["release"]
+        .as_str()
+        .expect("built-in-plugins.json names its release");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("built-in");
+    let _ = std::fs::remove_dir_all(&out);
+    let mut code = String::from(
+        "/// Oikome's own plugins, from `built-in-plugins.json`: each one's files.\n\
+         pub(crate) const BUILT_IN: &[&[(&str, &[u8])]] = &[\n",
     );
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("notion-connector.wasm");
-    std::fs::write(&out, &component).expect("write the Notion component to OUT_DIR");
+    for plugin in list["plugins"]
+        .as_array()
+        .expect("built-in-plugins.json lists plugins")
+    {
+        let field = |key: &str| {
+            plugin[key]
+                .as_str()
+                .unwrap_or_else(|| panic!("a built-in plugin has no {key}"))
+                .to_string()
+        };
+        let (id, version, sha) = (field("id"), field("version"), field("sha256"));
+        assert!(
+            id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && version.bytes().all(|b| b.is_ascii_digit() || b == b'.'),
+            "built-in plugin {id} {version}: an id is lowercase letters, digits and hyphens, a version x.y.z"
+        );
+        let bytes = package(release, &id, &version, &sha);
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+            .unwrap_or_else(|e| panic!("built-in plugin {id} is not a ZIP: {e}"));
+        let mut files = Vec::new();
+        for index in 0..archive.len() {
+            let mut file = archive
+                .by_index(index)
+                .expect("read a built-in plugin's file");
+            if file.is_dir() {
+                continue;
+            }
+            let name = file
+                .enclosed_name()
+                .and_then(|path| path.to_str().map(|path| path.replace('\\', "/")))
+                .unwrap_or_else(|| panic!("built-in plugin {id} has an unsafe file name"));
+            let mut content = Vec::new();
+            file.read_to_end(&mut content)
+                .expect("read a built-in plugin's file");
+            let path = out.join(&id).join(&name);
+            std::fs::create_dir_all(path.parent().unwrap()).expect("unpack a built-in plugin");
+            std::fs::write(&path, content).expect("unpack a built-in plugin");
+            files.push((name, path));
+        }
+        files.sort();
+        code.push_str("    &[\n");
+        for (name, path) in files {
+            code.push_str(&format!(
+                "        ({name:?}, include_bytes!({:?})),\n",
+                path.display().to_string()
+            ));
+        }
+        code.push_str("    ],\n");
+    }
+    code.push_str("];\n");
+    let file = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("built_in.rs");
+    std::fs::write(file, code).expect("write the list of built-in plugins to OUT_DIR");
+}
+
+fn main() {
+    list_examples();
+    built_in_plugins();
 }

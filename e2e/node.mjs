@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
-const TARGET = resolve(REPO, process.env.CARGO_TARGET_DIR ?? "target");
+export const TARGET = resolve(REPO, process.env.CARGO_TARGET_DIR ?? "target");
 export const BIN = process.env.OIKOME_BIN ?? join(TARGET, "debug", "oikome");
 
 /**
@@ -43,11 +43,13 @@ const LIB_DIRS = libDirs().join(":");
  * The environment of every `oikome` process: libduckdb on the library path,
  * no `OIKOME_*` variable of the caller's, so each node keeps its own key
  * (`OIKOME_NODE_KEY`) and settings, and credentials in each node's private
- * file, never in this computer's keychain.
+ * file, never in this computer's keychain. The plugin catalog is never read
+ * from GitHub: a test that needs it serves its own.
  */
 export const ENV = {
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("OIKOME_"))),
   OIKOME_SECRET_STORE: "file",
+  OIKOME_PLUGIN_CATALOG: "",
   LD_LIBRARY_PATH: [LIB_DIRS, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":"),
   DYLD_LIBRARY_PATH: [LIB_DIRS, process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(":"),
 };

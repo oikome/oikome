@@ -79,3 +79,4 @@ pub use storage::{
 };
 pub use subscribe::{spawn_refresher, RefreshReport, RefreshedTable};
 pub use system_catalog::SYSTEM_SCHEMA;
+pub use wasm_sources::PLUGIN_MANIFEST_VERSIONS;

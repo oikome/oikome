@@ -73,10 +73,32 @@ struct PackageSource {
     entry: Option<String>,
 }
 
+/// The plugin interfaces this Oikome runs packages for: a package names its
+/// own as `manifestVersion` (1 when it doesn't). One written for any other
+/// is not compatible: it is kept but never run.
+pub const PLUGIN_MANIFEST_VERSIONS: std::ops::RangeInclusive<u32> = 1..=1;
+
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
 struct PackageIdentity {
     id: String,
     did: String,
+    /// The owner turned it off.
+    #[serde(default = "turned_on")]
+    enabled: bool,
+    /// The catalog's block list turned it off.
+    #[serde(default)]
+    blocked: Option<serde_json::Value>,
+    #[serde(default = "first_interface")]
+    manifest_version: u32,
+}
+
+fn turned_on() -> bool {
+    true
+}
+
+fn first_interface() -> u32 {
+    1
 }
 
 struct SourcePackage {
@@ -127,6 +149,27 @@ impl OikomeSession {
             declaration: manifest.network,
             entry,
         })
+    }
+
+    /// Whether the installed plugin `plugin` may run: not turned off by its
+    /// owner or the catalog's block list, and written for a plugin interface
+    /// this Oikome supports. A plugin no longer installed is not asked about:
+    /// sources it made stay as they were.
+    pub fn plugin_runs(&self, plugin: &str) -> Result<bool, SessionError> {
+        let identities: Vec<PackageIdentity> =
+            match std::fs::read(self.catalog.oikome_dir().join("plugins.json")) {
+                Ok(bytes) => serde_json::from_slice(&bytes).map_err(metadata)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+                Err(e) => return Err(metadata(e)),
+            };
+        Ok(identities
+            .into_iter()
+            .find(|identity| identity.id == plugin)
+            .is_none_or(|identity| {
+                identity.enabled
+                    && identity.blocked.is_none()
+                    && PLUGIN_MANIFEST_VERSIONS.contains(&identity.manifest_version)
+            }))
     }
 
     fn notion_package(&self) -> Result<SourcePackage, SessionError> {

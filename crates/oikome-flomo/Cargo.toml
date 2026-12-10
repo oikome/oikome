@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 [package]
-name = "oikome-plugin-flomo"
+name = "oikome-flomo"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 publish = false
-description = "flomo HTML export and MCP connectors"
+description = "flomo HTML export and MCP connectors (the flomo plugin's import, run by the data center until plugins can read a chosen file)"
 
 [dependencies]
-oikome-connect = { path = "../../../crates/oikome-connect" }
+oikome-connect = { path = "../oikome-connect" }
 async-trait = { workspace = true }
 html5ever = "0.40"
 serde_json = { workspace = true }

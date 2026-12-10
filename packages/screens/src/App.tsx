@@ -26,6 +26,8 @@ import { Link, navigate, previousPage, useLocation } from "./router";
 import { Activity } from "./screens/Activity";
 import { Assistants } from "./screens/Assistants";
 import { Plugins } from "./screens/Plugins";
+import { GROUP_KEYS, groupTitle, PluginGroup } from "./screens/PluginBrowse";
+import { useWaitingUpdates } from "./catalog";
 import { SourceDetail } from "./screens/SourceDetail";
 import { placeName, Sources } from "./screens/Sources";
 import { Collection } from "./screens/Collection";
@@ -139,6 +141,8 @@ function Root({ phone }: { phone?: PhonePlatform }) {
     );
   }
 
+  // A See All page of Browse: /plugins/oikome, /plugins/popular, /plugins/new.
+  const pluginGroup = GROUP_KEYS.find((key) => path === `/plugins/${key}`);
   const section = phone && path === "/this-phone"
     ? { to: "/this-phone", label: strings.mobile.thisPhone, icon: "computer" as IconName }
     : sectionOf(path);
@@ -193,7 +197,9 @@ function Root({ phone }: { phone?: PhonePlatform }) {
   } else if (path === "/assistants") {
     screen = <Assistants startConnecting={query.get("connect") === "1"} />;
   } else if (path === "/plugins") {
-    screen = <Plugins />;
+    screen = <Plugins tab={query.get("tab") === "browse" ? "browse" : "installed"} />;
+  } else if (pluginGroup) {
+    screen = <PluginGroup key={pluginGroup} group={pluginGroup} />;
   } else if (path === "/activity") {
     screen = <Activity />;
   } else if (path === "/settings") {
@@ -217,7 +223,9 @@ function Root({ phone }: { phone?: PhonePlatform }) {
     );
   }
 
-  const sub = path.startsWith("/collections/")
+  const sub = pluginGroup
+    ? groupTitle(pluginGroup)
+    : path.startsWith("/collections/")
     ? decodeSafe(path.slice("/collections/".length))
     : path.startsWith("/sources/")
       ? decodeSafe(path.slice("/sources/".length))
@@ -434,6 +442,8 @@ function Shell({
   const sources = useLoad(() => client.listSources(), [path]);
   // Invites contacts delivered, on Sharing; a phone shows none.
   const invites = useWaitingInvites(!phone);
+  // Plugin updates waiting for the owner, on Plugins; a phone shows none.
+  const updates = useWaitingUpdates(!phone, path);
   // A source is called by its file or folder, as on its page.
   const source = path.startsWith("/sources/") ? sources.data?.find((x) => x.name === sub) : undefined;
   const storages = useLoad(() => client.listStorages(), [path]);
@@ -513,6 +523,7 @@ function Shell({
               counts={{ "/collections": spaces.data?.length, "/sources": sources.data?.length || undefined }}
               alerts={{
                 "/sharing": invites ? { count: invites, label: strings.sharing.invitesWaiting(invites) } : undefined,
+                "/plugins": updates ? { count: updates, label: strings.plugins.updatesWaiting(updates) } : undefined,
               }}
             />
           </nav>

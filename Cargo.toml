@@ -3,7 +3,6 @@ members = [
     "apps/desktop/src-tauri",
     "apps/mobile/src-tauri",
     "crates/*",
-    "plugins/*/connector",
     "tests",
     "tests/tools/data-gen",
 ]

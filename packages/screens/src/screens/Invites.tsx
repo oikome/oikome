@@ -14,7 +14,7 @@ import type { Describe } from "../data";
 import { asSentence, errorMessage, useAction, useClient } from "../data";
 import { dateFromSeconds } from "../format";
 import { INVITES_ARRIVED, INVITES_PATH, invitesHandled } from "../invites";
-import { ScreenHeader } from "../parts";
+import { Pager, ScreenHeader } from "../parts";
 import { Link, navigate } from "../router";
 import { strings } from "../strings";
 
@@ -283,19 +283,8 @@ export function Invites() {
           </Button>
         </>
       )}
-      {/* Pages only when there is more than one, as a collection's rows have them. */}
-      {total > PAGE && items.length > 0 && (
-        <div className="screen-pager">
-          <span className="screen-muted">{s.invitesRange(offset + 1, offset + items.length, total)}</span>
-          <span>
-            <Button variant="quiet" disabled={busy || offset === 0} onClick={() => void go(Math.max(0, offset - PAGE))}>
-              {strings.collections.previous}
-            </Button>
-            <Button variant="quiet" disabled={busy || offset + items.length >= total} onClick={() => void go(offset + PAGE)}>
-              {strings.collections.next}
-            </Button>
-          </span>
-        </div>
+      {items.length > 0 && (
+        <Pager offset={offset} size={PAGE} total={total} busy={busy} onPage={(from) => void go(from)} />
       )}
     </div>
   );

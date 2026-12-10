@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/oikome/oikome/security/advisories/new
+    about: Privately, as SECURITY.md says. Please don't open a public issue.
+  - name: A problem with a plugin
+    url: https://github.com/oikome/oikome-plugins/issues/new/choose
+    about: Plugins, Oikome's own and the community's, are in the oikome-plugins repository.

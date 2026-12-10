@@ -141,6 +141,9 @@ impl From<SessionError> for ApiError {
             SessionError::PluginNetworkRequired(ref plugin) => Self::invalid(e.to_string())
                 .because("plugin_network_required")
                 .with("plugin", plugin),
+            SessionError::PluginDisabled(ref plugin) => Self::invalid(e.to_string())
+                .because("plugin_disabled")
+                .with("plugin", plugin),
             SessionError::AlreadyExists(_) | SessionError::SyncInProgress(_) => {
                 Self::new(ErrorCode::Conflict, e.to_string())
             }

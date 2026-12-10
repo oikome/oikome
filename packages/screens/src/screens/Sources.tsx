@@ -66,7 +66,7 @@ export function placeName(place: string): string {
 
 /** How a source is doing, in one word and a glyph. */
 export function statusOf(source: SourceSummary): { kind: "ok" | "bad" | "idle" | "off"; label: string } {
-  if (source.networkRequired) return { kind: "off", label: s.paused };
+  if (source.pluginOff || source.networkRequired) return { kind: "off", label: s.paused };
   if (source.notion?.progress) return { kind: "idle", label: s.syncing };
   if (source.paused) return { kind: "off", label: s.paused };
   if (source.failedAtMs != null) return { kind: "bad", label: s.failed };
@@ -76,7 +76,7 @@ export function statusOf(source: SourceSummary): { kind: "ok" | "bad" | "idle" |
 
 /** When it was last read (or failed). */
 export function lastText(source: SourceSummary): string {
-  if (source.networkRequired) return s.pausedNext;
+  if (source.pluginOff || source.networkRequired) return s.pausedNext;
   if (source.notion?.progress) return s.syncing;
   if (source.failedAtMs != null && !source.paused) return s.failedAgo(since(source.failedAtMs));
   return source.pulledAtMs != null ? since(source.pulledAtMs) : "—";
@@ -167,7 +167,12 @@ function Row({
               {s.kinds[source.kind]} → <Link to={`/collections/${encodeURIComponent(source.space)}`}>{source.space}</Link>
             </span>
             {failed && source.failure && <span className="screen-source__failure">{source.failure}</span>}
-            {source.networkRequired && (
+            {source.pluginOff && (
+              <span className="screen-source__failure">
+                {s.pluginOff} <Link to="/plugins">{s.openPlugins}</Link>
+              </span>
+            )}
+            {source.networkRequired && !source.pluginOff && (
               <span className="screen-source__failure">
                 {strings.plugins.network.sourceRequired("Notion")} <AllowNotionNetwork source={source.name} onAllowed={onChange} />
               </span>
@@ -190,7 +195,7 @@ function Row({
         <IconButton
           icon="sync"
           label={s.syncNowFor(placeName(source.place))}
-          disabled={sync.busy || Boolean(source.notion?.progress) || source.networkRequired}
+          disabled={sync.busy || Boolean(source.notion?.progress) || source.networkRequired || source.pluginOff}
           spinning={sync.busy}
           onClick={async () => {
             const done = await sync.run(() => client.pullSource({ source: source.name }));
@@ -255,6 +260,16 @@ function Row({
 
 /** A data source an installed plugin offers. */
 type Offer = PluginSourceCapability & { pluginName: string; pluginId: string; description: string };
+
+/** Oikome's own way in, the same on every data center: no plugin, nothing to remove. */
+const OIKOME = "oikome";
+function ownOffers(): Offer[] {
+  const own = { pluginId: OIKOME, pluginName: "Oikome" };
+  return [
+    { ...own, id: "files", kind: "files", name: s.fileImport.name, description: s.fileImport.description },
+    { ...own, id: "rustfs", kind: "rustfs", name: s.rustfs.name, description: s.rustfs.description },
+  ];
+}
 
 function tableName(path: string | undefined): string {
   const stem = path?.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") ?? "";
@@ -432,16 +447,21 @@ export function Sources({ startAdding = false }: { startAdding?: boolean }) {
   );
   const paused = list.filter((x) => x.paused).length;
   const failing = list.filter((x) => !x.paused && x.failedAtMs != null).length;
-  const offers: Offer[] = (plugins.data ?? [])
-    .filter((plugin) => plugin.installed)
-    .flatMap((plugin) =>
-      plugin.capabilities.sources.map((source) => ({
-        ...source,
-        pluginName: plugin.name,
-        pluginId: plugin.id,
-        description: plugin.description,
-      })),
-    );
+  const offers: Offer[] = [
+    ...ownOffers(),
+    ...(plugins.data ?? [])
+      .filter((plugin) => plugin.installed)
+      .flatMap((plugin) =>
+        plugin.capabilities.sources.map((source) => ({
+          ...source,
+          pluginName: plugin.name,
+          pluginId: plugin.id,
+          description: plugin.description,
+        })),
+      )
+      // Folders and RustFS are Oikome's own.
+      .filter((offer) => offer.kind !== "files" && offer.kind !== "rustfs"),
+  ];
   const reload = () => {
     sources.reload();
     spaces.reload();
@@ -450,7 +470,7 @@ export function Sources({ startAdding = false }: { startAdding?: boolean }) {
   return (
     <>
       <ScreenHeader title={s.title} lede={sources.data ? s.lede(list.length, failing, paused) : s.ledeShort}>
-        <Button variant="primary" icon="plus" disabled={offers.length === 0} onClick={() => setAdding("choose")}>
+        <Button variant="primary" icon="plus" onClick={() => setAdding("choose")}>
           {s.addTitle}
         </Button>
       </ScreenHeader>

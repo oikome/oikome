@@ -275,7 +275,7 @@ enum SourceCommand {
         #[arg(long, group = "kind")]
         flomo_mcp: bool,
         /// The MCP server's address.
-        #[arg(long, requires = "flomo_mcp", default_value = oikome_plugin_flomo::mcp::DEFAULT_ENDPOINT)]
+        #[arg(long, requires = "flomo_mcp", default_value = oikome_flomo::mcp::DEFAULT_ENDPOINT)]
         endpoint: String,
         /// The MCP tool that lists memos, if not the one found by name.
         #[arg(long, requires = "flomo_mcp")]
@@ -1233,6 +1233,17 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                 loop {
                     every.tick().await;
                     backup_api.back_up_when_due().await;
+                }
+            }));
+            // The plugin catalog is read when the node starts and every 12
+            // hours: updates, and the block list (plugin management, 4.12).
+            let plugin_api = api.clone();
+            let _plugin_checks = AbortOnDrop(tokio::spawn(async move {
+                let mut every = tokio::time::interval(Duration::from_secs(60));
+                every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    every.tick().await;
+                    plugin_api.check_plugins_when_due().await;
                 }
             }));
             let listener = TcpListener::bind(listen).await?;

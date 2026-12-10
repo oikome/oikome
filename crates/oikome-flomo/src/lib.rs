@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! flomo connectors kept beside the package's manifest.
+//! flomo's import: its HTML export and its MCP server. The flomo plugin
+//! (in the plugin repository) declares the source; the data center runs
+//! this code for it until a sandboxed plugin can read the file its owner
+//! chose.
 
 pub mod export;
 pub mod mcp;

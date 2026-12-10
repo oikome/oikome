@@ -47,7 +47,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { auditContrast } from "./contrast.mjs";
 import { createBucket, startRustfs } from "./rustfs.mjs";
-import { BIN, ENV, oikome } from "./node.mjs";
+import { BIN, ENV, TARGET, oikome } from "./node.mjs";
 
 const WEB_ROOT = fileURLToPath(new URL("../apps/web/dist", import.meta.url));
 
@@ -57,8 +57,8 @@ let owner;
 let contact;
 let server;
 let contactServer;
-let registryServer;
-let registryRoot;
+let catalogServer;
+let catalogRoot;
 let base;
 let context;
 let page;
@@ -157,36 +157,52 @@ async function removeChartWorkspace(workspace) {
 
 const chartCard = (info, name, view) => info.homeCards?.find((card) => card.chart?.space === name && (!view || card.chart.view === view));
 
-/** A real local HTTP release of an official package, with no mocks in the app. */
-async function serveRegistry() {
-  registryRoot = mkdtempSync(join(tmpdir(), "oikome-registry-"));
-  const packageDir = join(registryRoot, "package");
+/**
+ * The package of one of Oikome's own plugins this build comes with: build.rs
+ * keeps it under the target directory, or takes it from OIKOME_BUILT_IN_PLUGINS.
+ */
+function builtInPackage(id) {
+  for (const dir of [process.env.OIKOME_BUILT_IN_PLUGINS, join(TARGET, "built-in-plugins")]) {
+    if (!dir || !existsSync(dir)) continue;
+    const found = readdirSync(dir).filter((name) => name.startsWith(`${id}-`) && name.endsWith(".zip")).sort().pop();
+    if (found) return join(dir, found);
+  }
+  throw new Error(`no ${id} package: build Oikome first, which downloads it`);
+}
+
+/**
+ * A real local HTTP plugin catalog with one community package, with no mocks
+ * in the app: Photo memories' files under another name.
+ */
+async function serveCatalog() {
+  catalogRoot = mkdtempSync(join(tmpdir(), "oikome-catalog-"));
+  const packageDir = join(catalogRoot, "package");
   mkdirSync(packageDir);
-  const source = fileURLToPath(new URL("../plugins/photo-memories", import.meta.url));
-  for (const name of readdirSync(source)) copyFileSync(join(source, name), join(packageDir, name));
-  const manifest = JSON.parse(readFileSync(join(packageDir, "oikome-plugin.json"), "utf8"));
-  const archive = join(registryRoot, `photo-memories-${manifest.version}.zip`);
   execFileSync("python3", [
+    "-I",
+    "-c",
+    "import sys,zipfile\nzipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])",
+    builtInPackage("photo-memories"),
+    packageDir,
+  ]);
+  const { translations: _, homeByDefault: __, ...photos } = JSON.parse(readFileSync(join(packageDir, "oikome-plugin.json"), "utf8"));
+  const manifest = { ...photos, id: "trip-photos", name: "Trip Photos", by: "Test", version: "1.0.0" };
+  writeFileSync(join(packageDir, "oikome-plugin.json"), JSON.stringify(manifest));
+  const archive = join(catalogRoot, "trip-photos-1.0.0.zip");
+  execFileSync("python3", [
+    "-I",
     "-c",
     "import pathlib,sys,zipfile\nwith zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as z:\n  for p in pathlib.Path(sys.argv[1]).iterdir(): z.write(p, p.name)",
     packageDir,
     archive,
   ]);
   const bytes = readFileSync(archive);
+  let files = {};
   const server = http.createServer((request, response) => {
-    if (request.url === "/index.json") {
+    if (files[request.url]) {
       response.setHeader("content-type", "application/json");
-      response.end(JSON.stringify({
-        schemaVersion: 1,
-        categories: [{ id: "photos", names: { en: "Photos" } }],
-        plugins: [{
-          manifest,
-          download: `${registryBase}/photo-memories-${manifest.version}.zip`,
-          sha256: createHash("sha256").update(bytes).digest("hex"),
-          bytes: bytes.length,
-        }],
-      }));
-    } else if (request.url === `/photo-memories-${manifest.version}.zip`) {
+      response.end(JSON.stringify(files[request.url]));
+    } else if (request.url === "/trip-photos-1.0.0.zip") {
       response.end(bytes);
     } else {
       response.statusCode = 404;
@@ -194,7 +210,43 @@ async function serveRegistry() {
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const registryBase = `http://127.0.0.1:${server.address().port}`;
+  const catalogBase = `http://127.0.0.1:${server.address().port}`;
+  const now = new Date().toISOString();
+  files = {
+    "/catalog.json": {
+      schemaVersion: 2,
+      generatedAt: now,
+      categories: [{ id: "photos", names: { en: "Photos" } }],
+      plugins: [{
+        id: manifest.id,
+        name: manifest.name,
+        by: manifest.by,
+        description: manifest.description,
+        category: "photos",
+        tags: [],
+        kinds: ["cards"],
+        reads: [manifest.capabilities.cards[0].reads],
+        official: false,
+        source: "https://github.com/oikome/oikome-plugins/tree/main/packages/trip-photos",
+        translations: {},
+        listedAt: now,
+        updatedAt: now,
+        versions: [{
+          version: manifest.version,
+          minAppVersion: manifest.minAppVersion,
+          platforms: manifest.platforms,
+          domains: [],
+          notes: "The first version.",
+          publishedAt: now,
+          download: `${catalogBase}/trip-photos-1.0.0.zip`,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          bytes: bytes.length,
+        }],
+      }],
+    },
+    "/status.json": { deprecated: [], removed: [], blocked: [] },
+    "/downloads.json": { downloads: { "trip-photos": 1280 } },
+  };
   return server;
 }
 
@@ -211,12 +263,12 @@ test.beforeAll(async ({ browser }) => {
     writeFileSync(opener, `#!/bin/sh\nprintf '%s|%s\\n' "$#" "$*" > "${join(owner, "open-with.log")}"\n`, { mode: 0o755 });
     openerEnv = { ...ENV, PATH: `${openerBin}:${ENV.PATH ?? ""}` };
   }
-  registryServer = await serveRegistry();
-  const registryBase = `http://127.0.0.1:${registryServer.address().port}`;
+  catalogServer = await serveCatalog();
+  const catalogBase = `http://127.0.0.1:${catalogServer.address().port}`;
   openerEnv = {
     ...openerEnv,
-    OIKOME_PLUGIN_REGISTRY_INDEX: `${registryBase}/index.json`,
-    OIKOME_PLUGIN_DOWNLOAD_PREFIX: `${registryBase}/`,
+    OIKOME_PLUGIN_CATALOG: `${catalogBase}/catalog.json`,
+    OIKOME_PLUGIN_DOWNLOAD_PREFIX: `${catalogBase}/`,
   };
   server = await serveWeb(owner, openerEnv);
   base = new URL(loginLink()).origin;
@@ -231,8 +283,8 @@ test.afterAll(async () => {
   await contactContext?.close();
   server?.kill();
   contactServer?.kill();
-  registryServer?.close();
-  for (const dir of [owner, contact, registryRoot]) if (dir) rmSync(dir, { recursive: true, force: true });
+  catalogServer?.close();
+  for (const dir of [owner, contact, catalogRoot]) if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
 test("first run: name the data center and save its recovery key", async () => {
@@ -516,7 +568,7 @@ test("a CSV source becomes its file in a file collection, with an analysis table
   }
 });
 
-test("every data source is a plugin's, and File Import puts a folder into a chosen collection", async () => {
+test("File Import and RustFS come with Oikome, and File Import puts a folder into a chosen collection", async () => {
   const dir = mkdtempSync(join(homedir(), "oikome-source-target-"));
   const vault = join(dir, "vault");
   mkdirSync(vault);
@@ -524,7 +576,7 @@ test("every data source is a plugin's, and File Import puts a folder into a chos
     await api("create_space", { name: "file-library", kind: "analytical" });
     writeFileSync(join(vault, "trip.md"), "# Lisbon, slowly\n\nTake the tram to Graça.\n");
     await page.goto(`${base}/sources`);
-    // The page offers what the installed plugins do, and nothing of its own.
+    // The page offers Oikome's own two, then what installed plugins add.
     for (const name of ["File Import", "RustFS"]) {
       await expect(page.locator(".screen-source__name").getByText(name, { exact: true })).toBeVisible();
     }
@@ -1430,14 +1482,63 @@ test("removing an MCP plugin hides its client until the owner restores it", asyn
   await expect(dialog.getByRole("radio", { name: "Kimi Code", exact: true })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
-  await page.goto(`${base}/plugins`);
-  await page.getByRole("button", { name: "Add Kimi Code", exact: true }).click();
+  // Oikome's own plugins come back from Browse, though the catalog doesn't list them.
+  await page.goto(`${base}/plugins?tab=browse`);
   const installed = page.waitForResponse((response) => response.url().endsWith("/api/install_plugin") && response.ok());
-  await page.getByRole("dialog", { name: "Add Kimi Code" }).getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Add Kimi Code", exact: true }).first().click();
   await installed;
+  await expect(page.locator(".oik-toasts")).toContainText("Added Kimi Code.");
   await page.goto(`${base}/assistants`);
   await page.getByRole("button", { name: "Connect MCP Client", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Connect MCP Client", exact: true }).getByRole("radio", { name: "Kimi Code", exact: true })).toBeVisible();
+});
+
+test("Browse adds a catalog plugin, telling once what community plugins are", async () => {
+  // The node reads the catalog when it starts; Check Now reads it again.
+  await page.goto(`${base}/plugins`);
+  await page.getByRole("button", { name: "Check Now" }).click();
+  await expect(page.locator(".oik-toasts")).toContainText("Your plugins are up to date.");
+  await expect(page.getByText(/^Checked for updates: /)).toBeVisible();
+  await page.getByRole("radio", { name: "Browse" }).click();
+  await expect(page).toHaveURL(/\/plugins\?tab=browse$/);
+  await expect(page.getByRole("heading", { name: "New" })).toBeVisible();
+
+  // Its details: what it reads, that it can't reach the internet, the version.
+  await page.getByRole("button", { name: "Details: Trip Photos" }).first().click();
+  let details = page.getByRole("dialog", { name: "Trip Photos" });
+  await expect(details).toContainText("Photos, with the day each was taken");
+  await expect(details).toContainText("None. It can't reach the internet.");
+  await expect(details).toContainText("1.0.0");
+  await expect(details).toContainText("The first version.");
+  await details.getByRole("button", { name: "Add", exact: true }).click();
+  const notice = page.getByRole("dialog", { name: "Add plugins from the community?" });
+  await expect(notice).toContainText("Community plugins are made by other people.");
+  await notice.getByRole("button", { name: "Continue" }).click();
+  await expect(page.locator(".oik-toasts")).toContainText("Added Trip Photos.");
+  await expect(page.locator(".screen-catalog-card", { hasText: "Trip Photos" }).first()).toContainText("Installed");
+
+  // Searching finds it; the address keeps the search.
+  await page.getByRole("searchbox", { name: "Search plugins" }).fill("trip");
+  await expect(page).toHaveURL(/q=trip/);
+  await expect(page.getByText("1 plugin matches “trip”")).toBeVisible();
+
+  // Installed, it reads nothing until a card is added on Home.
+  await page.getByRole("radio", { name: "Installed" }).click();
+  const row = page.getByRole("table", { name: "Home Cards" }).locator("tbody tr", { hasText: "Trip Photos" });
+  await expect(row).toContainText("Nothing yet");
+  await row.getByRole("button", { name: "Settings: Trip Photos" }).click();
+  const settings = page.getByRole("dialog", { name: "Trip Photos" });
+  await expect(settings.getByRole("checkbox", { name: "Update automatically" })).toBeChecked();
+  await settings.getByRole("button", { name: "Remove Plugin" }).click();
+  await page.getByRole("dialog", { name: "Remove Trip Photos?" }).getByRole("button", { name: "Remove" }).click();
+  await expect(page.locator(".oik-toasts")).toContainText("Removed Trip Photos.");
+
+  // The notice was once on this device: added again, it isn't shown.
+  await page.goto(`${base}/plugins?tab=browse`);
+  await page.getByRole("button", { name: "Add Trip Photos", exact: true }).first().click();
+  await expect(page.locator(".oik-toasts")).toContainText("Added Trip Photos.");
+  await expect(notice).toHaveCount(0);
+  await api("remove_plugin", { id: "trip-photos" });
 });
 
 test("Home is arranged in place: a card is dragged, widened, taken off and put back", async () => {
@@ -3215,15 +3316,13 @@ test("plugins go on Home, read only what they may, and reach nothing", async () 
   try {
     // Built-in packages start installed but grant nothing until a card is added.
     await page.goto(`${base}/plugins`);
-    const row = page.locator("tbody tr", { hasText: "Photo memories" });
+    const row = page.getByRole("table", { name: "Home Cards" }).locator("tbody tr", { hasText: "Photo memories" });
     await expect(row).toContainText("Nothing yet");
     await expect(row).toContainText("None");
     await expect(row).toContainText("Installed");
-    await page.getByLabel("Category", { exact: true }).selectOption("photos");
-    await expect(row).toBeVisible();
-    await expect(page.locator("tbody tr", { hasText: "Notion" })).toHaveCount(0);
-    await page.getByLabel("Category", { exact: true }).selectOption("all");
-    await expect(page.locator("tbody tr", { hasText: "Notion" })).toBeVisible();
+    // Installed plugins are grouped by what they offer.
+    await expect(page.getByRole("table", { name: "Data Sources" }).locator("tbody tr", { hasText: "Notion" })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Home Cards" }).locator("tbody tr", { hasText: "Notion" })).toHaveCount(0);
     expect((await api("plugin_read", { plugin: "photo-memories", space: "photo-library" })).code).toBe("permission_denied");
 
     // On Home, the owner picks the card and separately chooses what it reads.
@@ -3408,11 +3507,13 @@ test("screens use words for people, also when something fails", async () => {
     "/sharing",
     "/assistants",
     "/plugins",
+    "/plugins?tab=browse",
     "/activity",
     "/settings",
   ]) {
     await page.goto(`${base}${path}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    if (path.endsWith("tab=browse")) await expect(page.locator(".screen-catalog-card").first()).toBeVisible();
     const text = (await page.locator("body").innerText()).replaceAll((await api("node_info")).did, "");
     expect(text, path).not.toMatch(ENGINE);
     expect(text, path).not.toMatch(/\bsql\b/i);
@@ -3529,6 +3630,7 @@ test("every screen fits desktop and phone widths, and its text is readable, in b
     ["/sharing", "Sharing"],
     ["/assistants", "MCP Access"],
     ["/plugins", "Plugins"],
+    ["/plugins?tab=browse", "Plugins"],
     ["/activity", "Activity"],
     ["/settings", "Settings"],
   ];
@@ -3544,6 +3646,7 @@ test("every screen fits desktop and phone widths, and its text is readable, in b
         await page.goto(`${base}${path}`);
         await expect(page.locator("html")).toHaveAttribute("data-theme", style);
         await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+        if (path.endsWith("tab=browse")) await expect(page.locator(".screen-catalog-card").first()).toBeVisible();
         const { over, culprits } = await sideways();
         expect(over, `${path} at ${width}px (${style}) scrolls sideways: ${culprits}`).toBeLessThanOrEqual(0);
         expect(await page.evaluate(auditContrast), `${path} at ${width}px (${style})`).toEqual([]);
@@ -3580,6 +3683,7 @@ test("the language picked in Settings applies at once and is kept, and every scr
     "/sharing",
     "/assistants",
     "/plugins",
+    "/plugins?tab=browse",
     "/activity",
     "/settings",
   ];
@@ -3595,6 +3699,7 @@ test("the language picked in Settings applies at once and is kept, and every scr
         await page.goto(`${base}${path}`);
         await expect(page.locator("html")).toHaveAttribute("lang", language);
         await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+        if (path.endsWith("tab=browse")) await expect(page.locator(".screen-catalog-card").first()).toBeVisible();
         const { over, culprits } = await sideways();
         expect(over, `${path} at ${width}px in ${language} scrolls sideways: ${culprits}`).toBeLessThanOrEqual(0);
       }

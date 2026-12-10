@@ -7912,7 +7912,6 @@ dependencies = [
  "oikome-identity",
  "oikome-network",
  "oikome-node",
- "oikome-plugin-notion",
  "oikome-protocol",
  "oikome-sandbox",
  "oikome-semantic",
@@ -7932,8 +7931,8 @@ dependencies = [
  "toml_edit",
  "tracing",
  "ts-rs",
+ "ureq",
  "windows-sys 0.61.2",
- "wit-component",
  "zeroize",
  "zip",
 ]
@@ -8150,6 +8149,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oikome-flomo"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "html5ever",
+ "oikome-connect",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
 name = "oikome-identity"
 version = "0.1.0"
 dependencies = [
@@ -8251,10 +8264,9 @@ dependencies = [
  "oikome-engine-duckdb",
  "oikome-engine-sqlite",
  "oikome-federation",
+ "oikome-flomo",
  "oikome-identity",
  "oikome-network",
- "oikome-plugin-flomo",
- "oikome-plugin-notion",
  "oikome-sandbox",
  "oikome-semantic",
  "oikome-storage",
@@ -8278,35 +8290,6 @@ dependencies = [
  "windows-native-keyring-store",
  "zeroize",
  "zip",
-]
-
-[[package]]
-name = "oikome-plugin-flomo"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "html5ever",
- "oikome-connect",
- "serde_json",
- "tempfile",
- "tokio",
- "zeroize",
- "zip",
-]
-
-[[package]]
-name = "oikome-plugin-notion"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "futures",
- "oikome-connect",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "zeroize",
 ]
 
 [[package]]
@@ -8371,10 +8354,10 @@ dependencies = [
  "oikome-discovery",
  "oikome-engine",
  "oikome-engine-duckdb",
+ "oikome-flomo",
  "oikome-identity",
  "oikome-network",
  "oikome-node",
- "oikome-plugin-flomo",
  "oikome-protocol",
  "oikome-semantic",
  "oikome-vfs",

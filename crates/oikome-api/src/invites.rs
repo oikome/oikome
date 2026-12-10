@@ -308,6 +308,31 @@ pub(crate) fn read_private<I: DeserializeOwned>(
     }
 }
 
+/// Write a file of the owner's alone (0600 on Unix), whole or not at all.
+pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), ApiError> {
+    let dir = path.parent().unwrap_or(path);
+    std::fs::create_dir_all(dir).map_err(ApiError::internal)?;
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    {
+        use std::io::Write;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&tmp).map_err(ApiError::internal)?;
+        file.write_all(bytes).map_err(ApiError::internal)?;
+        file.sync_all().map_err(ApiError::internal)?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        ApiError::internal(e)
+    })
+}
+
 impl Api {
     fn invites_path(&self) -> PathBuf {
         self.catalog
@@ -351,28 +376,8 @@ impl Api {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut items: Vec<I> = read_private(path)?;
         let out = change(&mut items);
-        let dir = path.parent().unwrap_or(path);
-        std::fs::create_dir_all(dir).map_err(ApiError::internal)?;
         let bytes = serde_json::to_vec_pretty(&items).map_err(ApiError::internal)?;
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        let _ = std::fs::remove_file(&tmp);
-        {
-            use std::io::Write;
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options.open(&tmp).map_err(ApiError::internal)?;
-            file.write_all(&bytes).map_err(ApiError::internal)?;
-            file.sync_all().map_err(ApiError::internal)?;
-        }
-        std::fs::rename(&tmp, path).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            ApiError::internal(e)
-        })?;
+        write_private(path, &bytes)?;
         Ok(out)
     }
 

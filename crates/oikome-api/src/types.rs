@@ -1777,6 +1777,10 @@ pub struct SourceSummary {
     /// This source cannot sync until its plugin's network declaration is allowed.
     #[serde(default)]
     pub network_required: bool,
+    /// Its plugin does not run (turned off, blocked or not compatible), so it
+    /// does not sync.
+    #[serde(default)]
+    pub plugin_off: bool,
     /// When it was last read.
     pub pulled_at_ms: Option<u64>,
     /// The last read failed: when, and why.
@@ -3286,6 +3290,111 @@ pub struct Plugin {
     /// Its name and descriptions in other languages, by language tag
     /// (`de`, `zh-Hans`); an app falls back to the fields above.
     pub translations: std::collections::BTreeMap<String, PluginText>,
+    /// The plugin interface it is written for (`manifestVersion`); none
+    /// means 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub manifest_version: Option<u32>,
+    /// Where an installed plugin came from, whether it runs, and what the
+    /// catalog says about it; none for a package not installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub management: Option<PluginManagement>,
+}
+
+/// Where an installed plugin came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginOrigin {
+    /// Shipped in Oikome; it changes with Oikome.
+    BuiltIn,
+    /// Added from the plugin catalog; it is updated from there.
+    Catalog,
+    /// Added from a folder on this computer.
+    Folder,
+}
+
+/// Whether an installed plugin runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginState {
+    Ready,
+    /// The owner turned it off.
+    Disabled,
+    /// The catalog's block list turned it off; it can't be turned on while
+    /// it is listed.
+    Blocked,
+    /// Written for a plugin interface this Oikome no longer supports.
+    NotCompatible,
+}
+
+/// What the catalog says about a plugin, and why: in English, with the
+/// catalog's translations by language tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogNotice {
+    pub reason: String,
+    #[serde(default)]
+    pub translations: std::collections::BTreeMap<String, String>,
+    /// For a plugin no longer maintained: the one to use instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub replacement: Option<String>,
+}
+
+/// A newer version waiting for the owner: auto-update is off for it, or it
+/// asks for sites the owner hasn't allowed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUpdate {
+    pub version: String,
+    /// Its release notes, as its maker wrote them.
+    pub notes: String,
+    /// Sites it connects to that the installed version does not.
+    pub new_domains: Vec<String>,
+    /// Installing it needs the owner to allow `new_domains`.
+    pub needs_approval: bool,
+}
+
+/// The last update installed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUpdated {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    pub at_ms: u64,
+    pub notes: String,
+}
+
+/// An installed plugin's management.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginManagement {
+    pub origin: PluginOrigin,
+    /// Published by Oikome (catalog plugins only).
+    pub official: bool,
+    /// The owner's choice; a blocked plugin keeps it for when it is unblocked.
+    pub enabled: bool,
+    pub auto_update: bool,
+    pub state: PluginState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub blocked: Option<CatalogNotice>,
+    /// No longer maintained: it still runs and is still updated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub deprecated: Option<CatalogNotice>,
+    /// No longer in the catalog: it still runs, without updates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub removed: Option<CatalogNotice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub update: Option<PluginUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub updated: Option<PluginUpdated>,
 }
 
 /// A plugin's words in one language; a missing one falls back to English.
@@ -3330,16 +3439,6 @@ pub struct InstallPlugin {
     pub path: Option<String>,
 }
 
-/// One official package in the independent plugin repository's release index.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct RegistryPlugin {
-    pub plugin: Plugin,
-    pub download: String,
-    pub sha256: String,
-    pub bytes: u64,
-}
-
 /// A category maintained by the independent plugin repository. `names` is
 /// keyed by BCP 47 language tag and includes `en`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -3349,21 +3448,165 @@ pub struct PluginCategory {
     pub names: std::collections::BTreeMap<String, String>,
 }
 
-/// The official plugin catalog: packages and the categories they use.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// What a plugin offers, as Browse filters it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct PluginCatalog {
-    pub plugins: Vec<RegistryPlugin>,
-    pub categories: Vec<PluginCategory>,
+pub enum PluginKind {
+    Cards,
+    Sources,
+    Preview,
+    McpClients,
 }
 
-/// `install_registry_plugin`: an exact official catalog version to download,
-/// verify and install through the ordinary package lifecycle.
+/// Who published a catalog plugin.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginPublisher {
+    #[default]
+    All,
+    Oikome,
+    Community,
+}
+
+/// How Browse orders catalog plugins.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginSort {
+    #[default]
+    Downloads,
+    Added,
+    Updated,
+    Name,
+}
+
+/// `browse_plugins`: one page of the kept catalog, searched and filtered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct BrowsePlugins {
+    /// Words in the name, description or maker, in any app language.
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub kind: Option<PluginKind>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub publisher: Option<PluginPublisher>,
+    #[serde(default)]
+    pub sort: Option<PluginSort>,
+    /// Only plugins listed in the last 14 days.
+    #[serde(default)]
+    pub new_only: Option<bool>,
+    /// From 1.
+    #[serde(default)]
+    pub page: Option<u32>,
+    /// 24 unless given; at most 48.
+    #[serde(default)]
+    pub per_page: Option<u32>,
+}
+
+/// A catalog plugin's words in one language; missing ones fall back to English.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct CatalogPluginText {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// What each card reads, in the order of `reads`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<Vec<String>>,
+}
+
+/// A plugin in the catalog, with the version this Oikome would install.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct RegistryPluginRef {
+pub struct CatalogPlugin {
+    pub id: String,
+    pub name: String,
+    pub by: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub category: Option<String>,
+    pub tags: Vec<String>,
+    pub kinds: Vec<PluginKind>,
+    /// What each of its cards reads.
+    pub reads: Vec<String>,
+    /// Sites it connects to.
+    pub domains: Vec<String>,
+    /// Published by Oikome.
+    pub official: bool,
+    /// Where its source is.
+    pub source: String,
+    pub downloads: u64,
+    pub listed_at_ms: u64,
+    pub updated_at_ms: u64,
+    pub version: String,
+    /// The oldest Oikome that version needs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub min_app_version: Option<String>,
+    /// That version's release notes.
+    pub notes: String,
+    pub bytes: u64,
+    pub translations: std::collections::BTreeMap<String, CatalogPluginText>,
+    /// The version installed here, if it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub installed_version: Option<String>,
+    /// Comes with Oikome: added from Oikome itself and updated with it.
+    #[serde(default)]
+    pub built_in: bool,
+}
+
+/// One page of the catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginBrowse {
+    pub plugins: Vec<CatalogPlugin>,
+    /// How many match, on all pages.
+    pub total: u32,
+    pub page: u32,
+    pub per_page: u32,
+    pub categories: Vec<PluginCategory>,
+    /// When the catalog was last read; none before the first time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub checked_at_ms: Option<u64>,
+}
+
+/// `check_plugins`: the catalog read again, and what came of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginCheck {
+    pub checked_at_ms: u64,
+    /// Updates installed now.
+    pub updated: Vec<PluginUpdated>,
+    /// Updates waiting for the owner.
+    pub waiting: u32,
+}
+
+/// `install_catalog_plugin`: add a catalog plugin or update one to `version`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct CatalogPluginRef {
     pub id: String,
     pub version: String,
+    /// Allow the sites this version connects to, in the same step.
+    #[serde(default)]
+    pub allow_network: Option<bool>,
+}
+
+/// `set_plugin_enabled`, `set_plugin_auto_update`: turn something on or off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSwitch {
+    pub id: String,
+    pub on: bool,
 }
 
 /// `inspect_plugin`: a folder on this computer that may hold a plugin.

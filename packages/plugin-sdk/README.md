@@ -199,8 +199,9 @@ Style with `--oik-bg`, `--oik-raised`, `--oik-ink`, `--oik-ink2`, `--oik-ink3`,
 capability ids to translated `name` and, for cards, `reads`. Apps fall back to
 the base language, then English. Official packages provide every app language.
 
-Oikome's own packages in `plugins/` are worked examples. RAW Preview and other
-complex content capabilities are external official packages distributed on
-demand, not bundled into the light core: RAW Preview's package and the source
-of its component are in the oikome-plugins repository (`packages/raw-preview`,
-`sources/raw-preview`), built against `crates/oikome-sandbox/wit/preview.wit`.
+Oikome's own packages, in the oikome-plugins repository's `official/` folder,
+are worked examples: Photo Memories and flomo for cards, Notion for a source
+component that reaches the network. RAW Preview and other complex content
+capabilities are external official packages distributed on demand, not bundled
+into the light core: RAW Preview is in `official/raw-preview`, built against
+`crates/oikome-sandbox/wit/preview.wit`.

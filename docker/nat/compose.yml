@@ -34,6 +34,7 @@ x-node: &node
   cap_add: [NET_ADMIN]
   environment: &node-env
     OIKOME_STORAGE_SYNC: "0"
+    OIKOME_PLUGIN_CATALOG: ""
 
 services:
   router-a:

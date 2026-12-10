@@ -2070,15 +2070,12 @@ async fn a_plugin_reads_only_what_its_owner_let_it() {
     assert!(offered
         .iter()
         .any(|p| p.id == "photo-memories" && p.built_in && p.installed));
-    for id in [
-        "file-import",
-        "rustfs",
-        "kimi-code",
-        "codex",
-        "claude-code",
-        "flomo",
-    ] {
+    for id in ["notion", "kimi-code", "codex", "claude-code", "flomo"] {
         assert!(offered.iter().any(|p| p.id == id), "{id}");
+    }
+    // Importing a folder and RustFS are part of Oikome, not plugins.
+    for id in ["file-import", "rustfs"] {
+        assert!(!offered.iter().any(|p| p.id == id), "{id}");
     }
     // Oikome's own come with their words in the app's languages.
     let memories = offered.iter().find(|p| p.id == "photo-memories").unwrap();
@@ -3365,6 +3362,44 @@ async fn a_plugin_source_records_its_collection_table_and_capability() {
     assert!(n.catalog.get_space("flomo-export").is_err());
     let registered = n.catalog.get_source("flomo-export").unwrap();
     assert_eq!(registered.target.table.as_deref(), Some("memos"));
+
+    // Its plugin turned off, the source pauses and can't be read now.
+    let switch = |on| PluginSwitch {
+        id: "flomo".into(),
+        on,
+    };
+    let flomo_source = |sources: Vec<SourceSummary>| {
+        sources
+            .into_iter()
+            .find(|s| s.name == "flomo-export")
+            .unwrap()
+    };
+    let before = flomo_source(n.api.list_sources(&OWNER, Empty {}).await.unwrap());
+    assert!(!before.plugin_off);
+    n.api
+        .set_plugin_enabled(&OWNER, switch(false))
+        .await
+        .unwrap();
+    let off = flomo_source(n.api.list_sources(&OWNER, Empty {}).await.unwrap());
+    assert!(off.plugin_off && off.paused);
+    let refused = n
+        .api
+        .pull_source(
+            &OWNER,
+            SourceRef {
+                source: "flomo-export".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.reason.as_deref(), Some("plugin_disabled"));
+    n.api
+        .set_plugin_enabled(&OWNER, switch(true))
+        .await
+        .unwrap();
+    let on = flomo_source(n.api.list_sources(&OWNER, Empty {}).await.unwrap());
+    assert!(!on.plugin_off);
+    assert_eq!(on.paused, before.paused);
 }
 
 /// A source can be paused and resumed; removed, its collection stays, and
@@ -7130,272 +7165,11 @@ async fn an_external_mcp_client_uses_the_same_manifest_driven_setup() {
 }
 
 #[tokio::test]
-async fn official_registry_packages_are_verified_before_installation() {
-    use sha2::Digest as _;
-    use std::io::Write as _;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let manifest: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/photo-memories/oikome-plugin.json"
-    ))
-    .unwrap();
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    zip.start_file("oikome-plugin.json", options).unwrap();
-    zip.write_all(&serde_json::to_vec(&manifest).unwrap())
-        .unwrap();
-    for (name, bytes) in [
-        (
-            "index.html",
-            &include_bytes!("../../../../plugins/photo-memories/index.html")[..],
-        ),
-        (
-            "main.js",
-            &include_bytes!("../../../../plugins/photo-memories/main.js")[..],
-        ),
-        (
-            "style.css",
-            &include_bytes!("../../../../plugins/photo-memories/style.css")[..],
-        ),
-    ] {
-        zip.start_file(name, options).unwrap();
-        zip.write_all(bytes).unwrap();
-    }
-    let package = zip.finish().unwrap().into_inner();
-    let bad_manifest: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/flomo/oikome-plugin.json"
-    ))
-    .unwrap();
-    let unsupported = match std::env::consts::OS {
-        "macos" => "windows",
-        "windows" | "linux" => "macos",
-        other => panic!("this test needs a supported desktop system, not {other}"),
-    };
-    let mut unsupported_manifest = manifest.clone();
-    unsupported_manifest["id"] = serde_json::Value::String("unsupported-card".into());
-    unsupported_manifest["platforms"] =
-        serde_json::from_str(&format!(r#"{{"{unsupported}":"stable"}}"#)).unwrap();
-    let mut future_manifest = manifest.clone();
-    future_manifest["id"] = serde_json::Value::String("future-card".into());
-    future_manifest["minAppVersion"] = serde_json::Value::String("999.0.0".into());
-    let index = serde_json::to_vec(&serde_json::json!({
-        "schemaVersion": 1,
-        "categories": [{"id": "photos", "names": {"en": "Photos", "zh-Hans": "照片"}}],
-        "plugins": [
-            {
-                "manifest": manifest,
-                "download": format!("http://{address}/photo-memories.zip"),
-                "sha256": format!("{:x}", sha2::Sha256::digest(&package)),
-                "bytes": package.len()
-            },
-            {
-                "manifest": bad_manifest,
-                "download": format!("http://{address}/photo-memories.zip"),
-                "sha256": "0".repeat(64),
-                "bytes": package.len()
-            },
-            {
-                "manifest": unsupported_manifest,
-                "download": format!("http://{address}/photo-memories.zip"),
-                "sha256": "0".repeat(64),
-                "bytes": package.len()
-            },
-            {
-                "manifest": future_manifest,
-                "download": format!("http://{address}/photo-memories.zip"),
-                "sha256": "0".repeat(64),
-                "bytes": package.len()
-            }
-        ]
-    }))
-    .unwrap();
-    let server = tokio::spawn(async move {
-        loop {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                break;
-            };
-            let index = index.clone();
-            let package = package.clone();
-            tokio::spawn(async move {
-                let mut request = Vec::new();
-                let mut buffer = [0u8; 1024];
-                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-                    let Ok(n) = socket.read(&mut buffer).await else {
-                        return;
-                    };
-                    if n == 0 {
-                        return;
-                    }
-                    request.extend_from_slice(&buffer[..n]);
-                }
-                let body = if request.starts_with(b"GET /index.json ") {
-                    index
-                } else if request.starts_with(b"GET /photo-memories.zip ") {
-                    package
-                } else {
-                    let response =
-                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                    let _ = socket.write_all(response).await;
-                    return;
-                };
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = socket.write_all(head.as_bytes()).await;
-                let _ = socket.write_all(&body).await;
-            });
-        }
-    });
-
-    let mut n = node();
-    n.api = n.api.clone().with_registry_endpoints(
-        format!("http://{address}/index.json"),
-        format!("http://{address}/"),
-    );
-    let offered = n.api.list_registry_plugins(&OWNER, Empty {}).await.unwrap();
-    assert_eq!(offered.plugins.len(), 2);
-    assert_eq!(offered.categories[0].names["zh-Hans"], "照片");
-    assert!(offered.plugins[0].plugin.installed);
-    let installed = n
-        .api
-        .install_registry_plugin(
-            &OWNER,
-            RegistryPluginRef {
-                id: "photo-memories".into(),
-                version: "1.0.1".into(),
-            },
-        )
-        .await
-        .unwrap();
-    assert!(installed.installed && installed.collections.is_empty());
-    let page =
-        String::from_utf8(n.api.plugin_file("photo-memories", "index.html").unwrap()).unwrap();
-    assert!(page.contains("/plugins/sdk.js"));
-    let flomo_before = n.api.plugin_file("flomo", "index.html").unwrap();
-    let error = n
-        .api
-        .install_registry_plugin(
-            &OWNER,
-            RegistryPluginRef {
-                id: "flomo".into(),
-                version: "1.0.1".into(),
-            },
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.reason.as_deref(), Some("plugin_registry_checksum"));
-    assert_eq!(
-        n.api.plugin_file("flomo", "index.html").unwrap(),
-        flomo_before
-    );
-    server.abort();
-}
-
-#[tokio::test]
-async fn the_official_registry_skips_what_this_oikome_cannot_read() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let readable: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../plugins/photo-memories/oikome-plugin.json"
-    ))
-    .unwrap();
-    // Written for a later Oikome: a manifest field this one does not know.
-    let mut later = readable.clone();
-    later["id"] = "later-card".into();
-    later["laterField"] = serde_json::json!({ "anything": true });
-    let entry = |manifest: &serde_json::Value| {
-        serde_json::json!({
-            "manifest": manifest,
-            "download": format!("http://{address}/package.zip"),
-            "sha256": "0".repeat(64),
-            "bytes": 1
-        })
-    };
-    // An entry field this Oikome does not know is ignored, not refused.
-    let mut with_later_field = entry(&readable);
-    with_later_field["signature"] = "for a later Oikome".into();
-    let mut off_prefix = entry(&readable);
-    off_prefix["download"] = "https://example.com/elsewhere.zip".into();
-    let index = serde_json::to_vec(&serde_json::json!({
-        "schemaVersion": 1,
-        "generatedAt": "2026-12-03T00:00:00Z",
-        "categories": [
-            { "id": "finance", "names": { "en": "Finance" }, "icon": "chart" },
-            { "id": "Not Valid", "names": { "en": "Broken" } },
-            { "names": { "en": "No id" } }
-        ],
-        "plugins": [
-            with_later_field,
-            entry(&later),
-            off_prefix,
-            entry(&readable),
-            "not an entry"
-        ]
-    }))
-    .unwrap();
-    let server = tokio::spawn(async move {
-        loop {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                break;
-            };
-            let index = index.clone();
-            tokio::spawn(async move {
-                let mut request = Vec::new();
-                let mut buffer = [0u8; 1024];
-                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-                    let Ok(n) = socket.read(&mut buffer).await else {
-                        return;
-                    };
-                    if n == 0 {
-                        return;
-                    }
-                    request.extend_from_slice(&buffer[..n]);
-                }
-                if !request.starts_with(b"GET /index.json ") {
-                    let response =
-                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                    let _ = socket.write_all(response).await;
-                    return;
-                }
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    index.len()
-                );
-                let _ = socket.write_all(head.as_bytes()).await;
-                let _ = socket.write_all(&index).await;
-            });
-        }
-    });
-
-    let mut n = node();
-    n.api = n.api.clone().with_registry_endpoints(
-        format!("http://{address}/index.json"),
-        format!("http://{address}/"),
-    );
-    let offered = n.api.list_registry_plugins(&OWNER, Empty {}).await.unwrap();
-    let ids: Vec<&str> = offered
-        .plugins
-        .iter()
-        .map(|p| p.plugin.id.as_str())
-        .collect();
-    assert_eq!(ids, ["photo-memories"]);
-    let categories: Vec<&str> = offered.categories.iter().map(|c| c.id.as_str()).collect();
-    assert_eq!(categories, ["finance"]);
-    server.abort();
-}
-
-#[tokio::test]
 async fn a_new_node_has_its_official_packages_whatever_is_installed_first() {
     let n = node();
     // A package of one's own installed before anything lists the plugins,
     // as the acceptance workspace does: the official ones still come, so
-    // Sources has File Import, RustFS and flomo to offer.
+    // Sources has flomo and Notion to offer.
     let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../oikome-sandbox/tests/plugins/stored-picture");
     n.api
@@ -7409,9 +7183,38 @@ async fn a_new_node_has_its_official_packages_whatever_is_installed_first() {
         .await
         .unwrap();
     let plugins = n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
-    for id in ["file-import", "rustfs", "flomo", "stored-picture"] {
+    for id in ["flomo", "notion", "stored-picture"] {
         assert!(plugins.iter().any(|p| p.id == id && p.installed), "{id}");
     }
+}
+
+#[tokio::test]
+async fn file_import_and_rustfs_records_go_now_they_are_part_of_oikome() {
+    let n = node();
+    n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
+    // A data center from when they were plugins: File Import installed,
+    // RustFS removed by its owner.
+    let dir = n.catalog.oikome_dir();
+    let path = dir.join("plugins.json");
+    let mut records: Vec<serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut old = records.iter().find(|r| r["id"] == "codex").unwrap().clone();
+    old["id"] = "file-import".into();
+    old["name"] = "File Import".into();
+    records.push(old);
+    std::fs::write(&path, serde_json::to_vec(&records).unwrap()).unwrap();
+    std::fs::create_dir_all(dir.join("plugins/file-import")).unwrap();
+    let removed = dir.join("removed-built-in-plugins.json");
+    std::fs::write(&removed, br#"["rustfs"]"#).unwrap();
+
+    let plugins = n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
+    assert!(!plugins
+        .iter()
+        .any(|p| p.id == "file-import" || p.id == "rustfs"));
+    assert!(plugins.iter().any(|p| p.id == "codex" && p.installed));
+    assert!(!dir.join("plugins/file-import").exists());
+    let removed: Vec<String> = serde_json::from_slice(&std::fs::read(&removed).unwrap()).unwrap();
+    assert!(removed.is_empty());
 }
 
 #[tokio::test]
@@ -7420,7 +7223,7 @@ async fn adding_one_official_package_never_brings_the_others() {
     n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
     // A node from before its record of removed packages: two official
     // packages not installed, and no record of it.
-    for id in ["file-import", "rustfs"] {
+    for id in ["kimi-code", "codex"] {
         n.api
             .remove_plugin(&OWNER, PluginRef { id: id.into() })
             .await
@@ -7432,7 +7235,7 @@ async fn adding_one_official_package_never_brings_the_others() {
         .install_plugin(
             &OWNER,
             InstallPlugin {
-                built_in: Some("rustfs".into()),
+                built_in: Some("codex".into()),
                 path: None,
             },
         )
@@ -7440,8 +7243,8 @@ async fn adding_one_official_package_never_brings_the_others() {
         .unwrap();
     let plugins = n.api.list_plugins(&OWNER, Empty {}).await.unwrap();
     let installed = |id: &str| plugins.iter().any(|p| p.id == id && p.installed);
-    assert!(installed("rustfs"));
-    assert!(!installed("file-import"));
+    assert!(installed("codex"));
+    assert!(!installed("kimi-code"));
 }
 
 #[tokio::test]
@@ -9879,6 +9682,30 @@ async fn a_raw_file_is_shown_by_an_installed_preview_plugin_in_the_sandbox() {
         .await
         .unwrap();
     assert_eq!(changed.bytes, bigger, "upright already: left as stored");
+
+    // Turned off, the plugin shows nothing; turned on again, it does.
+    let switch = |on| PluginSwitch {
+        id: "stored-picture".into(),
+        on,
+    };
+    n.api
+        .set_plugin_enabled(&OWNER, switch(false))
+        .await
+        .unwrap();
+    let off = n
+        .api
+        .file_preview(&OWNER, file("IMG_0001.DNG"))
+        .await
+        .unwrap_err();
+    assert_eq!(off.code, ErrorCode::NotFound);
+    n.api
+        .set_plugin_enabled(&OWNER, switch(true))
+        .await
+        .unwrap();
+    n.api
+        .file_preview(&OWNER, file("IMG_0001.DNG"))
+        .await
+        .unwrap();
 
     // Without the plugin a RAW file has no preview.
     n.api

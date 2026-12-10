@@ -1,0 +1,36 @@
+{
+  "_comment": "Oikome's own plugins that come with it: each package is taken from the oikome-plugins catalog release when Oikome is built, and its SHA-256 checked. Change a version and its SHA-256 together, from the release.",
+  "release": "https://github.com/oikome/oikome-plugins/releases/download/catalog",
+  "plugins": [
+    {
+      "id": "notion",
+      "version": "1.1.0",
+      "sha256": "810c8cc463d35da1d05638868b4820907388f4e2d21ef9edd0cc09bc47f0f677"
+    },
+    {
+      "id": "photo-memories",
+      "version": "1.0.1",
+      "sha256": "18ebfec5a78e1ab7f86da91061b36a8930cbf485003fb359a6e800c776cd248a"
+    },
+    {
+      "id": "flomo",
+      "version": "1.0.1",
+      "sha256": "48d802b917f07d6fe35de5a71d15273cc7b1ec71102de1397afc5fb2794bc851"
+    },
+    {
+      "id": "claude-code",
+      "version": "1.0.1",
+      "sha256": "720fe1fdb7488f975c41209eb870fe5afc139d1e67ecacb6eeda00667cb5bf10"
+    },
+    {
+      "id": "kimi-code",
+      "version": "1.0.1",
+      "sha256": "d271c39ce275eab1a361e3ffefd5611093681bec449aba17e3a848f7ccfa89bf"
+    },
+    {
+      "id": "codex",
+      "version": "1.0.1",
+      "sha256": "23172333335ef62c08d0a17757d1d2abc9924b6aae0ddb265fa76ab1baebf39d"
+    }
+  ]
+}

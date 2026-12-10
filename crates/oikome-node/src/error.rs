@@ -83,6 +83,9 @@ pub enum SessionError {
     #[error("plugin network access is required: {0}")]
     PluginNetworkRequired(String),
 
+    #[error("plugin '{0}' is turned off")]
+    PluginDisabled(String),
+
     #[error("space '{0}' is read-only (ACCESS = 'readonly'); write through the space that owns its location")]
     ReadOnlySpace(String),
 

@@ -209,7 +209,10 @@ fn listed(id: &str, official: bool, listed_days_ago: i64, versions: Vec<Value>) 
         "kinds": ["cards"],
         "reads": ["Photos"],
         "official": official,
-        "source": format!("https://github.com/oikome/oikome-plugins/tree/main/packages/{id}"),
+        "source": format!(
+            "https://github.com/oikome/oikome-plugins/tree/main/{}/{id}",
+            if official { "official" } else { "community" }
+        ),
         "translations": {},
         "listedAt": days_ago(listed_days_ago),
         "updatedAt": days_ago(1),
@@ -565,11 +568,23 @@ async fn catalog_plugins_install_and_update() {
         let package = card("photo-memories", "9.0.0", |_| {});
         version(&served, &base, "photo-memories", "9.0.0", package)
     };
+    // A community plugin that would also set up an AI client.
+    let sets_up_a_client = {
+        let package = card("sets-up-a-client", "1.0.0", |manifest| {
+            manifest["capabilities"]["mcpClients"] = json!([{
+                "id": "cli",
+                "name": "Some CLI",
+                "command": "some-cli mcp add {url} --token {token}"
+            }]);
+        });
+        version(&served, &base, "sets-up-a-client", "1.0.0", package)
+    };
     let mut published = vec![
         listed("alpha-card", true, 2, vec![card_version("1.0.0")]),
         listed("broken-card", false, 2, vec![wrong_sha]),
         listed("mismatched", false, 2, vec![mismatched]),
         listed("photo-memories", true, 2, vec![built_in]),
+        listed("sets-up-a-client", false, 2, vec![sets_up_a_client]),
     ];
     publish(&served, published.clone(), no_status(), json!({}));
 
@@ -583,6 +598,15 @@ async fn catalog_plugins_install_and_update() {
     assert_eq!(error.reason.as_deref(), Some("plugin_registry_checksum"));
     let error = install(&n, "mismatched", "1.0.0").await.unwrap_err();
     assert_eq!(error.reason.as_deref(), Some("plugin_catalog_invalid"));
+    let error = install(&n, "sets-up-a-client", "1.0.0").await.unwrap_err();
+    assert_eq!(error.reason.as_deref(), Some("plugin_catalog_invalid"));
+    assert!(!n
+        .api
+        .list_plugins(&OWNER, Empty {})
+        .await
+        .unwrap()
+        .iter()
+        .any(|plugin| plugin.id == "sets-up-a-client" && plugin.installed));
     // What comes with Oikome is updated with Oikome.
     let error = install(&n, "photo-memories", "9.0.0").await.unwrap_err();
     assert_eq!(error.reason.as_deref(), Some("plugin_built_in"));

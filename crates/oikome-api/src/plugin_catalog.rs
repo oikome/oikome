@@ -761,6 +761,13 @@ impl Api {
                 "the plugin's manifest does not match its catalog entry",
             ));
         }
+        // An AI client is set up outside every sandbox, so the catalog
+        // offers it only in Oikome's own plugins.
+        if !plugin.official && !package.capabilities.mcp_clients.is_empty() {
+            return Err(invalid(
+                "only Oikome's own plugins in the catalog set up AI clients",
+            ));
+        }
         self.refresh()?;
         let installed =
             self.install_package(package, files, InstallAs::catalog(plugin.official))?;

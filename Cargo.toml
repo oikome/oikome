@@ -191,6 +191,26 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.poly1305]
 opt-level = 3
+# A new node checks the components of Oikome's own plugins by compiling them
+# with wasmtime: seconds unoptimised.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+[profile.dev.package.cranelift-assembler-x64]
+opt-level = 3
+[profile.dev.package.cranelift-bforest]
+opt-level = 3
+[profile.dev.package.cranelift-entity]
+opt-level = 3
+[profile.dev.package.regalloc2]
+opt-level = 3
+[profile.dev.package.wasmparser]
+opt-level = 3
+[profile.dev.package.wasmtime-environ]
+opt-level = 3
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

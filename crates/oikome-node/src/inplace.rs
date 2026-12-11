@@ -546,9 +546,13 @@ fn walk_local(root: &Path) -> Result<BTreeMap<String, Listed>, SessionError> {
     while let Some((dir, rel, depth)) = folders.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
-            // A subfolder that can't be read is left out; the place itself
-            // was checked by the caller.
+            // A subfolder that can't be read is left out, unless the place
+            // itself went away during the scan (a disk taken out): then the
+            // scan fails and the index stays as it was.
             Err(e) if depth > 0 => {
+                if std::fs::read_dir(root).is_err() {
+                    return Err(io(e));
+                }
                 tracing::debug!(folder = %dir.display(), error = %e, "skipped a folder");
                 continue;
             }
@@ -596,7 +600,12 @@ async fn walk_remote(store: &RemoteStore) -> Result<BTreeMap<String, Listed>, Se
     while let Some((rel, depth)) = folders.pop() {
         let entries = match store.list_owned(&rel).await {
             Ok(entries) => entries,
+            // As on this computer: left out, unless the NAS itself went
+            // away during the scan.
             Err(e) if depth > 0 => {
+                if store.list_owned("").await.is_err() {
+                    return Err(io(e));
+                }
                 tracing::debug!(folder = %rel, error = %e, "skipped a folder");
                 continue;
             }

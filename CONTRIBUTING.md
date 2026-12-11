@@ -1,6 +1,6 @@
 # Contributing to Oikome
 
-Thank you for helping. Oikome is a personal data center: your data stays in ordinary files in folders you choose, on computers you own. This page is what you need to contribute. Coding agents follow [`AGENTS.md`](AGENTS.md), the same rules in more detail.
+Thank you for helping. Oikome is a decentralized personal data center: your data stays in ordinary files in folders you choose, on storage you control. This page is what you need to contribute. Coding agents follow [`AGENTS.md`](AGENTS.md), the same rules in more detail.
 
 ## Before you start
 

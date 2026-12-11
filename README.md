@@ -2,7 +2,7 @@
 
 # Oikome
 
-**A personal data center: your files, notes and app data on your own computer, ready for your agents.**
+**A decentralized personal data center: your data stays on any storage you control, is shared P2P with the people you trust, and is ready for your agents.**
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Rust](https://github.com/oikome/oikome/actions/workflows/rust.yml/badge.svg)](https://github.com/oikome/oikome/actions/workflows/rust.yml)
@@ -10,13 +10,13 @@
 
 [Roadmap](docs/roadmap.md) · [Product requirements](docs/prd.md) · [Architecture](docs/architecture.md) · [Contributing](#contributing)
 
-![Oikome's Home page: the data center's status, recently added notes, a photo, and two charts made from the examples' tables](docs/images/home.png)
+![Oikome's Home page: three places (this computer, a NAS and RustFS), a collection shared with one person, recently added notes, a photo from the NAS, and two charts made from the examples' tables](docs/images/home.png)
 
 </div>
 
-Oikome brings what you keep in many places into collections on your own computer: folders on your disk or NAS, Google Drive and Dropbox, Notion and flomo. You can browse and search them, make charts from the tables in them, let the AI agents you use read only the collections you choose, and share a collection with people you trust, straight from your computer to theirs.
+Oikome brings what you keep in many places into collections: folders on your disk or NAS, Google Drive and Dropbox, Notion and flomo. You can browse and search them, make charts from the tables in them, let the AI agents you use read only the collections you choose, and share a collection with people you trust, straight from your computer to theirs.
 
-There is no account to sign up for and no Oikome server in between. Your identity is a key made on your computer, and your data stays in ordinary files in folders you choose.
+Oikome is decentralized: there is no account to sign up for and no Oikome server in between. Everyone runs their own data center, and data centers connect to each other directly. Your identity is a key made on your computer, and your data stays in ordinary files in folders you choose.
 
 ## What you can do
 

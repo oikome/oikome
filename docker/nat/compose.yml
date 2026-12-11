@@ -35,6 +35,9 @@ x-node: &node
   environment: &node-env
     OIKOME_STORAGE_SYNC: "0"
     OIKOME_PLUGIN_CATALOG: ""
+    # How each dial, observed address and hole punch went, for the logs a
+    # failed run prints.
+    RUST_LOG: "info,oikome_discovery=debug,libp2p_dcutr=debug,libp2p_identify=debug,libp2p_swarm=debug,libp2p_tcp=debug,libp2p_relay=debug"
 
 services:
   router-a:

@@ -58,7 +58,8 @@ jobs:
           curl --fail --location --retry 3 --retry-delay 2 \
             "https://github.com/duckdb/duckdb/releases/download/v${{ steps.duckdb.outputs.release }}/libduckdb-windows-amd64.zip" \
             --output "$RUNNER_TEMP/libduckdb.zip"
-          unzip -q -o "$RUNNER_TEMP/libduckdb.zip" -d "$dir"
+          # The Windows runners have 7-Zip; unzip left their Git Bash (2026-12-11).
+          7z x -y -bso0 -bsp0 "$(cygpath -w "$RUNNER_TEMP/libduckdb.zip")" -o"$(cygpath -w "$dir")"
           test -f "$dir/duckdb.dll" && test -f "$dir/duckdb.lib" && test -f "$dir/duckdb.h"
           windir="$(cygpath -w "$dir")"
           echo "DUCKDB_LIB_DIR=$windir" >> "$GITHUB_ENV"
@@ -77,7 +78,7 @@ jobs:
           curl --fail --location --retry 3 --retry-delay 2 \
             "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-win64.zip" \
             --output "$RUNNER_TEMP/protoc.zip"
-          unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$dir"
+          7z x -y -bso0 -bsp0 "$(cygpath -w "$RUNNER_TEMP/protoc.zip")" -o"$(cygpath -w "$dir")"
           test -f "$dir/bin/protoc.exe" && test -f "$dir/include/google/protobuf/descriptor.proto"
           "$dir/bin/protoc.exe" --version
           echo "PROTOC=$(cygpath -w "$dir/bin/protoc.exe")" >> "$GITHUB_ENV"
@@ -94,7 +95,7 @@ jobs:
               "https://github.com/rustfs/rustfs/releases/download/$version/$file" --output "$file"
           done
           grep -E "[ *]$archive\$" SHA256SUMS | sha256sum -c -
-          unzip -q -o "$archive" -d rustfs
+          7z x -y -bso0 -bsp0 "$archive" -orustfs
           found="$(find rustfs -name rustfs.exe | head -1)"
           test -n "$found"
           exe="$PWD/$found"

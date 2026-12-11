@@ -30,8 +30,8 @@ COPY apps/mobile/src-tauri ./apps/mobile/src-tauri
 # Vendored crates patched in through [patch.crates-io] (third_party/README.md).
 COPY third_party ./third_party
 COPY tests ./tests
-# Oikome's own dashboard plugins and the plugin bridge, built into the node.
-COPY plugins ./plugins
+# The plugin bridge, built into the node. Oikome's own plugins are
+# downloaded from the plugin repository's release as the node is built.
 COPY packages/plugin-sdk/sdk.js ./packages/plugin-sdk/sdk.js
 
 # Cargo's build-output layout changed, which breaks libduckdb-sys's cache-path

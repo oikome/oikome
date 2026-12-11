@@ -744,7 +744,11 @@ test("first run really starts empty and creates the ordinary examples through th
     await expect(page.getByRole("heading", { name: "Welcome to Oikome" })).toBeVisible();
     await page.getByLabel("Name", { exact: true }).fill("Acceptance First Run");
     await page.getByRole("button", { name: "Continue" }).click();
-    await expect(page.getByRole("heading", { name: "Save Your Recovery Key" })).toBeVisible();
+    // Continue adds the examples and reads their folders, which a debug node
+    // on a shared CI runner takes longer than expect's 5 seconds to do.
+    await expect(page.getByRole("heading", { name: "Save Your Recovery Key" })).toBeVisible({
+      timeout: 30_000,
+    });
     await page.getByLabel("I've stored it somewhere safe").check();
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Get Started" }).click();

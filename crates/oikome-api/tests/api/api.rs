@@ -1759,14 +1759,24 @@ async fn a_folder_the_owner_picks_keeps_new_collections() {
     assert!(std::path::Path::new(&added.place).ends_with("Oikome"));
     assert!(picked.path().join("Oikome").is_dir());
 
-    // The examples' files go into the picked folder; their collections,
-    // read from them, are kept with the data center.
+    // The examples' files go into the picked folder, and their collections
+    // are on that place, not on this computer.
     let examples = n.api.add_examples(&OWNER, Empty {}).await.unwrap();
     assert_eq!(examples.len(), 4);
     assert!(picked
         .path()
         .join("Oikome/Examples/getting-started")
         .is_dir());
+    for example in &examples {
+        let viewed = example.in_place.as_ref().expect("viewed in place");
+        assert_eq!(
+            viewed.place.as_deref(),
+            Some("documents"),
+            "{}",
+            example.name
+        );
+        assert_eq!(viewed.path, format!("Examples/{}", example.name));
+    }
     n.api
         .create_space(
             &OWNER,
@@ -1780,7 +1790,8 @@ async fn a_folder_the_owner_picks_keeps_new_collections() {
         .unwrap();
     let storages = n.api.list_storages(&OWNER, Empty {}).await.unwrap();
     assert!(!storages[0].is_default);
-    assert_eq!(storages[1].spaces, 1);
+    assert_eq!(storages[0].spaces, 0);
+    assert_eq!(storages[1].spaces, 5);
 
     // Back to this computer.
     let storages = n
@@ -1802,7 +1813,7 @@ async fn a_folder_the_owner_picks_keeps_new_collections() {
         .await
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::Conflict, "{err}");
-    assert!(err.message.contains("1 collection;"), "{err}");
+    assert!(err.message.contains("5 collections;"), "{err}");
 
     // An empty one goes, files and all left where they are, and Local is
     // the default again when it was the default.

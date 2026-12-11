@@ -1064,19 +1064,24 @@ impl Api {
 
     /// Where the examples' files go: `Examples` in the folder new
     /// collections go to when the owner picked one on this computer, or in
-    /// the data folder.
-    fn examples_folder(&self, settings: &NodeSettings) -> std::path::PathBuf {
+    /// the data folder. Also the place they are then viewed on: that
+    /// folder's storage, or `None` for the data folder on this computer.
+    fn examples_folder(&self, settings: &NodeSettings) -> (Option<String>, std::path::PathBuf) {
         let picked = settings
             .default_storage
             .as_deref()
             .and_then(|name| self.catalog.get_storage(name).ok())
             .and_then(|def| match def.kind {
-                StorageKind::Folder { path } => Some(std::path::PathBuf::from(path)),
+                StorageKind::Folder { path } => Some((def.name, std::path::PathBuf::from(path))),
                 _ => None,
             });
-        picked
-            .unwrap_or_else(|| std::path::PathBuf::from(self.catalog.root_path()))
-            .join("Examples")
+        match picked {
+            Some((storage, root)) => (Some(storage), root.join("Examples")),
+            None => (
+                None,
+                std::path::PathBuf::from(self.catalog.root_path()).join("Examples"),
+            ),
+        }
     }
 
     /// Add the examples a new data center starts with (examples.rs), once:
@@ -1098,7 +1103,7 @@ impl Api {
             let mut added = Vec::new();
             self.refresh()?;
             let session = self.session(None);
-            let folder = self.examples_folder(&settings);
+            let (storage, folder) = self.examples_folder(&settings);
             for name in examples::COLLECTIONS {
                 if self.catalog.get_space(name).is_ok()
                     || self.catalog.get_location(name).is_ok()
@@ -1127,12 +1132,21 @@ impl Api {
                         std::fs::write(&path, made).map_err(ApiError::internal)?;
                     }
                 }
-                // Viewed where they are (§7.7).
+                // Viewed where they are (§7.7), on the place they are on: a
+                // folder the owner picked, such as a NAS share, is named as
+                // that place rather than as this computer.
+                let (place, path) = match &storage {
+                    Some(storage) => (storage.clone(), format!("Examples/{name}")),
+                    None => (
+                        oikome_catalog::space::PLACE_LOCAL.to_string(),
+                        dir.to_string_lossy().into_owned(),
+                    ),
+                };
                 session
                     .create_space(CreateSpaceRequest {
                         name: name.to_string(),
-                        place: Some(oikome_catalog::space::PLACE_LOCAL.to_string()),
-                        path: Some(dir.to_string_lossy().into_owned()),
+                        place: Some(place),
+                        path: Some(path),
                         ..Default::default()
                     })
                     .await?;

@@ -374,6 +374,7 @@ export const ja: Strings = {
   reasons: {
     invite_incomplete: "招待コードが途中で切れています。全体をコピーして、もう一度貼り付けてください。",
     invite_empty: "送られてきた招待コードを貼り付けてください。",
+    home_full: (p: { max: string }) => `ホームに置けるカードは ${p.max} 枚までです。先にホームからカードを 1 枚削除してください。`,
     invite_newer: "この招待は新しいバージョンの Oikome で作られています。Oikome をアップデートしてから追加してください。",
     invite_own: "これはあなたが作った招待です。共有相手に送ってください。",
     invite_other: "この招待は別のデータセンター宛てです。「設定」にあるあなたの ID 宛てに共有し直すよう、相手に頼んでください。",
@@ -572,6 +573,22 @@ export const ja: Strings = {
     unavailableCard: "利用できないカード",
     unavailableCardBody: "プラグインまたはコレクションを利用できません。配置は保持され、データが戻るとカードも表示されます。",
     pluginOffCard: "プラグインが停止しています。配置は保持され、プラグインが再び動作するとカードも表示されます。",
+    pinHint: "フォルダやファイルをピン留めするには、開いて「ホームにピン留め」を選びます。",
+    searchCollections: "コレクションを検索",
+    pinToHome: "ホームにピン留め",
+    pinNamedToHome: (name: string) => `「${name}」をホームにピン留め`,
+    unpinFromHome: "ホームのピン留めを解除",
+    unpinNamedFromHome: (name: string) => `「${name}」のピン留めを解除`,
+    pinned: "ホームにピン留めしました",
+    unpinned: "ホームのピン留めを解除しました",
+    view: "表示",
+    pinHomeFull: (max: string) => `ホームに置けるカードは ${max} 枚までです。ピン留めするには、ホームからカードを 1 枚削除してください。`,
+    pinOpen: "開く",
+    pinActions: (name: string) => `${name} の操作`,
+    pinUnreachable: "現在アクセスできません。配置は保持され、アクセスできるようになるとカードも表示されます。",
+    pinGone: (collection: string) => `${collection} に見つかりません。配置は保持され、元の場所に戻すとカードも表示されます。`,
+    pinCollectionGone: "このコレクションは Oikome にありません。配置は保持され、もう一度追加するとカードも表示されます。",
+    pinShareEnded: (from: string) => `${from} さんの共有は終了しました。`,
   },
 
   collections: {
@@ -753,6 +770,7 @@ export const ja: Strings = {
     removeTitle: (name: string) => `${name} を削除しますか？`,
     removeBody: "共有は停止します。ファイルはデータフォルダに残ります。",
     removeYes: "削除",
+    unpinToo: "ホームのピン留めも解除",
     whoCanSee: "閲覧できる人",
     whoSentence: (names: string[]) =>
       names.length === 0 ? "閲覧できるのは自分だけです。" : `自分と ${names.join("、")} が閲覧できます。`,

@@ -13,6 +13,7 @@ import type {
   AccessItem,
   HomeCard,
   HomeChart,
+  HomePin,
   NodeInfo,
   Plugin,
   PluginCardCapability,
@@ -21,9 +22,9 @@ import type {
 } from "@oikome/client";
 import { firstLine, latest, loadPreview } from "../content";
 import type { Item, Preview } from "../content";
-import { itemDate } from "../covers";
+import { collectionTitle, countOf, fromOf, itemDate } from "../covers";
 import { AddCardDialog, CardGrid, settle } from "../arrange";
-import type { CardChoice } from "../arrange";
+import type { CardChoice, CollectionChoice } from "../arrange";
 import { LatestCard, TotalsCard, hasLatest, hasTotals } from "../cards";
 import { asSentence, useAction, useCapabilities, useClient, useLoad } from "../data";
 import { reducedMotion, useCountUp } from "../motion";
@@ -32,6 +33,9 @@ import { ago, bytes, shortId } from "../format";
 import { ScreenHeader } from "../parts";
 import { HomeChartCard, homeChartWidth } from "./HomeChartCard";
 import type { HomeChartAnalysis } from "./HomeChartCard";
+import { HomePinCard } from "./HomePinCard";
+import type { PinnedCard } from "./HomePinCard";
+import { placeOf, storageLabel } from "./Collections";
 import { Link, navigate, useLocation } from "../router";
 import { strings } from "../strings";
 import { sentence, who } from "./Activity";
@@ -50,6 +54,12 @@ interface Recent {
   view: Preview["shape"]["view"];
   item: Item;
 }
+
+const PIN_ICONS: Record<HomePin["kind"], IconName> = {
+  collection: "collection",
+  folder: "folder",
+  file: "note",
+};
 
 const PLACE_ICONS: Record<StorageSummary["type"], IconName> = {
   disk: "computer",
@@ -193,11 +203,24 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     { id: "places", label: s.cardPlaces, icon: "nas", width: 5 },
     ...pluginCards.map(({ choice }) => choice),
   ];
-  const choiceOf = (id: string) => {
+  const choiceOf = (id: string): CardChoice | undefined => {
     const direct = available.find((card) => card.id === id);
     if (direct) return direct;
-    const chart = order.find((card) => card.id === id)?.chart;
+    const kept = order.find((card) => card.id === id);
+    if (kept?.pin) return { id, label: pinName(kept.pin), icon: PIN_ICONS[kept.pin.kind], width: kept.width ?? 4 };
+    const chart = kept?.chart;
     return chart ? { id, label: chart.name || strings.explorer.defaultChart, icon: "activity" as const, width: homeChartWidth(chart) } : undefined;
+  };
+  // Where a collection is kept, as Collections names it.
+  const placeName = (space: SpaceSummary) => {
+    const name = placeOf(space);
+    const storage = places.find((place) => place.name === name);
+    return storage ? storageLabel(storage) : (name ?? strings.collections.thisComputer);
+  };
+  // A pinned collection by the name its page has; a folder or file by its own.
+  const pinName = (pin: HomePin) => {
+    const space = pin.path ? undefined : list.find((candidate) => candidate.name === pin.space);
+    return space ? collectionTitle(space) : pin.name;
   };
   const first = [
     "recent",
@@ -246,21 +269,32 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     }, 30_000);
     return () => window.clearInterval(timer);
   }, [chartSpaceKey, sources.reload]);
-  const requestedChart = query.get("chart");
+  const pinCards = order.filter((card): card is PinnedCard => Boolean(card.pin));
+  // Pinned collections are read as they are now: while Home is open, what
+  // changed in them is read again.
   useEffect(() => {
-    if (!requestedChart || !chartCards.some((card) => card.id === requestedChart)) return;
-    const element = document.getElementById(`home-card-${requestedChart}`);
+    if (pinCards.length === 0) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") spaces.reload();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [pinCards.length > 0, spaces.reload]);
+  // A card asked for by the address (View after publishing or pinning):
+  // brought into view and pointed out, once.
+  const requestedCard = query.get("card") ?? query.get("chart");
+  const cardKey = order.map((card) => card.id).join("\u0000");
+  const pointedOut = useRef<string>(undefined);
+  useEffect(() => {
+    if (!requestedCard || pointedOut.current === requestedCard || !order.some((card) => card.id === requestedCard)) return;
+    const element = document.getElementById(`home-card-${requestedCard}`);
     if (!element) return;
+    pointedOut.current = requestedCard;
     element.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
     element.classList.add("is-highlighted");
-    const timer = window.setTimeout(() => element.classList.remove("is-highlighted"), 1800);
-    return () => {
-      window.clearTimeout(timer);
-      element.classList.remove("is-highlighted");
-    };
-  }, [requestedChart, chartSpaceKey]);
+    window.setTimeout(() => element.classList.remove("is-highlighted"), 1800);
+  }, [requestedCard, cardKey]);
   const shown = settle(
-    order.map((card) => ({ id: card.id, width: card.width, own: choiceOf(card.id)?.width ?? 6, fill: !card.chart })),
+    order.map((card) => ({ id: card.id, width: card.width, own: choiceOf(card.id)?.width ?? 6, fill: !card.chart && !card.pin })),
   );
   const spaceOf = (id: string) => mine.find((space) => space.name === id.slice(id.indexOf(":") + 1));
 
@@ -270,7 +304,9 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
    * it has.
    */
   const save = async (cards: HomeCard[]) => {
-    setPlaced(cards);
+    // Shown at once as arranged, each chart and pin still known by its card.
+    const known = new Map(order.map((card) => [card.id, card]));
+    setPlaced(cards.map((card) => ({ ...known.get(card.id), ...card })));
     saves.current.next = cards;
     if (saves.current.sending) return;
     saves.current.sending = true;
@@ -293,6 +329,10 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
   const removeChartCard = async (card: HomeCard & { chart: HomeChart }) => {
     const removed = await save(order.filter((candidate) => candidate.id !== card.id));
     if (removed) toast(strings.explorer.removedFromHome(card.chart.name || strings.explorer.defaultChart));
+  };
+  const removePinCard = async (card: PinnedCard) => {
+    const removed = await save(order.filter((candidate) => candidate.id !== card.id));
+    if (removed) toast(s.removed(pinName(card.pin)));
   };
   const chartDeleted = (chart: HomeChart) => {
     void client.nodeInfo().then((next) => {
@@ -396,6 +436,23 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
             onRetry={() => retrySpace(card.chart.space)}
             onRemove={capabilities.readOnly ? undefined : () => void removeChartCard(card)}
             onDeleted={capabilities.readOnly ? undefined : () => chartDeleted(card.chart)}
+          />
+        );
+      }
+    }
+    if (id.startsWith("pin:")) {
+      const card = pinCards.find((candidate) => candidate.id === id);
+      if (card) {
+        const space = list.find((candidate) => candidate.name === card.pin.space);
+        return (
+          <HomePinCard
+            card={card}
+            space={space}
+            known={spaces.data !== undefined}
+            place={space && space.kind !== "remote" ? placeName(space) : undefined}
+            tone={toneOf(card.pin.space)}
+            version={`${space?.changedAtMs ?? ""}:${space?.sizeBytes ?? ""}:${space?.inPlace?.scannedAtMs ?? ""}`}
+            onRemove={capabilities.readOnly ? undefined : () => void removePinCard(card)}
           />
         );
       }
@@ -558,8 +615,24 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
           shown={shown.map((card) => card.id)}
           chartSpaces={mine}
           homeCards={order}
+          collections={list.map((space): CollectionChoice => ({
+            space,
+            label: collectionTitle(space),
+            meta: (space.kind === "remote"
+              ? [strings.collections.fromPerson(fromOf(space))]
+              : [placeName(space), countOf(previews?.get(space.name))]
+            )
+              .filter(Boolean)
+              .join(" · "),
+            icon: space.kind === "remote" || space.inPlace ? "folder" : "collection",
+          }))}
           onPublish={async (chart) => {
             const next = await client.publishHomeChart(chart);
+            onInfo(next);
+            return true;
+          }}
+          onPin={async (space) => {
+            const next = await client.pinToHome({ space });
             onInfo(next);
             return true;
           }}

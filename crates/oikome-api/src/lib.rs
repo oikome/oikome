@@ -42,6 +42,7 @@ mod examples;
 mod file_analysis;
 mod google;
 mod groups;
+mod home_pins;
 mod in_place;
 mod invites;
 mod knowledge;
@@ -81,6 +82,7 @@ use serde::{Deserialize, Serialize};
 
 pub use backup::apply_pending_restore;
 pub use error::{ApiError, ErrorCode};
+use home_pins::home_pins_of;
 pub use in_place::Original;
 pub use plugins::PLUGIN_SDK;
 pub use types::*;
@@ -176,7 +178,7 @@ pub const OWNER_KEY: &str = "owner_key";
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum KeptCard {
-    Card(HomeCard),
+    Card(Box<HomeCard>),
     Id(String),
 }
 
@@ -186,11 +188,12 @@ fn kept_cards<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<HomeC
         cards
             .into_iter()
             .map(|card| match card {
-                KeptCard::Card(card) => card,
+                KeptCard::Card(card) => *card,
                 KeptCard::Id(id) => HomeCard {
                     id,
                     width: None,
                     chart: None,
+                    pin: None,
                 },
             })
             .collect()
@@ -202,6 +205,25 @@ fn kept_cards<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<HomeC
 const MAX_HOME_CARDS: usize = 32;
 const MAX_CARD_ID: usize = 80;
 const CARD_WIDTHS: std::ops::RangeInclusive<u8> = 4..=12;
+
+/// Home has no room for another card.
+fn home_full() -> ApiError {
+    ApiError::invalid(format!("Home is full: it holds {MAX_HOME_CARDS} cards"))
+        .because("home_full")
+        .with("max", MAX_HOME_CARDS.to_string())
+}
+
+/// A new card id, `<kind>:` and random hex, that no card on Home has.
+fn new_card_id(cards: &[HomeCard], kind: &str) -> Result<String, ApiError> {
+    loop {
+        let mut bytes = [0u8; 6];
+        getrandom::fill(&mut bytes).map_err(ApiError::internal)?;
+        let id = format!("{kind}:{}", hex::encode(bytes));
+        if !cards.iter().any(|card| card.id == id) {
+            return Ok(id);
+        }
+    }
+}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -645,7 +667,7 @@ impl Api {
                 })
             });
             if existing.is_none() && cards.len() >= MAX_HOME_CARDS {
-                return Err(ApiError::invalid("Home is full: it holds 32 cards"));
+                return Err(home_full());
             }
             let snapshot = HomeChart {
                 space: space.to_string(),
@@ -660,17 +682,12 @@ impl Api {
             if let Some(index) = existing {
                 cards[index].chart = Some(snapshot);
             } else {
-                let mut bytes = [0u8; 6];
-                getrandom::fill(&mut bytes).map_err(ApiError::internal)?;
-                let mut id = format!("chart:{}", hex::encode(bytes));
-                while cards.iter().any(|card| card.id == id) {
-                    getrandom::fill(&mut bytes).map_err(ApiError::internal)?;
-                    id = format!("chart:{}", hex::encode(bytes));
-                }
+                let id = new_card_id(cards, "chart")?;
                 cards.push(HomeCard {
                     id,
                     width: None,
                     chart: Some(snapshot),
+                    pin: None,
                 });
             }
             Ok(())
@@ -699,7 +716,7 @@ impl Api {
             })
         });
         if !has_card && cards.len() >= MAX_HOME_CARDS {
-            return Err(ApiError::invalid("Home is full: it holds 32 cards"));
+            return Err(home_full());
         }
         Ok(())
     }
@@ -781,7 +798,8 @@ impl Api {
     }
 
     /// Keep the cards the owner arranged on Home. The ids are the apps'
-    /// own; the node only checks their size and characters.
+    /// own; the node only checks their size and characters. A chart's or a
+    /// pin's card keeps what publishing or pinning made of it.
     pub async fn set_home_cards(
         &self,
         caller: &Caller,
@@ -808,31 +826,43 @@ impl Api {
         }
         let outcome: Result<(), ApiError> = self.update_settings(|settings| {
             let previous = settings.home_cards.clone().unwrap_or_default();
-            let mut chart_ids = BTreeSet::new();
+            let mut kept_ids = BTreeSet::new();
             let cards = req
                 .cards
                 .into_iter()
                 .map(|card| {
-                    if !card.id.starts_with("chart:") {
+                    let chart = card.id.starts_with("chart:");
+                    if !chart && !card.id.starts_with("pin:") {
                         return Ok(HomeCard {
                             chart: None,
+                            pin: None,
                             ..card
                         });
                     }
-                    if !chart_ids.insert(card.id.clone()) {
-                        return Err(ApiError::invalid("a chart appears twice on Home"));
+                    if !kept_ids.insert(card.id.clone()) {
+                        return Err(ApiError::invalid(if chart {
+                            "a chart appears twice on Home"
+                        } else {
+                            "a pinned card appears twice on Home"
+                        }));
                     }
-                    let snapshot = previous
-                        .iter()
-                        .find(|old| old.id == card.id)
-                        .and_then(|old| old.chart.clone())
-                        .ok_or_else(|| {
+                    let old = previous.iter().find(|old| old.id == card.id);
+                    let (chart, pin) = if chart {
+                        let snapshot = old.and_then(|old| old.chart.clone()).ok_or_else(|| {
                             ApiError::invalid("a new chart card must be published first")
                         })?;
+                        (Some(snapshot), None)
+                    } else {
+                        let pin = old.and_then(|old| old.pin.clone()).ok_or_else(|| {
+                            ApiError::invalid("a new pinned card must be pinned first")
+                        })?;
+                        (None, Some(pin))
+                    };
                     Ok(HomeCard {
                         id: card.id,
                         width: card.width,
-                        chart: Some(snapshot),
+                        chart,
+                        pin,
                     })
                 })
                 .collect::<Result<Vec<_>, ApiError>>()?;
@@ -1038,7 +1068,9 @@ impl Api {
 
     /// Drop a Space. Its active shares are revoked first: a token names the
     /// Space by name, and would work again on a new Space of that name.
-    pub async fn drop_space(&self, caller: &Caller, req: SpaceRef) -> Result<Empty, ApiError> {
+    /// With `unpin`, its cards come off Home in the same change; without,
+    /// they keep their place and come back with a collection of its name.
+    pub async fn drop_space(&self, caller: &Caller, req: DropSpace) -> Result<Empty, ApiError> {
         caller.require_owner()?;
         self.refresh()?;
         self.catalog.get_space(&req.space)?;
@@ -1056,8 +1088,19 @@ impl Api {
         session.drop_space(&req.space).await?;
         // The analysis tables made of its files go with it; its files stay.
         self.forget_file_analysis(&req.space).await?;
-        if self.settings()?.examples.contains(&req.space) {
-            self.update_settings(|settings| settings.examples.retain(|name| name != &req.space))?;
+        let unpin = req.unpin == Some(true);
+        let settings = self.settings()?;
+        if settings.examples.contains(&req.space) || unpin && home_pins_of(&settings, &req.space) {
+            self.update_settings(|settings| {
+                settings.examples.retain(|name| name != &req.space);
+                if unpin {
+                    if let Some(cards) = &mut settings.home_cards {
+                        cards.retain(|card| {
+                            card.pin.as_ref().is_none_or(|pin| pin.space != req.space)
+                        });
+                    }
+                }
+            })?;
         }
         Ok(Empty {})
     }

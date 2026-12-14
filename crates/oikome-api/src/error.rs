@@ -138,6 +138,10 @@ impl From<SessionError> for ApiError {
         match e {
             SessionError::Catalog(e) => e.into(),
             SessionError::PermissionDenied(_) => Self::permission_denied(e.to_string()),
+            // Another data center turned the read down: its share was stopped.
+            SessionError::Engine(EngineError::PermissionDenied(_)) => {
+                Self::permission_denied(e.to_string())
+            }
             SessionError::PluginNetworkRequired(ref plugin) => Self::invalid(e.to_string())
                 .because("plugin_network_required")
                 .with("plugin", plugin),
@@ -176,5 +180,18 @@ impl From<SessionError> for ApiError {
 impl From<AccessLogError> for ApiError {
     fn from(e: AccessLogError) -> Self {
         Self::internal(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_read_another_data_center_turns_down_is_a_permission_error() {
+        let refused = SessionError::Engine(EngineError::PermissionDenied("revoked".into()));
+        assert_eq!(ApiError::from(refused).code, ErrorCode::PermissionDenied);
+        let unreachable = SessionError::Engine(EngineError::Remote("unavailable".into()));
+        assert_eq!(ApiError::from(unreachable).code, ErrorCode::Internal);
     }
 }

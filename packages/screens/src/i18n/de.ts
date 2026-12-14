@@ -388,6 +388,7 @@ export const de: Strings = {
   reasons: {
     invite_incomplete: "Das ist kein vollständiger Einladungscode. Kopiere ihn ganz und füge ihn erneut ein.",
     invite_empty: "Füge den Einladungscode ein, den du bekommen hast.",
+    home_full: (p: { max: string }) => `Die Startseite fasst bis zu ${p.max} Karten. Entferne zuerst eine davon.`,
     invite_newer: "Diese Einladung stammt aus einer neueren Oikome-Version. Aktualisiere Oikome, um sie hinzuzufügen.",
     invite_own: "Diese Einladung hast du selbst erstellt. Schick sie der Person, mit der du teilst.",
     invite_other: "Diese Einladung ist für ein anderes Datenzentrum. Bitte die Person, mit deiner ID zu teilen; du findest sie in den Einstellungen.",
@@ -591,6 +592,22 @@ export const de: Strings = {
     unavailableCard: "Nicht verfügbare Karte",
     unavailableCardBody: "Ihr Plugin oder ihre Sammlung ist nicht verfügbar. Ihr Platz bleibt erhalten; die Karte kehrt mit ihren Daten zurück.",
     pluginOffCard: "Ihr Plugin ist aus. Ihr Platz bleibt erhalten; die Karte kehrt zurück, sobald das Plugin wieder läuft.",
+    pinHint: "Um einen Ordner oder eine Datei anzuheften, öffne sie und wähle „An Startseite anheften“.",
+    searchCollections: "Sammlungen suchen",
+    pinToHome: "An Startseite anheften",
+    pinNamedToHome: (name: string) => `„${name}“ an Startseite anheften`,
+    unpinFromHome: "Von Startseite lösen",
+    unpinNamedFromHome: (name: string) => `„${name}“ von Startseite lösen`,
+    pinned: "An die Startseite angeheftet",
+    unpinned: "Von der Startseite gelöst",
+    view: "Ansehen",
+    pinHomeFull: (max: string) => `Die Startseite fasst bis zu ${max} Karten. Entferne eine davon, um dies anzuheften.`,
+    pinOpen: "Öffnen",
+    pinActions: (name: string) => `Aktionen für ${name}`,
+    pinUnreachable: "Gerade nicht erreichbar. Ihr Platz bleibt erhalten; die Karte kehrt zurück, sobald es wieder erreichbar ist.",
+    pinGone: (collection: string) => `Nicht mehr in ${collection}. Ihr Platz bleibt erhalten; die Karte kehrt zurück, wenn es wieder dort liegt.`,
+    pinCollectionGone: "Diese Sammlung ist nicht mehr in Oikome. Ihr Platz bleibt erhalten; die Karte kehrt zurück, wenn sie wieder hinzugefügt wird.",
+    pinShareEnded: (from: string) => `Die Freigabe von ${from} ist beendet.`,
   },
 
   collections: {
@@ -775,6 +792,7 @@ export const de: Strings = {
     removeTitle: (name: string) => `${name} entfernen?`,
     removeBody: "Das Teilen endet. Ihre Dateien bleiben in deinem Datenordner.",
     removeYes: "Entfernen",
+    unpinToo: "Auch von der Startseite lösen",
     whoCanSee: "Wer das sehen kann",
     whoSentence: (names: string[]) =>
       names.length === 0

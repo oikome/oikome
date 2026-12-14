@@ -317,6 +317,8 @@ async fn every_operation_off_the_device_list_is_refused() {
         "set_reach",
         "save_analysis_view",
         "publish_home_chart",
+        "pin_to_home",
+        "unpin_from_home",
         "build_analysis",
         "install_plugin",
         "remove_plugin",

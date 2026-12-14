@@ -14,6 +14,7 @@ import {
   Banner,
   Button,
   Card,
+  Checkbox,
   ConfirmDialog,
   EmptyState,
   ErrorText,
@@ -42,6 +43,7 @@ import {
 import type { Item, Shape } from "../content";
 import { FolderCover, collectionTitle, countOf, fromOf, itemDate, sharedNames } from "../covers";
 import { useAction, useCapabilities, useClient, useLoad } from "../data";
+import { usePins } from "../pins";
 import { bytes, dateFromSeconds, dayAndTime, homeRelative, listNames, monthAndDay } from "../format";
 import { SORT_KEYS, SortHeader, nextOrder, sortBy, useLayout, useOrder } from "../order";
 import type { Layout, SortKey } from "../order";
@@ -113,6 +115,9 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
   const [searching, setSearching] = useState(false);
   const [importing, setImporting] = useState(false);
   const remove = useAction();
+  const pins = usePins();
+  // Removing or leaving it takes its cards off Home too, unless unchecked.
+  const [unpinToo, setUnpinToo] = useState(true);
 
   const list = spaces.data ?? [];
   const space = list.find((x) => x.name === name);
@@ -149,6 +154,10 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
   const folder = space.inPlace;
   const saved = preview.data?.table?.name === "_oikome_files";
   const folderPlace = folder ? storages.data?.find((x) => x.name === folder.place) : undefined;
+  // In a folder of it, the menu pins that folder, and says so.
+  const pinItem = openFolder
+    ? pins.item(space.name, openFolder, openFolder.split("/").pop())
+    : pins.item(space.name);
   // Where a folder viewed in place is: its path, on this computer or a NAS.
   const folderWhere = folder
     ? folder.place
@@ -216,6 +225,9 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
         ) : (
           <Button onClick={() => setConfirming(true)}>{s.leave}</Button>
         ))}
+        {!capabilities.readOnly && !local && pinItem && (
+          <Menu label={strings.common.moreActions(space.name)} items={[pinItem]} />
+        )}
         {!capabilities.readOnly && source && (
           <Button icon="sync" disabled={sync.busy} spinning={sync.busy} onClick={syncNow}>
             {strings.sources.syncNow}
@@ -251,6 +263,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
                     },
                   ]
                 : []),
+              ...(pinItem ? [pinItem] : []),
               { label: strings.save.menu, onSelect: () => setSaving(true) },
               ...(!folder && !saved && preview.data?.table ? [{ label: strings.analysis.menu, onSelect: () => setAnalyzing(true) }] : []),
               { label: s.remove, destructive: true, onSelect: () => setConfirming(true) },
@@ -385,13 +398,23 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
       {!capabilities.readOnly && confirming && (
         <ConfirmDialog
           title={local ? s.removeTitle(space.name) : s.leaveTitle(space.name)}
-          body={local ? s.removeBody : s.leaveBody(from)}
+          body={
+            <>
+              {local ? s.removeBody : s.leaveBody(from)}
+              {pins.anyIn(space.name) && (
+                <span className="screen-explorer__remove-home">
+                  <Checkbox label={s.unpinToo} checked={unpinToo} onChange={setUnpinToo} />
+                </span>
+              )}
+            </>
+          }
           confirmLabel={local ? s.removeYes : s.leave}
           cancelLabel={strings.common.cancel}
           busy={remove.busy}
           error={remove.error}
           onConfirm={async () => {
-            const done = await remove.run(() => client.dropSpace({ space: space.name }));
+            const unpin = unpinToo && pins.anyIn(space.name);
+            const done = await remove.run(() => client.dropSpace({ space: space.name, unpin }));
             if (done) {
               toast(local ? strings.toast.removed(space.name) : s.left(space.name));
               forgetPreviews(space.name);

@@ -78,6 +78,7 @@ use oikome_api::{
     DeleteGroup, GroupMembers, GroupRename, GroupShareRef, NewGroup, RemoveGroupMember,
     ShareWithGroup,
 };
+use oikome_api::{DropSpace, PinRef};
 use oikome_api::{
     ExtensionRef, FileRef, FinishDropbox, GoogleCallback, ListFiles, RevokeSaveConfirmation,
     SaveTextFile, SaveTo, SetNetwork, ShowFolder, StartDropbox, StartGoogleDrive, ViewInPlace,
@@ -449,11 +450,13 @@ impl WebState {
             "remove_device" => json_op!(remove_device, DidRef),
             "rename_node" => json_op!(rename_node, NodeName),
             "set_home_cards" => json_op!(set_home_cards, HomeCards),
+            "pin_to_home" => json_op!(pin_to_home, PinRef),
+            "unpin_from_home" => json_op!(unpin_from_home, PinRef),
             "recovery_key" => json_op!(recovery_key, Empty),
             "confirm_recovery_key" => json_op!(confirm_recovery_key, Empty),
             "list_spaces" => json_op!(list_spaces, Empty),
             "create_space" => json_op!(create_space, NewSpace),
-            "drop_space" => json_op!(drop_space, SpaceRef),
+            "drop_space" => json_op!(drop_space, DropSpace),
             "import_files" => json_op!(import_files, ImportFiles),
             "save_to" => json_op!(save_to, SaveTo),
             "create_public_share" => json_op!(create_public_share, NewPublicShare),

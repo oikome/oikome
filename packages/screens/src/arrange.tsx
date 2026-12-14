@@ -8,12 +8,12 @@
 // A drag follows the pointer from where the card was taken; the cards it
 // passes slide to their new places from wherever they are on screen.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { Button, Dialog, ErrorText, Icon, IconButton, Tag, TextField, Tile, useToast } from "@oikome/ui";
 import type { IconName } from "@oikome/ui";
 import type { AnalysisViewRef, HomeCard, SpaceSummary } from "@oikome/client";
-import { useAction, useClient, useLoad } from "./data";
+import { asSentence, useAction, useClient, useLoad } from "./data";
 import { EASE, reducedMotion } from "./motion";
 import { Link } from "./router";
 import { strings } from "./strings";
@@ -519,7 +519,9 @@ export function AddCardDialog({
   shown,
   chartSpaces,
   homeCards,
+  collections,
   onPublish,
+  onPin,
   onAdd,
   onClose,
 }: {
@@ -527,7 +529,10 @@ export function AddCardDialog({
   shown: string[];
   chartSpaces: SpaceSummary[];
   homeCards: HomeCard[];
+  /** Collections to pin, each with its line (where it is, what it holds). */
+  collections: CollectionChoice[];
   onPublish: (chart: AnalysisViewRef) => Promise<boolean>;
+  onPin: (space: string) => Promise<boolean>;
   onAdd: (choice: CardChoice) => void;
   onClose: () => void;
 }) {
@@ -545,8 +550,10 @@ export function AddCardDialog({
       {[
         { title: s.fromOikome, cards: choices.filter((c) => !c.id.startsWith("plugin:")) },
         { title: s.fromPlugins, cards: choices.filter((c) => c.id.startsWith("plugin:")) },
-      ].map(({ title, cards }) => (
-        <section key={title} className="screen-add-card__group">
+      ].map(({ title, cards }, group) => (
+        <Fragment key={title}>
+        {group === 1 && <CollectionChoices collections={collections} homeCards={homeCards} onPin={onPin} />}
+        <section className="screen-add-card__group">
           <h3 className="oik-label screen-add-card__label">{title}</h3>
           <ul className="screen-add-card">
             {cards.map((choice) => (
@@ -570,9 +577,77 @@ export function AddCardDialog({
             )}
           </ul>
         </section>
+        </Fragment>
       ))}
       <ChartChoices spaces={chartSpaces} homeCards={homeCards} onPublish={onPublish} />
     </Dialog>
+  );
+}
+
+/** A collection Add a Card can pin: its line says where it is and what it holds. */
+export interface CollectionChoice {
+  space: SpaceSummary;
+  label: string;
+  meta?: string;
+  icon: IconName;
+}
+
+function CollectionChoices({
+  collections,
+  homeCards,
+  onPin,
+}: {
+  collections: CollectionChoice[];
+  homeCards: HomeCard[];
+  onPin: (space: string) => Promise<boolean>;
+}) {
+  const toast = useToast();
+  const pinning = useAction();
+  const [search, setSearch] = useState("");
+  const needle = search.trim().toLocaleLowerCase();
+  const filtered = collections.filter(
+    (choice) => !needle || `${choice.label} ${choice.space.name} ${choice.meta ?? ""}`.toLocaleLowerCase().includes(needle),
+  );
+  const pinned = (space: string) => homeCards.some((card) => card.pin?.space === space && !card.pin.path);
+  const pin = async (choice: CollectionChoice) => {
+    const added = await pinning.run(
+      () => onPin(choice.space.name),
+      (e) => (e.reason === "home_full" ? s.pinHomeFull(e.params.max ?? "32") : asSentence(e)),
+    );
+    if (added) toast(s.addedCard(choice.label));
+  };
+  return (
+    <section className="screen-add-card__group">
+      <h3 className="oik-label screen-add-card__label">{s.collections}</h3>
+      {collections.length > 8 && (
+        <TextField name="home-collection-search" label={s.searchCollections} value={search} onChange={setSearch} />
+      )}
+      <ul className="screen-add-card">
+        {filtered.map((choice) => (
+          <li key={choice.space.name} className="screen-add-card__row">
+            <Tile icon={choice.icon} tone="stone" />
+            <span className="screen-add-card__name">
+              <span translate="no">{choice.label}</span>
+              {choice.meta && <span className="screen-add-card__meta">{choice.meta}</span>}
+            </span>
+            {pinned(choice.space.name) ? (
+              <Tag>{s.onHome}</Tag>
+            ) : (
+              <Button disabled={pinning.busy} onClick={() => void pin(choice)}>{s.add}</Button>
+            )}
+          </li>
+        ))}
+        {collections.length > 0 && filtered.length === 0 && (
+          <li className="screen-add-card__row">
+            <span className="screen-add-card__name screen-add-card__none">{strings.explorer.noValues}</span>
+          </li>
+        )}
+        <li className="screen-add-card__row">
+          <span className="screen-add-card__name screen-add-card__none">{s.pinHint}</span>
+        </li>
+      </ul>
+      {pinning.error && <ErrorText>{pinning.error}</ErrorText>}
+    </section>
   );
 }
 
@@ -615,7 +690,7 @@ function ChartChoices({ spaces, homeCards, onPublish }: { spaces: SpaceSummary[]
   const groups = new Map<string, ChartChoice[]>();
   for (const choice of filtered) groups.set(choice.group, [...(groups.get(choice.group) ?? []), choice]);
   const add = async (choice: ChartChoice) => {
-    const added = await publishing.run(() => onPublish(choice.ref));
+    const added = await publishing.run(() => onPublish(choice.ref), asSentence);
     if (added) toast(s.addedCard(choice.name));
   };
   return (

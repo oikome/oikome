@@ -8,12 +8,13 @@
 
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Button, ConfirmDialog, ErrorText, Icon, IconButton, Segmented, Tag, useToast } from "@oikome/ui";
+import { Button, ConfirmDialog, ErrorText, Icon, IconButton, Menu, Segmented, Tag, ToastOutlet, useToast } from "@oikome/ui";
 import type { FileItem } from "@oikome/client";
 import { fileItems, forgetPreviews, pictureUrl, showsPicture, tagsOf, withoutFrontMatter, withoutTagLines } from "./content";
 import { tableText, writeClipboard } from "./clipboard";
 import { itemDate } from "./covers";
 import { rawMessage, useAction, useCapabilities, useClient, useLoad } from "./data";
+import { usePins } from "./pins";
 import { bytes, dayAndTime } from "./format";
 import { itemPath } from "./item";
 import type { ItemNav } from "./item";
@@ -94,6 +95,7 @@ export function FileView({
   editingNow.current = editing;
   const reveal = useAction();
   const copy = useAction();
+  const pins = usePins();
   const detail = useLoad(
     () => client.readFile({ space, path }),
     [space, path],
@@ -319,6 +321,9 @@ export function FileView({
               {s.openWith}
             </Button>
           )}
+          {file && pins.item(space, file.path) && (
+            <Menu label={strings.common.moreActions(file.name)} items={[pins.item(space, file.path)!]} />
+          )}
           <IconButton
             icon="info"
             label={s.info}
@@ -541,6 +546,7 @@ export function FileView({
           <IconButton icon="chevron" label={s.nextItem} disabled={editing || !nav.next} onClick={() => nav.next?.()} />
         </div>
       )}
+      <ToastOutlet />
     </dialog>
   );
 }

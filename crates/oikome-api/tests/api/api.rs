@@ -408,8 +408,9 @@ async fn dropping_a_space_or_a_contact_revokes_their_shares() {
     n.api
         .drop_space(
             &OWNER,
-            SpaceRef {
+            DropSpace {
                 space: "notes".into(),
+                unpin: None,
             },
         )
         .await
@@ -1137,6 +1138,7 @@ async fn naming_the_node_and_backing_up_its_recovery_key() {
         id: id.into(),
         width: Some(width),
         chart: None,
+        pin: None,
     };
     let cards = vec![card("recent", 8), card("totals:spending", 4)];
     let info = n
@@ -1185,6 +1187,7 @@ async fn naming_the_node_and_backing_up_its_recovery_key() {
         id: id.into(),
         width: None,
         chart: None,
+        pin: None,
     };
     assert_eq!(
         info.home_cards,
@@ -1684,8 +1687,9 @@ async fn a_new_data_center_gets_examples_once() {
     n.api
         .drop_space(
             &OWNER,
-            SpaceRef {
+            DropSpace {
                 space: "getting-started".into(),
+                unpin: None,
             },
         )
         .await
@@ -1849,8 +1853,9 @@ async fn a_folder_the_owner_picks_keeps_new_collections() {
     n.api
         .drop_space(
             &OWNER,
-            SpaceRef {
+            DropSpace {
                 space: "scratch".into(),
+                unpin: None,
             },
         )
         .await
@@ -2456,8 +2461,9 @@ async fn a_saved_plugin_card_recovers_its_collection_grant() {
     n.api
         .drop_space(
             &OWNER,
-            SpaceRef {
+            DropSpace {
                 space: "notes".into(),
+                unpin: None,
             },
         )
         .await
@@ -7659,7 +7665,16 @@ async fn a_folder_s_data_files_become_analysis_tables_that_follow_them() {
     assert_eq!(names, vec![("spending", 4)]);
 
     // Removing the collection removes what was made of its files, not them.
-    n.api.drop_space(&OWNER, household()).await.unwrap();
+    n.api
+        .drop_space(
+            &OWNER,
+            DropSpace {
+                space: "household".into(),
+                unpin: None,
+            },
+        )
+        .await
+        .unwrap();
     assert!(root.join("spending/2026-09.csv").is_file());
     assert!(!n
         .catalog
@@ -10119,11 +10134,13 @@ async fn home_charts_publish_saved_snapshots_and_only_arrange_them() {
                         id: second.id.clone(),
                         width: Some(4),
                         chart: Some(first.clone()),
+                        pin: None,
                     },
                     HomeCard {
                         id: id.clone(),
                         width: Some(8),
                         chart: None,
+                        pin: None,
                     },
                 ],
             },
@@ -10147,6 +10164,7 @@ async fn home_charts_publish_saved_snapshots_and_only_arrange_them() {
                     id: "chart:madeup".into(),
                     width: None,
                     chart: None,
+                    pin: None,
                 }],
             },
         )
@@ -10162,6 +10180,7 @@ async fn home_charts_publish_saved_snapshots_and_only_arrange_them() {
                     id: second.id.clone(),
                     width: Some(6),
                     chart: None,
+                    pin: None,
                 }],
             },
         )
@@ -10175,6 +10194,7 @@ async fn home_charts_publish_saved_snapshots_and_only_arrange_them() {
             id: format!("card-{index}"),
             width: Some(4),
             chart: None,
+            pin: None,
         })
         .collect();
     n.api
@@ -10464,6 +10484,12 @@ async fn an_owner_device_reads_but_every_owner_method_refuses_it() {
             .await
             .map(drop),
     );
+    let pin = || PinRef {
+        space: "household".into(),
+        path: None,
+    };
+    denied(n.api.pin_to_home(&phone, pin()).await.map(drop));
+    denied(n.api.unpin_from_home(&phone, pin()).await.map(drop));
     denied(
         n.api
             .rename_node(
@@ -10692,4 +10718,276 @@ async fn plugin_network_consent_covers_upgrades_secret_bindings_and_source_pause
         .find(|plugin| plugin.id == "test-net")
         .unwrap();
     assert!(plugin.network.as_ref().unwrap().required);
+}
+
+/// A pinned card: its collection, path, kind, name and width.
+type Pinned = (String, Option<String>, PinKind, String, Option<u8>);
+
+fn pinned(info: &NodeInfo) -> Vec<Pinned> {
+    home_cards(info)
+        .into_iter()
+        .filter_map(|card| {
+            let pin = card.pin?;
+            Some((pin.space, pin.path, pin.kind, pin.name, card.width))
+        })
+        .collect()
+}
+
+fn pin_ref(space: &str, path: Option<&str>) -> PinRef {
+    PinRef {
+        space: space.into(),
+        path: path.map(str::to_string),
+    }
+}
+
+#[tokio::test]
+async fn home_pins_put_collections_folders_and_files_on_home() {
+    let n = node();
+    n.api.add_examples(&OWNER, Empty {}).await.unwrap();
+    // The examples' Home starts with getting-started pinned first.
+    let info = n.api.node_info(&OWNER, Empty {}).await.unwrap();
+    let first = home_cards(&info)[0].clone();
+    assert_eq!(first.id, "pin:getting-started");
+    assert_eq!(
+        pinned(&info),
+        [(
+            "getting-started".to_string(),
+            None,
+            PinKind::Collection,
+            "getting-started".to_string(),
+            Some(4)
+        )]
+    );
+    let before = home_cards(&info).len();
+
+    // A folder, a photo and a note, each a card of its own, last on Home,
+    // as wide as what it shows.
+    let info = n
+        .api
+        .pin_to_home(&OWNER, pin_ref("photo-library", Some("/Landscape/")))
+        .await
+        .unwrap();
+    let cards = home_cards(&info);
+    assert_eq!(cards.len(), before + 1);
+    let folder = cards.last().unwrap();
+    assert!(folder.id.starts_with("pin:") && folder.id.len() == "pin:".len() + 12);
+    assert_eq!(folder.chart, None);
+    assert_eq!(
+        pinned(&info).last().unwrap(),
+        &(
+            "photo-library".to_string(),
+            Some("Landscape".to_string()),
+            PinKind::Folder,
+            "Landscape".to_string(),
+            Some(4)
+        )
+    );
+    // Pinned already: Home stays as it is.
+    let again = n
+        .api
+        .pin_to_home(&OWNER, pin_ref("photo-library", Some("Landscape")))
+        .await
+        .unwrap();
+    assert_eq!(home_cards(&again), cards);
+
+    n.api
+        .pin_to_home(&OWNER, pin_ref("photo-library", Some("duku-highway.jpg")))
+        .await
+        .unwrap();
+    let info = n
+        .api
+        .pin_to_home(&OWNER, pin_ref("getting-started", Some("1 Welcome.md")))
+        .await
+        .unwrap();
+    let pins = pinned(&info);
+    assert_eq!(
+        pins[pins.len() - 2..],
+        [
+            (
+                "photo-library".to_string(),
+                Some("duku-highway.jpg".to_string()),
+                PinKind::File,
+                "duku-highway.jpg".to_string(),
+                Some(4)
+            ),
+            (
+                "getting-started".to_string(),
+                Some("1 Welcome.md".to_string()),
+                PinKind::File,
+                "1 Welcome.md".to_string(),
+                Some(6)
+            ),
+        ]
+    );
+
+    // Only folders and files the collection has, by a path within it.
+    for path in ["../photo-library", "Landscape/../Portrait", "/etc/passwd/"] {
+        let error = n
+            .api
+            .pin_to_home(&OWNER, pin_ref("photo-library", Some(path)))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error.code, ErrorCode::Invalid | ErrorCode::NotFound),
+            "{path}: {error:?}"
+        );
+    }
+    let error = n
+        .api
+        .pin_to_home(&OWNER, pin_ref("photo-library", Some("Nowhere")))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = n
+        .api
+        .pin_to_home(&OWNER, pin_ref("nothing-here", None))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+
+    // Arranging keeps what was pinned; a card can't be made a pin by its
+    // id, nor a pin's card changed by what is sent.
+    let mut arranged = home_cards(&info);
+    arranged.reverse();
+    for card in &mut arranged {
+        card.pin = None;
+        card.chart = None;
+    }
+    arranged[0].width = Some(12);
+    let info = n
+        .api
+        .set_home_cards(
+            &OWNER,
+            HomeCards {
+                cards: arranged.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let mut expected = pins.clone();
+    expected.reverse();
+    expected[0].4 = Some(12);
+    assert_eq!(pinned(&info), expected);
+    let forged = HomeCard {
+        id: "recent".into(),
+        width: None,
+        chart: None,
+        pin: Some(HomePin {
+            space: "brand-deals".into(),
+            path: None,
+            kind: PinKind::Collection,
+            name: "brand-deals".into(),
+        }),
+    };
+    let info = n
+        .api
+        .set_home_cards(
+            &OWNER,
+            HomeCards {
+                cards: vec![forged],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(home_cards(&info)[0].pin, None);
+    for made_up in ["pin:madeup", "pin:getting-started"] {
+        let error = n
+            .api
+            .set_home_cards(
+                &OWNER,
+                HomeCards {
+                    cards: vec![HomeCard {
+                        id: made_up.into(),
+                        width: None,
+                        chart: None,
+                        pin: None,
+                    }],
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Invalid, "{made_up}");
+    }
+
+    // Unpinned, whether or not it is still there.
+    n.api
+        .pin_to_home(&OWNER, pin_ref("photo-library", Some("Landscape")))
+        .await
+        .unwrap();
+    let info = n
+        .api
+        .unpin_from_home(&OWNER, pin_ref("photo-library", Some("Landscape/")))
+        .await
+        .unwrap();
+    assert!(pinned(&info).is_empty());
+    n.api
+        .unpin_from_home(&OWNER, pin_ref("photo-library", Some("Landscape")))
+        .await
+        .unwrap();
+
+    // Home holds 32 cards, pins among them.
+    let full: Vec<_> = (0..32)
+        .map(|index| HomeCard {
+            id: format!("card-{index}"),
+            width: Some(4),
+            chart: None,
+            pin: None,
+        })
+        .collect();
+    n.api
+        .set_home_cards(&OWNER, HomeCards { cards: full })
+        .await
+        .unwrap();
+    let error = n
+        .api
+        .pin_to_home(&OWNER, pin_ref("photo-library", None))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Invalid);
+    assert_eq!(error.reason.as_deref(), Some("home_full"));
+    assert_eq!(error.params.get("max").map(String::as_str), Some("32"));
+}
+
+#[tokio::test]
+async fn removing_a_collection_can_take_its_pins_off_home() {
+    let n = node();
+    n.api.add_examples(&OWNER, Empty {}).await.unwrap();
+    for (space, path) in [
+        ("photo-library", None),
+        ("photo-library", Some("Landscape")),
+        ("photo-library", Some("duku-highway.jpg")),
+        ("brand-deals", None),
+    ] {
+        n.api
+            .pin_to_home(&OWNER, pin_ref(space, path))
+            .await
+            .unwrap();
+    }
+    n.api
+        .drop_space(
+            &OWNER,
+            DropSpace {
+                space: "photo-library".into(),
+                unpin: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+    let info = n.api.node_info(&OWNER, Empty {}).await.unwrap();
+    let spaces: Vec<String> = pinned(&info).into_iter().map(|pin| pin.0).collect();
+    assert_eq!(spaces, ["getting-started", "brand-deals"]);
+    // Without, its card keeps its place for a collection of its name.
+    n.api
+        .drop_space(
+            &OWNER,
+            DropSpace {
+                space: "brand-deals".into(),
+                unpin: None,
+            },
+        )
+        .await
+        .unwrap();
+    let info = n.api.node_info(&OWNER, Empty {}).await.unwrap();
+    let spaces: Vec<String> = pinned(&info).into_iter().map(|pin| pin.0).collect();
+    assert_eq!(spaces, ["getting-started", "brand-deals"]);
 }

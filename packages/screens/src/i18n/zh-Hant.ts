@@ -373,6 +373,7 @@ export const zhHant: Strings = {
   reasons: {
     invite_incomplete: "這不是完整的邀請碼。請複製整段邀請碼，再貼上一次。",
     invite_empty: "請貼上對方傳給你的邀請碼。",
+    home_full: (p: { max: string }) => `首頁最多放 ${p.max} 張卡片。請先從首頁移除一張。`,
     invite_newer: "這個邀請來自較新版本的 Oikome。請先更新 Oikome，再加入它。",
     invite_own: "這是你自己建立的邀請。請把它傳給你分享的對象。",
     invite_other: "這個邀請是給另一個資料中心的。請對方改用你的 ID 分享給你，你的 ID 在「設定」中。",
@@ -563,6 +564,22 @@ export const zhHant: Strings = {
     unavailableCard: "卡片無法使用",
     unavailableCardBody: "對應的外掛程式或資料庫目前無法使用。版面會保留，資料恢復後卡片會自動恢復。",
     pluginOffCard: "它的外掛程式已關閉。版面會保留，外掛程式重新開啟後卡片會恢復。",
+    pinHint: "要釘選資料夾或檔案，請開啟它並選擇「釘選到首頁」。",
+    searchCollections: "搜尋資料庫",
+    pinToHome: "釘選到首頁",
+    pinNamedToHome: (name: string) => `將「${name}」釘選到首頁`,
+    unpinFromHome: "取消釘選",
+    unpinNamedFromHome: (name: string) => `取消釘選「${name}」`,
+    pinned: "已釘選到首頁",
+    unpinned: "已取消釘選",
+    view: "查看",
+    pinHomeFull: (max: string) => `首頁最多放 ${max} 張卡片。請先從首頁移除一張，再釘選。`,
+    pinOpen: "開啟",
+    pinActions: (name: string) => `${name} 的操作`,
+    pinUnreachable: "暫時無法存取。卡片位置會保留，可以存取後自動恢復。",
+    pinGone: (collection: string) => `它已不在 ${collection} 中。卡片位置會保留，放回原處後自動恢復。`,
+    pinCollectionGone: "這個資料庫已不在 Oikome 中。卡片位置會保留，再次加入後自動恢復。",
+    pinShareEnded: (from: string) => `${from} 的分享已結束。`,
   },
 
   collections: {
@@ -737,6 +754,7 @@ export const zhHant: Strings = {
     removeTitle: (name: string) => `移除 ${name}？`,
     removeBody: "分享會停止。它的檔案仍會留在你存放資料的資料夾裡。",
     removeYes: "移除",
+    unpinToo: "同時取消釘選",
     whoCanSee: "誰能看到它",
     whoSentence: (names: string[]) =>
       names.length === 0

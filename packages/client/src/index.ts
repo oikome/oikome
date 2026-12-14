@@ -151,6 +151,8 @@ import type {
   GoogleApp,
   GoogleSignIn,
   HomeCards,
+  PinRef,
+  DropSpace,
   ImportFiles,
   SourceSummary,
   NewSource,
@@ -202,7 +204,8 @@ export interface NodeClient {
   confirmRecoveryKey(): Promise<NodeInfo>;
   listSpaces(): Promise<SpaceSummary[]>;
   createSpace(request: NewSpace): Promise<SpaceSummary>;
-  dropSpace(request: SpaceRef): Promise<Empty>;
+  /** Remove a collection, or leave one shared with you; `unpin` also takes it off Home. */
+  dropSpace(request: DropSpace): Promise<Empty>;
   listTables(request: SpaceRef): Promise<TableSummary[]>;
   datasetProfile(request: SpaceRef): Promise<DatasetProfile>;
   analyzeDataset(request: AnalyzeDataset): Promise<DatasetAnalysis>;
@@ -268,6 +271,10 @@ export interface NodeClient {
   /** Google's sign-in page for connecting the owner's Google Drive; the app goes there. */
   startGoogleDrive(request: StartGoogleDrive): Promise<GoogleSignIn>;
   setHomeCards(request: HomeCards): Promise<NodeInfo>;
+  /** Pin a collection, or a folder or file in it, to Home as a card of its own. */
+  pinToHome(request: PinRef): Promise<NodeInfo>;
+  /** Take a pinned collection, folder or file off Home. */
+  unpinFromHome(request: PinRef): Promise<NodeInfo>;
   listSources(): Promise<SourceSummary[]>;
   addSource(request: NewSource): Promise<SourceSummary>;
   searchNotion(request: NotionSearch): Promise<NotionSearchItem[]>;
@@ -544,7 +551,7 @@ export class HttpClient implements NodeClient {
     return this.#json("create_space", request);
   }
 
-  dropSpace(request: SpaceRef): Promise<Empty> {
+  dropSpace(request: DropSpace): Promise<Empty> {
     return this.#json("drop_space", request);
   }
 
@@ -706,6 +713,14 @@ export class HttpClient implements NodeClient {
 
   setHomeCards(request: HomeCards): Promise<NodeInfo> {
     return this.#json("set_home_cards", request);
+  }
+
+  pinToHome(request: PinRef): Promise<NodeInfo> {
+    return this.#json("pin_to_home", request);
+  }
+
+  unpinFromHome(request: PinRef): Promise<NodeInfo> {
+    return this.#json("unpin_from_home", request);
   }
 
   listSources(): Promise<SourceSummary[]> {

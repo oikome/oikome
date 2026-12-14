@@ -2,7 +2,8 @@
 # A home router: forwards its home network ($HOME_NET, e.g. 192.168.10.)
 # to the internet segment ($WAN_NET), rewriting the source address
 # (MASQUERADE), and lets nothing in that wasn't asked for, except what
-# miniupnpd maps once `nat-router upnp` starts it.
+# miniupnpd maps once `nat-router upnp` starts it. What leaves for the
+# internet is held 20 ms, as far as two homes are apart.
 set -eu
 
 iface_of() {
@@ -43,5 +44,12 @@ iptables -P FORWARD DROP
 iptables -A FORWARD -i "$lan" -o "$wan" -j ACCEPT
 iptables -A FORWARD -i "$wan" -o "$lan" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A FORWARD -i "$wan" -o "$lan" -j MINIUPNPD
-echo "routing $HOME_NET* out through $wan"
+
+# Hole punching times the two homes' connections to cross on the way. With
+# the bridge's tenth of a millisecond between them, one reaches the other
+# router before that router's own has left, and is turned away; homes are
+# tens of milliseconds apart.
+tc qdisc add dev "$wan" root netem delay 20ms \
+    || { echo "no netem here: the internet segment can't be given its delay"; exit 1; }
+echo "routing $HOME_NET* out through $wan, 20 ms away"
 exec sleep infinity

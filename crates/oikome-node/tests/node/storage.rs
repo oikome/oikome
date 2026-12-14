@@ -52,6 +52,9 @@ struct Nas {
     password: String,
     /// While set, every request fails with 503.
     down: Arc<AtomicBool>,
+    /// When a request's path contains this, the NAS goes down before
+    /// answering it, as one lost in the middle of a scan.
+    trip: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Nas {
@@ -73,16 +76,30 @@ impl Nas {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}/nas", listener.local_addr().unwrap());
         let is_down = down.clone();
+        let trip = Arc::new(std::sync::Mutex::new(None::<String>));
+        let trips = trip.clone();
         tokio::spawn(async move {
             loop {
                 let Ok((stream, _)) = listener.accept().await else {
                     return;
                 };
-                let (handler, expected, is_down) =
-                    (handler.clone(), expected.clone(), is_down.clone());
+                let (handler, expected, is_down, trips) = (
+                    handler.clone(),
+                    expected.clone(),
+                    is_down.clone(),
+                    trips.clone(),
+                );
                 tokio::spawn(async move {
                     let service = service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
                         let handler = handler.clone();
+                        let tripped = trips
+                            .lock()
+                            .unwrap()
+                            .as_deref()
+                            .is_some_and(|t| req.uri().path().contains(t));
+                        if tripped {
+                            is_down.store(true, Ordering::Relaxed);
+                        }
                         let status = if is_down.load(Ordering::Relaxed) {
                             Some(hyper::StatusCode::SERVICE_UNAVAILABLE)
                         } else if req
@@ -118,6 +135,7 @@ impl Nas {
             endpoint,
             password,
             down,
+            trip,
         }
     }
 
@@ -818,6 +836,31 @@ async fn a_folder_on_a_nas_is_viewed_in_place() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names.len(), 2);
+}
+
+/// A NAS lost in the middle of a scan keeps the index as it was: the
+/// subfolder it no longer lists is not taken as emptied.
+#[tokio::test]
+async fn a_nas_lost_during_a_scan_keeps_the_index() {
+    let nas = Nas::start().await;
+    let album = nas.folder("Photos Album");
+    std::fs::create_dir_all(album.join("Lisboa")).unwrap();
+    std::fs::write(album.join("notes.md"), "Trams.").unwrap();
+    std::fs::write(album.join("Lisboa").join("1 Olá.md"), "Os elétricos sobem.").unwrap();
+    let n = node(1, nas.secrets());
+    n.catalog.add_storage("nas", nas.kind(), false).unwrap();
+    n.sql("CREATE SPACE album WITH PLACE = 'nas', PATH = 'Photos Album'")
+        .await;
+    n.sql("REFRESH SPACE album").await;
+    assert_eq!(n.count("album.files").await, 2);
+
+    // The NAS goes down as the scan reaches the subfolder; whichever scan
+    // meets it (this one or one still running in the background) leaves
+    // both files in the index.
+    *nas.trip.lock().unwrap() = Some("Lisboa".to_string());
+    let _ = n.owner.refresh_in_place("album").await;
+    assert!(nas.down.load(Ordering::Relaxed));
+    assert_eq!(n.count("album.files").await, 2);
 }
 
 // ----- Object storage (3.4e) -----

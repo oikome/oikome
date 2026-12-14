@@ -8,6 +8,9 @@
 #   wan     11.11.0.0/24      the internet: the routers' outside addresses
 #                             and node-c, a contact both homes reach
 #
+# Each router holds what it sends to the internet 20 ms (netem), so the
+# homes are as far apart as real ones and hole punching is timed as there.
+#
 # The internet segment uses addresses outside the private, shared and
 # documentation ranges, as a real one does (miniupnpd refuses to map a
 # router whose outside address is one of those). Every network is internal:
@@ -35,6 +38,9 @@ x-node: &node
   environment: &node-env
     OIKOME_STORAGE_SYNC: "0"
     OIKOME_PLUGIN_CATALOG: ""
+    # How each dial, observed address and hole punch went, for the logs a
+    # failed run prints.
+    RUST_LOG: "info,oikome_discovery=debug,libp2p_dcutr=debug,libp2p_identify=debug,libp2p_swarm=debug,libp2p_tcp=debug,libp2p_relay=debug"
 
 services:
   router-a:

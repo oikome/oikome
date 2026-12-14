@@ -43,6 +43,11 @@ cleanup() {
         mkdir -p "$LOG_DIR"
         "${COMPOSE[@]}" logs --no-color >"$LOG_DIR/nat.log" 2>&1 || true
         echo "container logs: $LOG_DIR/nat.log"
+        # The nodes' dials, observed addresses and hole punches, here so a
+        # failed run says why without its logs being fetched.
+        grep -E "dcutr|hole|punch|[Dd]ial|observed|external|candidate|relay|reservation|denied|turned away|refused|reset|[Ee]rror" \
+            "$LOG_DIR/nat.log" | grep -v "^router" | tail -n 200 || true
+        grep "^router" "$LOG_DIR/nat.log" | tail -n 20 || true
     fi
     "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
     exit "$status"

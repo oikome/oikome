@@ -341,10 +341,12 @@ test("first run: name the data center and save its recovery key", async () => {
   await expect(activity).toContainText("You set up this data center");
   await expect(activity).toContainText("You added the examples");
   // The data center starts with the examples, once: they show on Home,
-  // with two of their charts.
-  await expect(page.getByText(/^(getting-started|brand-deals|tiktok-analytics|photo-library) · /).first()).toBeVisible();
-  await expect(page.locator("section.screen-home-chart[aria-label='Followers']")).toBeVisible();
-  await expect(page.locator("section.screen-home-chart[aria-label='Revenue by month']")).toBeVisible();
+  // with two of their charts. A debug node on a shared CI runner is still
+  // making the photos' thumbnails while Home reads them, so give it time.
+  const reading = { timeout: 30_000 };
+  await expect(page.getByText(/^(getting-started|brand-deals|tiktok-analytics|photo-library) · /).first()).toBeVisible(reading);
+  await expect(page.locator("section.screen-home-chart[aria-label='Followers']")).toBeVisible(reading);
+  await expect(page.locator("section.screen-home-chart[aria-label='Revenue by month']")).toBeVisible(reading);
   await expect(page.getByText("Back up your recovery key")).toHaveCount(0);
   await expect(page.locator(".screen-node__name")).toHaveText("Home");
 });

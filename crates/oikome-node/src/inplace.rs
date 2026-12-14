@@ -35,6 +35,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1930,14 +1931,15 @@ async fn dataset_rows(
 ) -> Result<oikome_connect::rows::FileRows, SessionError> {
     use futures::TryStreamExt;
 
+    // Each read under a name of its own: two reads of one dataset at once
+    // (the file view asks again as the file's details come) would share a
+    // table the first to finish drops.
+    static READS: AtomicU64 = AtomicU64::new(0);
     let read = read_dataset(catalog, engines, location, path).await?;
     let engine = engines.duckdb()?;
     let scratch = oikome_engine::QualifiedName::new(
         "__oikome_dataset_rows",
-        format!(
-            "t{}",
-            blake3::hash(path.as_bytes()).to_hex()[..16].to_owned()
-        ),
+        format!("t{}", READS.fetch_add(1, Ordering::Relaxed)),
     );
     engine.attach(&scratch, read.source).await?;
     let rows = async {

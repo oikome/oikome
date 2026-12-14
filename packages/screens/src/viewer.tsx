@@ -116,12 +116,13 @@ export function FileView({
     [previewed?.preview],
   );
   const previewName = previewer.data ?? "";
+  // Read again only when whether it is a table changes: the details that
+  // replace the listed file bring the same views in a new list.
+  const isTable = Boolean(file?.content.views.includes("table"));
   const rows = useLoad(
     async () =>
-      file?.content.views.includes("table")
-        ? { ...(await client.readFileRows({ space, path, limit: PAGE_ROWS, offset })), at: offset }
-        : undefined,
-    [space, path, file?.content.views, offset],
+      isTable ? { ...(await client.readFileRows({ space, path, limit: PAGE_ROWS, offset })), at: offset } : undefined,
+    [space, path, isTable, offset],
     rawMessage,
   );
 

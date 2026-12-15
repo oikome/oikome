@@ -33,6 +33,9 @@ pub(crate) struct StoredFilter {
     updated: bool,
     paths: Option<Vec<String>>,
     created_at_ms: u64,
+    /// The assistant that saved it, if one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    by: Option<String>,
 }
 
 impl StoredFilter {
@@ -165,6 +168,16 @@ impl Api {
         req: SaveFilter,
     ) -> Result<SavedFilter, ApiError> {
         caller.require_owner()?;
+        Ok(self.save_filter_inner(caller, req, None).await?.0)
+    }
+
+    /// Save a filter collection; `by` names the assistant saving it.
+    pub(crate) async fn save_filter_inner(
+        &self,
+        caller: &Caller,
+        req: SaveFilter,
+        by: Option<&str>,
+    ) -> Result<(SavedFilter, StoredFilter), ApiError> {
         let name = req.name.trim().to_string();
         if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
             return Err(ApiError::invalid(
@@ -199,13 +212,44 @@ impl Api {
             favorite: req.favorite,
             kind: req.kind,
         };
-        let current = self.matching_filter_files(caller, criteria).await?;
-        let paths = (!req.updated).then(|| {
-            current
-                .iter()
-                .map(|item| item.file.path.clone())
-                .collect::<Vec<_>>()
-        });
+        let given: Option<Vec<String>> = match &req.paths {
+            Some(paths) => {
+                if req.updated {
+                    return Err(ApiError::invalid(
+                        "explicit files are for Only These Files, not Keep Updated",
+                    ));
+                }
+                let mut out: Vec<String> = Vec::new();
+                for raw in paths {
+                    let path = raw.trim_matches('/').to_string();
+                    if path.is_empty() || !oikome_node::inplace::is_path_within(&path) {
+                        return Err(ApiError::invalid(format!("{path} is not a file in it")));
+                    }
+                    if !out.contains(&path) {
+                        out.push(path);
+                    }
+                }
+                Some(out)
+            }
+            None => None,
+        };
+        let current = if given.is_none() {
+            Some(self.matching_filter_files(caller, criteria).await?)
+        } else {
+            None
+        };
+        let paths = if req.updated {
+            None
+        } else if given.is_some() {
+            given
+        } else {
+            current.as_ref().map(|files| {
+                files
+                    .iter()
+                    .map(|item| item.file.path.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
         let stored = StoredFilter {
             name: name.clone(),
             source: req.source.clone(),
@@ -216,10 +260,15 @@ impl Api {
             updated: req.updated,
             paths,
             created_at_ms: oikome_identity::unix_now(),
+            by: by.map(str::to_string),
         };
-        let count = current.len() as u64;
+        let count = match (&current, &stored.paths) {
+            (Some(files), _) => files.len() as u64,
+            (None, Some(paths)) => paths.len() as u64,
+            (None, None) => 0,
+        };
         self.update_settings(|settings| settings.saved_filters.push(stored.clone()))?;
-        Ok(stored.summary(count))
+        Ok((stored.summary(count), stored))
     }
 
     /// Change a saved filter's conditions. Keep Updated evaluates the new
@@ -278,6 +327,23 @@ impl Api {
         let mut out = Vec::new();
         for filter in filters {
             let files = self.stored_filter_files(caller, &filter).await?.len() as u64;
+            out.push(filter.summary(files));
+        }
+        Ok(out)
+    }
+
+    /// The collections an assistant saved, with how many files each holds.
+    pub(crate) async fn saved_filters_for_assistant(
+        &self,
+        did: &str,
+    ) -> Result<Vec<SavedFilter>, ApiError> {
+        let filters = self.settings()?.saved_filters;
+        let mut out = Vec::new();
+        for filter in filters.into_iter().filter(|f| f.by.as_deref() == Some(did)) {
+            let files = self
+                .stored_filter_files(&Caller::Owner, &filter)
+                .await?
+                .len() as u64;
             out.push(filter.summary(files));
         }
         Ok(out)

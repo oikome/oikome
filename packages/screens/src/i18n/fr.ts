@@ -61,6 +61,9 @@ export const fr: Strings = {
     removeFor: (name: string) => `Retirer ${name}`,
     canRead: (name: string) => `${name} peut lire`,
     canReadHint: "Les changements s’appliquent tout de suite. Une collection partagée avec vous ne peut pas être donnée à un agent.",
+    organize: "Autoriser à organiser",
+    organizeHint:
+      "Un agent autorisé peut ajouter et retirer des étiquettes, marquer des favoris et enregistrer des filtres ou des fichiers comme collections ; il ne modifie, ne déplace et ne supprime jamais un fichier.",
     nothingToChange: "Connectez un agent pour choisir ce qu’il peut lire.",
     noCollections: "Vous n’avez encore aucune collection à vous.",
     lately: (name: string) => `Ce ${que(name)} a lu récemment`,
@@ -1656,6 +1659,17 @@ export const fr: Strings = {
     copied: (who: string, what: string) => `${has(who)} copié ${what}`,
     turnedAway: (who: string, what: string) => `${who} ${isYou(who) ? "vous êtes" : "s’est"} vu refuser ${what}`,
     failed: (who: string, what: string) => `${who} n’${isYou(who) ? "avez" : "a"} pas pu lire ${what}`,
+    organized: (who: string, what: string) => `${has(who)} organisé ${what}`,
+    detailOrganized: (who: string, what: string, files: number) =>
+      `${has(who)} modifié ${files === 1 ? "un fichier" : `${num(files)} fichiers`} dans ${what}.`,
+    detailOrganizedTags: "Étiquettes modifiées.",
+    detailOrganizedFavorites: "Favoris modifiés.",
+    detailOrganizedSaved: (name: string) => `Collection « ${name} » enregistrée.`,
+    detailOrganizedOnlyMarks: "Il ne modifie, ne déplace et ne supprime aucun fichier.",
+    undo: "Annuler",
+    undone: "Annulé",
+    undoResult: (changed: number, skipped: number) =>
+      `Annulé : ${changed === 1 ? "un fichier" : `${num(changed)} fichiers`} restauré${changed === 1 ? "" : "s"}${skipped > 0 ? `, ${num(skipped)} ignoré${skipped === 1 ? "" : "s"}` : ""}.`,
     times: (n: number) => `${num(n)} fois`,
     yourData: "vos données",
   },

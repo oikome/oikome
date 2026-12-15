@@ -1801,7 +1801,11 @@ export type SaveFilter = { name: string, source: string, folder?: string, tags: 
 /**
  * True: Keep Updated. False: Only These Files.
  */
-updated: boolean, };
+updated: boolean,
+/**
+ * The files for Only These Files; the current matches when left out.
+ */
+paths?: Array<string>, };
 
 /**
  * `update_filter`: change the conditions of a saved filter.
@@ -3275,7 +3279,11 @@ plugin?: string, client?: string,
 /**
  * The collections it may read; none once its access ended.
  */
-collections: Array<string>, connectedAtMs: number,
+collections: Array<string>,
+/**
+ * The collections it may organize (tags, favorites, saved collections).
+ */
+organizing: Array<string>, connectedAtMs: number,
 /**
  * When it last reached this data center; `null` until it first does.
  */
@@ -3307,6 +3315,12 @@ export type InstallAssistant = { id: string, token: string, url: string, replace
  * `set_assistant_collections`: what a connected assistant may read now.
  */
 export type AssistantCollections = { id: string, collections: Array<string>, };
+
+/**
+ * `set_assistant_organizing`: the collections a connected assistant may
+ * organize now; each must be one it may read.
+ */
+export type AssistantOrganizing = { id: string, organizing: Array<string>, };
 
 /**
  * `end_assistant_access`, `remove_assistant`: an assistant, by id.
@@ -3583,7 +3597,28 @@ count: number,
 /**
  * What it asked for, where that says more: an assistant's search words.
  */
-detail: string | null, };
+detail: string | null,
+/**
+ * What an assistant organized in this minute's batch, for its line.
+ */
+organizing: OrganizingSummary | null, };
+
+/**
+ * What one assistant organizing batch did: its files, whether tags or
+ * favorites changed, the collections it saved, and whether it was undone.
+ */
+export type OrganizingSummary = { files: number, tags: boolean, favorites: boolean, filters: Array<string>, undone: boolean, };
+
+/**
+ * `undo_assistant_organizing`: the Activity line of one batch: who, where
+ * and when it was, its minute deciding the batch.
+ */
+export type UndoAssistantOrganizing = { did: string, space: string, atMs: number, };
+
+/**
+ * What undoing an assistant organizing batch changed and skipped.
+ */
+export type OrganizingUndone = { filesChanged: number, filesSkipped: number, filtersRemoved: number, filtersSkipped: number, };
 
 /**
  * A phone or tablet paired with this data center.

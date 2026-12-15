@@ -2189,6 +2189,16 @@ impl Api {
                         .map(|did| names.person_name(did).unwrap_or_else(|| did.to_string())),
                     other => other,
                 };
+                let organizing =
+                    if r.method == assistants::ORGANIZE_METHOD && r.outcome == Outcome::Allowed {
+                        r.caller.as_deref().and_then(|did| {
+                            r.spaces
+                                .first()
+                                .and_then(|space| self.organizing_summary(did, space, r.at_ms))
+                        })
+                    } else {
+                        None
+                    };
                 AccessItem {
                     who,
                     name,
@@ -2206,6 +2216,7 @@ impl Api {
                     reason: r.reason,
                     count: r.count,
                     detail,
+                    organizing,
                 }
             })
             .collect())

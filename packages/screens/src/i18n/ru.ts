@@ -82,6 +82,9 @@ export const ru: Strings = {
     removeFor: (name: string) => `Убрать: ${name}`,
     canRead: (name: string) => `${name} может читать`,
     canReadHint: "Изменения действуют сразу. Коллекцию, которой поделились с вами, нельзя открыть агенту.",
+    organize: "Разрешить порядок",
+    organizeHint:
+      "Разрешённый агент может добавлять и удалять метки, отмечать избранное и сохранять фильтры или файлы как коллекции; он никогда не изменяет, не перемещает и не удаляет файлы.",
     nothingToChange: "Подключите агента, чтобы выбрать, что ему можно читать.",
     noCollections: "У вас пока нет своих коллекций.",
     lately: (name: string) => `Что недавно читал ${name}`,
@@ -1655,6 +1658,17 @@ export const ru: Strings = {
     copied: (who: string, what: string) => `${who} скопировал(а) ${what}`,
     turnedAway: (who: string, what: string) => `${who} получил(а) отказ: ${what}`,
     failed: (who: string, what: string) => `${who} не смог(ла) прочитать ${what}`,
+    organized: (who: string, what: string) => `${who} навёл порядок в ${inWhat(what)}`,
+    detailOrganized: (who: string, what: string, files: number) =>
+      `${who} изменил(а) ${n(files)} ${p(files, FILES)} в ${inWhat(what)}.`,
+    detailOrganizedTags: "Метки изменены.",
+    detailOrganizedFavorites: "Избранное изменено.",
+    detailOrganizedSaved: (name: string) => `Сохранена коллекция «${name}».`,
+    detailOrganizedOnlyMarks: "Он не изменяет, не перемещает и не удаляет файлы.",
+    undo: "Отменить",
+    undone: "Отменено",
+    undoResult: (changed: number, skipped: number) =>
+      `Отменено: восстановлено ${n(changed)} ${p(changed, FILES)}${skipped > 0 ? `, пропущено ${n(skipped)}` : ""}.`,
     times: (n: number) => `${n.toLocaleString("ru")} ${p(n, TIMES)}`,
     yourData: YOUR_DATA,
   },

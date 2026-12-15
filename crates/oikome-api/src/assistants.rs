@@ -37,11 +37,12 @@ use crate::invites::read_private;
 use crate::search::{hits_wanted, terms_of, MAX_KEY_COLUMNS};
 use crate::{
     encode_rows, first_count, now_ms, AnalysisView, Api, ApiError, Assistant, AssistantApp,
-    AssistantChart, AssistantCollections, AssistantConnected, AssistantRef, AssistantSaveChart,
-    Caller, ChartResult, ChartableTable, ColumnDescription, ConnectAssistant, Empty, ErrorCode,
-    GetSkill, InstallAssistant, KnowledgePassage, KnowledgeText, ListSkills, ReadKnowledge,
-    ReadRow, ReadableCollection, ReadableTable, Rows, Search, SearchResults, SkillContent,
-    SkillInfo, TableDescription, TableRef,
+    AssistantChart, AssistantCollections, AssistantConnected, AssistantOrganizing, AssistantRef,
+    AssistantSaveChart, Caller, ChartResult, ChartableTable, ColumnDescription, ConnectAssistant,
+    EditTags, Empty, ErrorCode, GetSkill, InstallAssistant, KnowledgePassage, KnowledgeText,
+    ListSkills, OrganizingUndone, ReadKnowledge, ReadRow, ReadableCollection, ReadableTable, Rows,
+    SaveFilter, SavedFilter, Search, SearchResults, SetFavorite, SkillContent, SkillInfo,
+    TableDescription, TableRef, UndoAssistantOrganizing,
 };
 use oikome_node::knowledge::{skills, KnowledgeRange};
 
@@ -56,6 +57,8 @@ const SEARCH_METHOD: &str = "assistant_search";
 const READ_METHOD: &str = "assistant_read";
 const CHART_METHOD: &str = "assistant_chart";
 const SAVE_CHART_METHOD: &str = "assistant_save_chart";
+/// One line a minute for everything an assistant organizes in a collection.
+pub(crate) const ORGANIZE_METHOD: &str = "assistant_organize";
 /// How often its last use is written down.
 const USED_EVERY_MS: u64 = 60_000;
 const MAX_READ_BYTES: usize = 32 << 20;
@@ -73,6 +76,9 @@ struct Stored {
     #[serde(default)]
     client: Option<String>,
     collections: Vec<String>,
+    /// Collections it may organize; each one it reads.
+    #[serde(default)]
+    organizing: Vec<String>,
     /// BLAKE3 of its token, in hex; empty once its access ended.
     token_hash: String,
     connected_at_ms: u64,
@@ -96,6 +102,12 @@ impl Stored {
                 .collections
                 .iter()
                 .filter(|c| api.catalog.get_space(c).is_ok())
+                .cloned()
+                .collect(),
+            organizing: self
+                .organizing
+                .iter()
+                .filter(|c| self.collections.contains(c) && api.catalog.get_space(c).is_ok())
                 .cloned()
                 .collect(),
             connected_at_ms: self.connected_at_ms,
@@ -228,6 +240,7 @@ impl Api {
             plugin,
             client,
             collections: Vec::new(),
+            organizing: Vec::new(),
             token_hash: blake3::hash(token.as_bytes()).to_hex().to_string(),
             connected_at_ms: now_ms(),
             last_used_ms: None,
@@ -296,6 +309,44 @@ impl Api {
         }
         let collections = self.readable_by_assistants(&req.collections)?;
         Ok(self.grant_assistant(stored, collections)?.assistant(self))
+    }
+
+    /// Let (or stop letting) a connected assistant organize collections it
+    /// may read: tags, favorites and saved collections. Never adds a read.
+    pub async fn set_assistant_organizing(
+        &self,
+        caller: &Caller,
+        req: AssistantOrganizing,
+    ) -> Result<Assistant, ApiError> {
+        caller.require_owner()?;
+        self.refresh()?;
+        let mut stored = self.stored_assistant(&req.id)?;
+        if !stored.active() {
+            return Err(ApiError::invalid(format!(
+                "{}'s access has ended; connect it again",
+                stored.name
+            )));
+        }
+        let mut organizing: Vec<String> = Vec::new();
+        for name in &req.organizing {
+            if !stored.collections.contains(name) {
+                return Err(ApiError::invalid(format!(
+                    "{name} is not a collection the agent may read"
+                )));
+            }
+            let space = self.catalog.get_space(name)?;
+            if space.kind == SpaceKind::Remote {
+                return Err(ApiError::invalid(format!(
+                    "{name} is shared with you; an agent organizes only your own collections"
+                )));
+            }
+            if !organizing.contains(name) {
+                organizing.push(name.clone());
+            }
+        }
+        stored.organizing = organizing;
+        self.keep_assistant(stored.clone())?;
+        Ok(stored.assistant(self))
     }
 
     /// End an assistant's access: its grants and its token go at once; it
@@ -960,6 +1011,126 @@ impl Api {
         Ok(view)
     }
 
+    /// May `me` organize `space`? Records a refused request in Activity.
+    fn check_organizing(
+        &self,
+        me: &Stored,
+        space: &str,
+        done: &AccessEntry,
+    ) -> Result<(), ApiError> {
+        if !me.collections.contains(&space.to_string()) {
+            self.record(AccessEntry {
+                outcome: Outcome::Denied,
+                reason: Some("not one of its collections".to_string()),
+                merge: false,
+                ..done.clone()
+            });
+            return Err(no_collection(space));
+        }
+        if !me.organizing.contains(&space.to_string()) {
+            self.record(AccessEntry {
+                outcome: Outcome::Denied,
+                reason: Some("not allowed to organize".to_string()),
+                merge: false,
+                ..done.clone()
+            });
+            return Err(ApiError::permission_denied(format!(
+                "the owner has not allowed organizing in {space}"
+            )));
+        }
+        let kind = self.catalog.get_space(space)?.kind;
+        if kind == SpaceKind::Remote {
+            self.record(AccessEntry {
+                outcome: Outcome::Denied,
+                reason: Some("not a collection of this data center".to_string()),
+                merge: false,
+                ..done.clone()
+            });
+            return Err(ApiError::permission_denied(format!(
+                "{space} is shared with you; an agent organizes only your own collections"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Add and remove tags on files of a collection the owner allows it to
+    /// organize.
+    pub async fn assistant_tag_files(
+        &self,
+        caller: &Caller,
+        req: EditTags,
+    ) -> Result<Empty, ApiError> {
+        self.refresh()?;
+        let me = self.assistant_of(caller)?;
+        validate_space_name(&req.space)?;
+        let at_ms = now_ms();
+        let done = organizing_entry(&me, &req.space, at_ms);
+        self.check_organizing(&me, &req.space, &done)?;
+        self.organize_tags_as(&me.did, &req, at_ms).await?;
+        self.record(done);
+        Ok(Empty {})
+    }
+
+    /// Mark favorites, or take them away, in a collection it may organize.
+    pub async fn assistant_set_favorite(
+        &self,
+        caller: &Caller,
+        req: SetFavorite,
+    ) -> Result<Empty, ApiError> {
+        self.refresh()?;
+        let me = self.assistant_of(caller)?;
+        validate_space_name(&req.space)?;
+        let at_ms = now_ms();
+        let done = organizing_entry(&me, &req.space, at_ms);
+        self.check_organizing(&me, &req.space, &done)?;
+        self.organize_favorite_as(&me.did, &req, at_ms).await?;
+        self.record(done);
+        Ok(Empty {})
+    }
+
+    /// Save a filter of a collection it may organize as a collection of its
+    /// own, marked as the assistant's and kept in that minute's batch.
+    pub async fn assistant_save_collection(
+        &self,
+        caller: &Caller,
+        req: SaveFilter,
+    ) -> Result<SavedFilter, ApiError> {
+        self.refresh()?;
+        let me = self.assistant_of(caller)?;
+        validate_space_name(&req.source)?;
+        let at_ms = now_ms();
+        let done = organizing_entry(&me, &req.source, at_ms);
+        self.check_organizing(&me, &req.source, &done)?;
+        let (saved, stored) = self
+            .save_filter_inner(&Caller::Owner, req, Some(&me.did))
+            .await?;
+        let created = serde_json::to_string(&stored).map_err(ApiError::internal)?;
+        self.note_organize_filter(&me.did, &saved.source, at_ms, &saved.name, &created)?;
+        self.record(done);
+        Ok(saved)
+    }
+
+    /// The saved collections the calling assistant made, with file counts.
+    pub async fn assistant_saved_filters(
+        &self,
+        caller: &Caller,
+    ) -> Result<Vec<SavedFilter>, ApiError> {
+        self.refresh()?;
+        let me = self.assistant_of(caller)?;
+        self.saved_filters_for_assistant(&me.did).await
+    }
+
+    /// Undo one of an assistant's organizing minutes (owner only).
+    pub async fn undo_assistant_organizing(
+        &self,
+        caller: &Caller,
+        req: UndoAssistantOrganizing,
+    ) -> Result<OrganizingUndone, ApiError> {
+        caller.require_owner()?;
+        self.refresh()?;
+        self.undo_organizing(&req).await
+    }
+
     /// The connected assistant `caller` is; anyone else is refused.
     fn assistant_of(&self, caller: &Caller) -> Result<Stored, ApiError> {
         let refused = || ApiError::permission_denied("only a connected agent may ask this");
@@ -1029,6 +1200,8 @@ impl Api {
             }
         }
         assistant.collections = collections;
+        let read = assistant.collections.clone();
+        assistant.organizing.retain(|space| read.contains(space));
         self.keep_assistant(assistant.clone())?;
         Ok(assistant)
     }
@@ -1055,6 +1228,15 @@ fn entry(assistant: &Stored, method: &str, spaces: Vec<String>) -> AccessEntry {
         reason: None,
         detail: None,
         merge: false,
+    }
+}
+
+/// One line a minute for an assistant's organizing in one collection.
+fn organizing_entry(assistant: &Stored, space: &str, at_ms: u64) -> AccessEntry {
+    AccessEntry {
+        at_ms,
+        merge: true,
+        ..entry(assistant, ORGANIZE_METHOD, vec![space.to_string()])
     }
 }
 

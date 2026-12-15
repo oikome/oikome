@@ -52,6 +52,9 @@ export const ja: Strings = {
     removeFor: (name: string) => `${name} を削除`,
     canRead: (name: string) => `${name} が読み取れるもの`,
     canReadHint: "変更はすぐに反映されます。あなたと共有されたコレクションは、エージェントに渡せません。",
+    organize: "整理を許可",
+    organizeHint:
+      "許可されたエージェントは、タグの追加と削除、お気に入りの登録、フィルターやファイルのコレクションとしての保存ができます。ファイルの内容を変更したり、移動したり、削除したりすることはありません。",
     nothingToChange: "エージェントを接続すると、読み取れるものを選べます。",
     noCollections: "自分のコレクションはまだありません。",
     lately: (name: string) => `${name} が最近読み取ったもの`,
@@ -1581,6 +1584,17 @@ export const ja: Strings = {
     copied: (who: string, what: string) => `${who} が ${what} をコピーしました`,
     turnedAway: (who: string, what: string) => `${who} は ${what} へのアクセスを拒否されました`,
     failed: (who: string, what: string) => `${who} は ${what} を読み取れませんでした`,
+    organized: (who: string, what: string) => `${who} が ${what} を整理しました`,
+    detailOrganized: (who: string, what: string, files: number) =>
+      `${who} が ${what} の ${num(files)} 件のファイルを変更しました。`,
+    detailOrganizedTags: "タグを変更しました。",
+    detailOrganizedFavorites: "お気に入りを変更しました。",
+    detailOrganizedSaved: (name: string) => `コレクション「${name}」を保存しました。`,
+    detailOrganizedOnlyMarks: "ファイルの内容を変更したり、移動したり、削除したりすることはありません。",
+    undo: "元に戻す",
+    undone: "元に戻しました",
+    undoResult: (changed: number, skipped: number) =>
+      `元に戻しました: ${num(changed)} 件のファイルを復元${skipped > 0 ? `、${num(skipped)} 件をスキップ` : ""}。`,
     times: (n: number) => `${num(n)} 回`,
     yourData: "あなたのデータ",
   },

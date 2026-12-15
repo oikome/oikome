@@ -6,7 +6,7 @@
 // Each line opens what it means and where to act on it, as the prototype's.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Avatar, Button, Card, Dialog, EmptyState, ErrorText, Menu, Segmented, Status } from "@oikome/ui";
+import { Avatar, Button, Card, Dialog, EmptyState, ErrorText, Menu, Segmented, Status, useToast } from "@oikome/ui";
 import type { AccessItem } from "@oikome/client";
 import { errorMessage, useClient, useLoad } from "../data";
 import { ago, listNames } from "../format";
@@ -107,6 +107,8 @@ export function sentence(item: AccessItem): string {
   // An AI assistant's charts: worked out here, or kept with a table.
   if (item.outcome === "allowed" && item.method === "assistant_chart") return s.charted(name, what);
   if (item.outcome === "allowed" && item.method === "assistant_save_chart") return s.savedChart(name, what, item.detail ?? "");
+  // An AI assistant's tags, favorites and saved collections, one line a minute.
+  if (item.outcome === "allowed" && item.method === "assistant_organize") return s.organized(name, what);
   if (item.outcome === "denied") return s.turnedAway(name, what);
   if (item.outcome === "failed") return s.failed(name, what);
   if (item.method === "do_action:oikome.snapshot") return s.copied(name, what);
@@ -160,6 +162,14 @@ function detail(item: AccessItem): { body: string; go?: { to: string; label: str
             go: { to: `/collections/${encodeURIComponent(item.spaces[0]!)}?view=analysis`, label: s.goAnalysis },
           }
         : { body: s.detailAssistantRefused(name, what), go: { to: "/assistants", label: s.goAssistants } };
+    case "assistant_organize":
+      if (item.outcome === "allowed" && item.organizing) {
+        return {
+          body: organizedDetail(item),
+          go: { to: "/assistants", label: s.goAssistants },
+        };
+      }
+      break;
     case "connect":
       return { body: s.detailOutside, go: { to: "/settings", label: s.goSettings } };
     case "do_action:oikome.deliver_invite":
@@ -183,6 +193,17 @@ function detail(item: AccessItem): { body: string; go?: { to: string; label: str
     return { body: s.detailCopy(name, what), go: { to: "/sharing", label: s.goSharing } };
   }
   return { body: s.detailRead(name, what), go: { to: "/sharing", label: s.goSharing } };
+}
+
+/** What an assistant changed in one organizing batch, in sentences. */
+function organizedDetail(item: AccessItem): string {
+  const o = item.organizing!;
+  const parts = [s.detailOrganized(who(item), listNames(item.spaces), o.files)];
+  if (o.tags) parts.push(s.detailOrganizedTags);
+  if (o.favorites) parts.push(s.detailOrganizedFavorites);
+  for (const name of o.filters) parts.push(s.detailOrganizedSaved(name));
+  parts.push(o.undone ? s.undone : s.detailOrganizedOnlyMarks);
+  return parts.join(" ");
 }
 
 type Filter = "all" | "people" | "assistants" | "plugins" | "you";
@@ -212,6 +233,7 @@ export function Activity() {
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [version, setVersion] = useState(0);
   const sentinel = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<AccessItem[]>([]);
   const request = useRef(0);
@@ -253,7 +275,7 @@ export function Activity() {
       request.current += 1;
       loading.current = false;
     };
-  }, [client, filter, loadPage]);
+  }, [client, filter, loadPage, version]);
 
   useEffect(() => {
     const target = sentinel.current;
@@ -363,7 +385,7 @@ export function Activity() {
                           <Deed item={item} />
                         </button>
                         {/* An assistant's reads say how many in their words. */}
-                        {item.count > 1 && item.method !== "assistant_read" && (
+                        {item.count > 1 && item.method !== "assistant_read" && item.method !== "assistant_organize" && (
                           <span className="screen-log-table__times" title={s.times(item.count)}>
                             {" "}×{item.count}
                           </span>
@@ -388,6 +410,7 @@ export function Activity() {
         <LineDetail
           item={open}
           onClose={() => setOpen(undefined)}
+          onUndone={() => setVersion((current) => current + 1)}
         />
       )}
       {(more || error) && (
@@ -403,8 +426,22 @@ export function Activity() {
 }
 
 /** One line of Activity, opened: who and when, what it means, and where to act on it. */
-function LineDetail({ item, onClose }: { item: AccessItem; onClose: () => void }) {
+function LineDetail({
+  item,
+  onClose,
+  onUndone,
+}: {
+  item: AccessItem;
+  onClose: () => void;
+  onUndone: () => void;
+}) {
+  const client = useClient();
+  const toast = useToast();
   const { body, go } = detail(item);
+  const [undoing, setUndoing] = useState(false);
+  const [undoError, setUndoError] = useState<string>();
+  const organizing = item.method === "assistant_organize" && item.outcome === "allowed" ? item.organizing : undefined;
+  const canUndo = Boolean(organizing && !organizing.undone && item.did && item.spaces.length === 1);
   const title = item.outcome === "allowed" ? `${who(item)} · ${ago(item.atMs)}` : s.turnedAwayTitle;
   return (
     <Dialog
@@ -413,6 +450,33 @@ function LineDetail({ item, onClose }: { item: AccessItem; onClose: () => void }
       onClose={onClose}
       footer={
         <>
+          {canUndo && (
+            <Button
+              variant="destructive"
+              disabled={undoing}
+              onClick={async () => {
+                if (!item.did || item.spaces.length !== 1) return;
+                setUndoing(true);
+                setUndoError(undefined);
+                try {
+                  const done = await client.undoAssistantOrganizing({
+                    did: item.did,
+                    space: item.spaces[0]!,
+                    atMs: item.atMs,
+                  });
+                  toast(s.undoResult(done.filesChanged, done.filesSkipped));
+                  onClose();
+                  onUndone();
+                } catch (e) {
+                  setUndoError(errorMessage(e));
+                } finally {
+                  setUndoing(false);
+                }
+              }}
+            >
+              {s.undo}
+            </Button>
+          )}
           <Button onClick={onClose}>{strings.common.close}</Button>
           {go && (
             <Button
@@ -429,6 +493,7 @@ function LineDetail({ item, onClose }: { item: AccessItem; onClose: () => void }
       }
     >
       <p className="oik-dialog__text">{body}</p>
+      {undoError && <ErrorText>{undoError}</ErrorText>}
     </Dialog>
   );
 }

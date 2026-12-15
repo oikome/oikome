@@ -51,6 +51,9 @@ export const en = {
     removeFor: (name: string) => `Remove ${name}`,
     canRead: (name: string) => `${name} can read`,
     canReadHint: "Changes apply at once. A collection shared with you can't be given to an agent.",
+    organize: "Allow Organizing",
+    organizeHint:
+      "An allowed agent may add and remove tags, mark favorites and save filters or files as collections; it never changes, moves or deletes a file.",
     nothingToChange: "Connect an agent to choose what it can read.",
     noCollections: "You have no collections of your own yet.",
     lately: (name: string) => `What ${name} read lately`,
@@ -1625,6 +1628,17 @@ export const en = {
     copied: (who: string, what: string) => `${who} copied ${what}`,
     turnedAway: (who: string, what: string) => `${who} was turned away from ${what}`,
     failed: (who: string, what: string) => `${who} couldn't read ${what}`,
+    organized: (who: string, what: string) => `${who} organized ${what}`,
+    detailOrganized: (who: string, what: string, files: number) =>
+      `${who} changed ${files === 1 ? "1 file" : `${files.toLocaleString("en")} files`} in ${what}.`,
+    detailOrganizedTags: "Tags changed.",
+    detailOrganizedFavorites: "Favorites changed.",
+    detailOrganizedSaved: (name: string) => `Saved the collection “${name}”.`,
+    detailOrganizedOnlyMarks: "It never changes, moves or deletes a file.",
+    undo: "Undo",
+    undone: "Undone",
+    undoResult: (changed: number, skipped: number) =>
+      `Undone: ${changed === 1 ? "1 file" : `${changed.toLocaleString("en")} files`} restored${skipped > 0 ? `, ${skipped.toLocaleString("en")} skipped` : ""}.`,
     times: (n: number) => `${n} times`,
     yourData: "your data",
   },

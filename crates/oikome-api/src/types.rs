@@ -477,6 +477,9 @@ pub struct SaveFilter {
     pub kind: Option<FileKind>,
     /// True: Keep Updated. False: Only These Files.
     pub updated: bool,
+    /// The files for Only These Files; the current matches when left out.
+    #[serde(default)]
+    pub paths: Option<Vec<String>>,
 }
 
 /// `update_filter`: change the conditions of a saved filter.
@@ -3843,6 +3846,8 @@ pub struct Assistant {
     pub client: Option<String>,
     /// The collections it may read; none once its access ended.
     pub collections: Vec<String>,
+    /// The collections it may organize (tags, favorites, saved collections).
+    pub organizing: Vec<String>,
     pub connected_at_ms: u64,
     /// When it last reached this data center; `null` until it first does.
     pub last_used_ms: Option<u64>,
@@ -3891,6 +3896,15 @@ pub struct InstallAssistant {
 pub struct AssistantCollections {
     pub id: String,
     pub collections: Vec<String>,
+}
+
+/// `set_assistant_organizing`: the collections a connected assistant may
+/// organize now; each must be one it may read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantOrganizing {
+    pub id: String,
+    pub organizing: Vec<String>,
 }
 
 /// `end_assistant_access`, `remove_assistant`: an assistant, by id.
@@ -4169,6 +4183,41 @@ pub struct AccessItem {
     pub count: u64,
     /// What it asked for, where that says more: an assistant's search words.
     pub detail: Option<String>,
+    /// What an assistant organized in this minute's batch, for its line.
+    pub organizing: Option<OrganizingSummary>,
+}
+
+/// What one assistant organizing batch did: its files, whether tags or
+/// favorites changed, the collections it saved, and whether it was undone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizingSummary {
+    pub files: u64,
+    pub tags: bool,
+    pub favorites: bool,
+    pub filters: Vec<String>,
+    pub undone: bool,
+}
+
+/// `undo_assistant_organizing`: the Activity line of one batch: who, where
+/// and when it was, its minute deciding the batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoAssistantOrganizing {
+    pub did: String,
+    pub space: String,
+    #[ts(type = "number")]
+    pub at_ms: u64,
+}
+
+/// What undoing an assistant organizing batch changed and skipped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizingUndone {
+    pub files_changed: u64,
+    pub files_skipped: u64,
+    pub filters_removed: u64,
+    pub filters_skipped: u64,
 }
 
 /// Where one original of a collection is in being prepared as knowledge.

@@ -1362,7 +1362,7 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   expect(hello.body.result.protocolVersion).toBe("2025-06-18");
   expect((await mcp(endpoint, token, "notifications/initialized", {}, { modern: false, id: false })).status).toBe(202);
   const legacy = await mcp(endpoint, token, "tools/list", {}, { modern: false, headers: { "mcp-protocol-version": "2025-06-18" } });
-  expect(legacy.body.result.tools.map((t) => t.name)).toEqual(["list_collections", "search", "read", "read_row", "describe_table", "list_skills", "list_charts", "chart", "save_chart", "get_skill"]);
+  expect(legacy.body.result.tools.map((t) => t.name)).toEqual(["list_collections", "search", "read", "read_row", "describe_table", "list_skills", "list_charts", "chart", "save_chart", "get_skill", "tag_files", "set_favorite", "save_collection"]);
   // The page sees it arrive.
   await expect(dialog).toContainText("Claude Code is connected", { timeout: 10_000 });
   await dialog.getByRole("button", { name: "Done" }).click();
@@ -1432,6 +1432,51 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   await expect(page.getByText("No MCP client is connected yet.", { exact: false })).toBeVisible();
 });
 
+test("an allowed agent organizes files, shows one Activity line, and its run is undone", async () => {
+  const connected = await api("connect_assistant", {
+    name: "Organizer",
+    app: "other",
+    collections: ["getting-started"],
+  });
+  const token = connected.token;
+  const call = (name, args = {}) => mcp(`${base}/mcp`, token, "tools/call", { name, arguments: args });
+
+  // Off by default; the owner turns it on for this collection beside "can read".
+  await page.goto(`${base}/assistants`);
+  const allow = page.getByRole("switch", { name: "Allow Organizing: getting-started" });
+  await expect(allow).toHaveAttribute("aria-checked", "false");
+  await allow.click();
+  await expect(allow).toHaveAttribute("aria-checked", "true");
+
+  const tagged = await call("tag_files", { collection: "getting-started", paths: ["1 Welcome.md"], add: ["agent-pick"] });
+  expect(tagged.body.result.isError).toBeUndefined();
+  const favorite = await call("set_favorite", { collection: "getting-started", paths: ["1 Welcome.md"], favorite: true });
+  expect(favorite.body.result.isError).toBeUndefined();
+  const saved = await call("save_collection", { collection: "getting-started", name: "Agent picks", tags: ["agent-pick"], updated: true });
+  expect(saved.body.result.structuredContent.saved.name).toBe("Agent picks");
+
+  await page.goto(`${base}/collections/getting-started`);
+  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).toContainText("#agent-pick");
+
+  await page.goto(`${base}/activity`);
+  await page.getByRole("radio", { name: "Agents" }).click();
+  const line = page.getByText("organized getting-started").first();
+  await expect(line).toBeVisible();
+  await line.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Tags changed.");
+  await expect(dialog).toContainText("Favorites changed.");
+  await expect(dialog).toContainText("Saved the collection “Agent picks”.");
+  await dialog.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".oik-toasts")).toContainText("Undone:");
+
+  await page.goto(`${base}/collections/getting-started`);
+  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).not.toContainText("#agent-pick");
+  await page.goto(`${base}/collections`);
+  await expect(page.locator("a.screen-cover", { hasText: "Agent picks" })).toHaveCount(0);
+  await api("remove_assistant", { id: connected.assistant.id });
+});
+
 test("Kimi Code and Codex get their own working MCP configuration", async () => {
   for (const app of ["Kimi Code", "Codex"]) {
     await page.goto(`${base}/assistants`);
@@ -1461,7 +1506,7 @@ test("Kimi Code and Codex get their own working MCP configuration", async () => 
     const hello = await mcp(endpoint, token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } }, { modern: false });
     expect(hello.status).toBe(200);
     const tools = await mcp(endpoint, token, "tools/list", {}, { modern: false, headers: { "mcp-protocol-version": "2025-06-18" } });
-    expect(tools.body.result.tools.map((tool) => tool.name)).toEqual(["list_collections", "search", "read", "read_row", "describe_table", "list_skills", "list_charts", "chart", "save_chart", "get_skill"]);
+    expect(tools.body.result.tools.map((tool) => tool.name)).toEqual(["list_collections", "search", "read", "read_row", "describe_table", "list_skills", "list_charts", "chart", "save_chart", "get_skill", "tag_files", "set_favorite", "save_collection"]);
     await expect(dialog).toContainText(`${app} is connected`, { timeout: 10_000 });
     await dialog.getByRole("button", { name: "Done" }).click();
     await page.getByRole("button", { name: `Edit ${app}` }).click();

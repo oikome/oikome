@@ -24,8 +24,8 @@ use oikome_node::inplace;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{
-    Api, ApiError, Caller, EditTags, Empty, FileRef, RenameTag, SetFavorite, TagName, TagPage,
-    TagSummary, TaggedFile,
+    Api, ApiError, Caller, EditTags, Empty, FileRef, OrganizingSummary, OrganizingUndone,
+    RenameTag, SetFavorite, TagName, TagPage, TagSummary, TaggedFile, UndoAssistantOrganizing,
 };
 
 const MARKS_FILE: &str = "marks.sqlite";
@@ -60,6 +60,31 @@ CREATE TABLE IF NOT EXISTS favorites(
   added_ms INTEGER NOT NULL,
   by TEXT,
   PRIMARY KEY(space, path)
+);
+CREATE TABLE IF NOT EXISTS organize_batches(
+  id INTEGER PRIMARY KEY,
+  assistant_did TEXT NOT NULL,
+  space TEXT NOT NULL,
+  minute INTEGER NOT NULL,
+  at_ms INTEGER NOT NULL,
+  undone_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS organize_batches_run
+  ON organize_batches(assistant_did, space, minute);
+CREATE TABLE IF NOT EXISTS organize_items(
+  batch_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  before_tags TEXT NOT NULL,
+  after_tags TEXT NOT NULL,
+  before_favorite INTEGER NOT NULL,
+  after_favorite INTEGER NOT NULL,
+  PRIMARY KEY(batch_id, path)
+);
+CREATE TABLE IF NOT EXISTS organize_filters(
+  batch_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  created TEXT NOT NULL,
+  PRIMARY KEY(batch_id, name)
 );
 ";
 
@@ -97,6 +122,219 @@ fn clean_tag(name: &str) -> Result<(String, String), ApiError> {
         return Err(ApiError::invalid("a tag has a control character"));
     }
     Ok((name.to_lowercase(), name.to_string()))
+}
+
+fn tags_text(tags: &[String]) -> String {
+    serde_json::to_string(tags).unwrap_or_else(|_| "[]".to_string())
+}
+
+fn read_tags(text: &str) -> Vec<String> {
+    serde_json::from_str(text).unwrap_or_default()
+}
+
+fn effective_tags_on(conn: &Connection, space: &str, path: &str) -> Result<Vec<String>, ApiError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT t.name FROM (\
+               SELECT tag_id FROM file_tags WHERE space = ?1 AND path = ?2 \
+               UNION SELECT tag_id FROM xmp_tags WHERE space = ?1 AND path = ?2 \
+             ) a JOIN tags t ON t.id = a.tag_id ORDER BY t.name COLLATE NOCASE",
+        )
+        .map_err(sql)?;
+    let rows = stmt
+        .query_map(params![space, path], |r| r.get::<_, String>(0))
+        .map_err(sql)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+}
+
+fn favorite_on(conn: &Connection, space: &str, path: &str) -> Result<bool, ApiError> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM favorites WHERE space = ?1 AND path = ?2",
+            params![space, path],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(sql)?;
+    Ok(found.is_some())
+}
+
+fn snapshot_on(
+    conn: &Connection,
+    space: &str,
+    path: &str,
+) -> Result<(Vec<String>, bool), ApiError> {
+    Ok((
+        effective_tags_on(conn, space, path)?,
+        favorite_on(conn, space, path)?,
+    ))
+}
+
+/// The open batch for `did`, `space` and the minute of `at_ms`, made when
+/// there is none.
+fn organize_batch_on(
+    conn: &Connection,
+    did: &str,
+    space: &str,
+    at_ms: u64,
+) -> Result<i64, ApiError> {
+    let minute = (at_ms / 60_000) as i64;
+    let existing: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM organize_batches WHERE assistant_did = ?1 AND space = ?2 \
+             AND minute = ?3 AND undone_ms IS NULL ORDER BY id DESC LIMIT 1",
+            params![did, space, minute],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(sql)?;
+    if let Some(id) = existing {
+        return Ok(id);
+    }
+    conn.execute(
+        "INSERT INTO organize_batches (assistant_did, space, minute, at_ms) \
+         VALUES (?1, ?2, ?3, ?4)",
+        params![did, space, minute, at_ms as i64],
+    )
+    .map_err(sql)?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Keep the state before the first change of `path` in the batch.
+fn organize_before(conn: &Connection, batch: i64, space: &str, path: &str) -> Result<(), ApiError> {
+    let exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM organize_items WHERE batch_id = ?1 AND path = ?2)",
+            params![batch, path],
+            |r| r.get(0),
+        )
+        .map_err(sql)?;
+    if exists {
+        return Ok(());
+    }
+    let (tags, favorite) = snapshot_on(conn, space, path)?;
+    let text = tags_text(&tags);
+    conn.execute(
+        "INSERT INTO organize_items (batch_id, path, before_tags, after_tags, \
+         before_favorite, after_favorite) VALUES (?1, ?2, ?3, ?3, ?4, ?4)",
+        params![batch, path, text, i64::from(favorite)],
+    )
+    .map_err(sql)?;
+    Ok(())
+}
+
+/// Keep the state right after this change of `path`.
+fn organize_after(conn: &Connection, batch: i64, space: &str, path: &str) -> Result<(), ApiError> {
+    let (tags, favorite) = snapshot_on(conn, space, path)?;
+    conn.execute(
+        "UPDATE organize_items SET after_tags = ?3, after_favorite = ?4 \
+         WHERE batch_id = ?1 AND path = ?2",
+        params![batch, path, tags_text(&tags), i64::from(favorite)],
+    )
+    .map_err(sql)?;
+    Ok(())
+}
+
+/// Add and remove tags in one transaction; `by` says who did it.
+fn apply_tag_change(
+    conn: &Connection,
+    space: &str,
+    paths: &BTreeSet<String>,
+    add: &[(String, String)],
+    remove: &[String],
+    by: Option<&str>,
+    timestamp: i64,
+) -> Result<(), ApiError> {
+    for (key, name) in add {
+        let existing: Option<i64> = conn
+            .query_row("SELECT id FROM tags WHERE key = ?1", [key], |r| {
+                r.get::<_, i64>(0)
+            })
+            .optional()
+            .map_err(sql)?;
+        let id = match existing {
+            Some(id) => id,
+            None => {
+                conn.execute(
+                    "INSERT INTO tags (name, key) VALUES (?1, ?2)",
+                    params![name, key],
+                )
+                .map_err(sql)?;
+                conn.last_insert_rowid()
+            }
+        };
+        for path in paths {
+            conn.execute(
+                "INSERT OR IGNORE INTO file_tags (space, path, tag_id, added_ms, by) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![space, path, id, timestamp, by],
+            )
+            .map_err(sql)?;
+        }
+    }
+    for key in remove {
+        if let Some(id) = conn
+            .query_row("SELECT id FROM tags WHERE key = ?1", [key], |r| {
+                r.get::<_, i64>(0)
+            })
+            .optional()
+            .map_err(sql)?
+        {
+            for path in paths {
+                conn.execute(
+                    "DELETE FROM file_tags WHERE space = ?1 AND path = ?2 AND tag_id = ?3",
+                    params![space, path, id],
+                )
+                .map_err(sql)?;
+                conn.execute(
+                    "DELETE FROM xmp_tags WHERE space = ?1 AND path = ?2 AND tag_id = ?3",
+                    params![space, path, id],
+                )
+                .map_err(sql)?;
+            }
+        }
+    }
+    conn.execute(
+        "DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM file_tags WHERE tag_id = tags.id) \
+         AND NOT EXISTS (SELECT 1 FROM xmp_tags WHERE tag_id = tags.id)",
+        [],
+    )
+    .map_err(sql)?;
+    Ok(())
+}
+
+fn apply_favorite_change(
+    conn: &Connection,
+    space: &str,
+    paths: &BTreeSet<String>,
+    favorite: bool,
+    by: Option<&str>,
+    timestamp: i64,
+) -> Result<(), ApiError> {
+    for path in paths {
+        if favorite {
+            conn.execute(
+                "INSERT OR IGNORE INTO favorites (space, path, added_ms, by) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![space, path, timestamp, by],
+            )
+            .map_err(sql)?;
+        } else {
+            conn.execute(
+                "DELETE FROM favorites WHERE space = ?1 AND path = ?2",
+                params![space, path],
+            )
+            .map_err(sql)?;
+        }
+    }
+    Ok(())
+}
+
+/// One tags request, cleaned: its files and the tags to add and remove.
+struct TagEdit {
+    paths: BTreeSet<String>,
+    add: Vec<(String, String)>,
+    remove: Vec<String>,
 }
 
 struct Marks {
@@ -258,19 +496,7 @@ impl Marks {
     }
 
     fn effective_tags(&self, space: &str, path: &str) -> Result<Vec<String>, ApiError> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT t.name FROM (\
-                   SELECT tag_id FROM file_tags WHERE space = ?1 AND path = ?2 \
-                   UNION SELECT tag_id FROM xmp_tags WHERE space = ?1 AND path = ?2 \
-                 ) a JOIN tags t ON t.id = a.tag_id ORDER BY t.name COLLATE NOCASE",
-            )
-            .map_err(sql)?;
-        let rows = stmt
-            .query_map(params![space, path], |r| r.get::<_, String>(0))
-            .map_err(sql)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+        effective_tags_on(&self.conn, space, path)
     }
 }
 
@@ -341,10 +567,8 @@ impl Api {
         })
     }
 
-    /// Add and remove tags on some files of one collection. A tag that
-    /// already exists keeps its first spelling; its key is without case.
-    pub async fn edit_tags(&self, caller: &Caller, req: EditTags) -> Result<Empty, ApiError> {
-        caller.require_owner()?;
+    /// Check one tags request: its collection, files and tags, cleaned.
+    fn clean_tag_edit(&self, req: &EditTags) -> Result<TagEdit, ApiError> {
         self.catalog.get_space(&req.space)?;
         if req.paths.is_empty() {
             return Err(ApiError::invalid("choose at least one file"));
@@ -368,102 +592,367 @@ impl Api {
                 remove.push(key);
             }
         }
+        Ok(TagEdit { paths, add, remove })
+    }
+
+    /// Add and remove tags on some files of one collection. A tag that
+    /// already exists keeps its first spelling; its key is without case.
+    pub async fn edit_tags(&self, caller: &Caller, req: EditTags) -> Result<Empty, ApiError> {
+        caller.require_owner()?;
+        let TagEdit { paths, add, remove } = self.clean_tag_edit(&req)?;
         let mut marks = self.marks()?;
         let tx = marks.conn.transaction().map_err(sql)?;
-        let timestamp = now_ms() as i64;
-        for (key, name) in &add {
-            let existing: Option<i64> = tx
-                .query_row("SELECT id FROM tags WHERE key = ?1", [key], |r| {
-                    r.get::<_, i64>(0)
-                })
-                .optional()
-                .map_err(sql)?;
-            let id = match existing {
-                Some(id) => id,
-                None => {
-                    tx.execute(
-                        "INSERT INTO tags (name, key) VALUES (?1, ?2)",
-                        params![name, key],
-                    )
-                    .map_err(sql)?;
-                    tx.last_insert_rowid()
-                }
-            };
-            for path in &paths {
-                tx.execute(
-                    "INSERT OR IGNORE INTO file_tags (space, path, tag_id, added_ms, by) \
-                     VALUES (?1, ?2, ?3, ?4, NULL)",
-                    params![req.space, path, id, timestamp],
-                )
-                .map_err(sql)?;
-            }
-        }
-        for key in &remove {
-            if let Some(id) = tx
-                .query_row("SELECT id FROM tags WHERE key = ?1", [key], |r| {
-                    r.get::<_, i64>(0)
-                })
-                .optional()
-                .map_err(sql)?
-            {
-                for path in &paths {
-                    tx.execute(
-                        "DELETE FROM file_tags WHERE space = ?1 AND path = ?2 AND tag_id = ?3",
-                        params![req.space, path, id],
-                    )
-                    .map_err(sql)?;
-                    tx.execute(
-                        "DELETE FROM xmp_tags WHERE space = ?1 AND path = ?2 AND tag_id = ?3",
-                        params![req.space, path, id],
-                    )
-                    .map_err(sql)?;
-                }
-            }
-        }
-        tx.execute(
-            "DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM file_tags WHERE tag_id = tags.id) \
-             AND NOT EXISTS (SELECT 1 FROM xmp_tags WHERE tag_id = tags.id)",
-            [],
-        )
-        .map_err(sql)?;
+        apply_tag_change(
+            &tx,
+            &req.space,
+            &paths,
+            &add,
+            &remove,
+            None,
+            now_ms() as i64,
+        )?;
         tx.commit().map_err(sql)?;
         let edited: Vec<String> = paths.iter().cloned().collect();
         self.write_xmp_for_paths(&req.space, &edited)?;
         Ok(Empty {})
     }
 
-    /// Mark files as favorites, or take the mark away.
-    pub async fn set_favorite(&self, caller: &Caller, req: SetFavorite) -> Result<Empty, ApiError> {
-        caller.require_owner()?;
+    fn favorite_paths(&self, req: &SetFavorite) -> Result<BTreeSet<String>, ApiError> {
         self.catalog.get_space(&req.space)?;
         if req.paths.is_empty() {
             return Err(ApiError::invalid("choose at least one file"));
         }
-        let paths: BTreeSet<String> = req
-            .paths
-            .iter()
-            .map(|p| clean_path(p))
-            .collect::<Result<_, _>>()?;
+        req.paths.iter().map(|p| clean_path(p)).collect()
+    }
+
+    /// Mark files as favorites, or take the mark away.
+    pub async fn set_favorite(&self, caller: &Caller, req: SetFavorite) -> Result<Empty, ApiError> {
+        caller.require_owner()?;
+        let paths = self.favorite_paths(&req)?;
         let mut marks = self.marks()?;
         let tx = marks.conn.transaction().map_err(sql)?;
-        for path in &paths {
-            if req.favorite {
-                tx.execute(
-                    "INSERT OR IGNORE INTO favorites (space, path, added_ms, by) \
-                     VALUES (?1, ?2, ?3, NULL)",
-                    params![req.space, path, now_ms() as i64],
-                )
-                .map_err(sql)?;
-            } else {
-                tx.execute(
-                    "DELETE FROM favorites WHERE space = ?1 AND path = ?2",
-                    params![req.space, path],
-                )
-                .map_err(sql)?;
-            }
-        }
+        apply_favorite_change(&tx, &req.space, &paths, req.favorite, None, now_ms() as i64)?;
         tx.commit().map_err(sql)?;
         Ok(Empty {})
+    }
+
+    /// An assistant's tags and favorites on a collection it may organize;
+    /// the change and the batch's before and after states in one transaction.
+    pub(crate) async fn organize_tags_as(
+        &self,
+        did: &str,
+        req: &EditTags,
+        at_ms: u64,
+    ) -> Result<(), ApiError> {
+        let TagEdit { paths, add, remove } = self.clean_tag_edit(req)?;
+        let mut marks = self.marks()?;
+        let tx = marks.conn.transaction().map_err(sql)?;
+        let batch = organize_batch_on(&tx, did, &req.space, at_ms)?;
+        for path in &paths {
+            organize_before(&tx, batch, &req.space, path)?;
+        }
+        apply_tag_change(
+            &tx,
+            &req.space,
+            &paths,
+            &add,
+            &remove,
+            Some(did),
+            at_ms as i64,
+        )?;
+        for path in &paths {
+            organize_after(&tx, batch, &req.space, path)?;
+        }
+        tx.commit().map_err(sql)?;
+        let edited: Vec<String> = paths.iter().cloned().collect();
+        self.write_xmp_for_paths(&req.space, &edited)?;
+        Ok(())
+    }
+
+    /// An assistant's favorites on a collection it may organize.
+    pub(crate) async fn organize_favorite_as(
+        &self,
+        did: &str,
+        req: &SetFavorite,
+        at_ms: u64,
+    ) -> Result<(), ApiError> {
+        let paths = self.favorite_paths(req)?;
+        let mut marks = self.marks()?;
+        let tx = marks.conn.transaction().map_err(sql)?;
+        let batch = organize_batch_on(&tx, did, &req.space, at_ms)?;
+        for path in &paths {
+            organize_before(&tx, batch, &req.space, path)?;
+        }
+        apply_favorite_change(
+            &tx,
+            &req.space,
+            &paths,
+            req.favorite,
+            Some(did),
+            at_ms as i64,
+        )?;
+        for path in &paths {
+            organize_after(&tx, batch, &req.space, path)?;
+        }
+        tx.commit().map_err(sql)?;
+        Ok(())
+    }
+
+    /// Keep the collection an assistant saved in the batch of that minute.
+    pub(crate) fn note_organize_filter(
+        &self,
+        did: &str,
+        space: &str,
+        at_ms: u64,
+        name: &str,
+        created: &str,
+    ) -> Result<(), ApiError> {
+        let mut marks = self.marks()?;
+        let tx = marks.conn.transaction().map_err(sql)?;
+        let batch = organize_batch_on(&tx, did, space, at_ms)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO organize_filters (batch_id, name, created) \
+             VALUES (?1, ?2, ?3)",
+            params![batch, name, created],
+        )
+        .map_err(sql)?;
+        tx.commit().map_err(sql)?;
+        Ok(())
+    }
+
+    /// What the assistant's batch of one minute did, for its Activity line.
+    pub(crate) fn organizing_summary(
+        &self,
+        did: &str,
+        space: &str,
+        at_ms: u64,
+    ) -> Option<OrganizingSummary> {
+        let marks = self.marks().ok()?;
+        let minute = (at_ms / 60_000) as i64;
+        let (batch, undone): (i64, Option<i64>) = marks
+            .conn
+            .query_row(
+                "SELECT id, undone_ms FROM organize_batches WHERE assistant_did = ?1 \
+                 AND space = ?2 AND minute = ?3 ORDER BY id DESC LIMIT 1",
+                params![did, space, minute],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()??;
+        let mut files = 0u64;
+        let mut tags = false;
+        let mut favorites = false;
+        {
+            let mut stmt = marks
+                .conn
+                .prepare(
+                    "SELECT before_tags, after_tags, before_favorite, after_favorite \
+                     FROM organize_items WHERE batch_id = ?1",
+                )
+                .ok()?;
+            let rows = stmt
+                .query_map([batch], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                })
+                .ok()?;
+            for row in rows.flatten() {
+                if row.0 != row.1 || row.2 != row.3 {
+                    files += 1;
+                    if row.0 != row.1 {
+                        tags = true;
+                    }
+                    if row.2 != row.3 {
+                        favorites = true;
+                    }
+                }
+            }
+        }
+        let filters: Vec<String> = marks
+            .conn
+            .prepare("SELECT name FROM organize_filters WHERE batch_id = ?1 ORDER BY name")
+            .ok()?
+            .query_map([batch], |r| r.get(0))
+            .ok()?
+            .flatten()
+            .collect();
+        Some(OrganizingSummary {
+            files,
+            tags,
+            favorites,
+            filters,
+            undone: undone.is_some(),
+        })
+    }
+
+    /// Undo one organizing batch: put back the tags and favorites the
+    /// assistant changed, skipping files changed since, and remove a saved
+    /// collection still as the assistant left it.
+    pub(crate) async fn undo_organizing(
+        &self,
+        req: &UndoAssistantOrganizing,
+    ) -> Result<OrganizingUndone, ApiError> {
+        self.catalog.get_space(&req.space)?;
+        let minute = (req.at_ms / 60_000) as i64;
+        let mut marks = self.marks()?;
+        let found: Option<(i64, Option<i64>)> = marks
+            .conn
+            .query_row(
+                "SELECT id, undone_ms FROM organize_batches WHERE assistant_did = ?1 \
+                 AND space = ?2 AND minute = ?3 ORDER BY id DESC LIMIT 1",
+                params![req.did, req.space, minute],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(sql)?;
+        let Some((batch, undone)) = found else {
+            return Err(ApiError::not_found("there is no organizing run to undo"));
+        };
+        if undone.is_some() {
+            return Err(ApiError::new(
+                crate::ErrorCode::Conflict,
+                "this organizing run was undone already",
+            ));
+        }
+        struct Item {
+            path: String,
+            before_tags: Vec<String>,
+            after_tags: Vec<String>,
+            before_favorite: bool,
+            after_favorite: bool,
+        }
+        let items: Vec<Item> = {
+            let mut stmt = marks
+                .conn
+                .prepare(
+                    "SELECT path, before_tags, after_tags, before_favorite, after_favorite \
+                     FROM organize_items WHERE batch_id = ?1 ORDER BY path",
+                )
+                .map_err(sql)?;
+            let rows = stmt
+                .query_map([batch], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                })
+                .map_err(sql)?;
+            let mut items = Vec::new();
+            for row in rows {
+                let (path, before, after, before_fav, after_fav) = row.map_err(sql)?;
+                items.push(Item {
+                    path,
+                    before_tags: read_tags(&before),
+                    after_tags: read_tags(&after),
+                    before_favorite: before_fav != 0,
+                    after_favorite: after_fav != 0,
+                });
+            }
+            items
+        };
+        let filters: Vec<(String, String)> = {
+            let mut stmt = marks
+                .conn
+                .prepare("SELECT name, created FROM organize_filters WHERE batch_id = ?1")
+                .map_err(sql)?;
+            let rows: Vec<(String, String)> = stmt
+                .query_map([batch], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(sql)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql)?;
+            rows
+        };
+        let timestamp = now_ms() as i64;
+        let mut files_changed = 0u64;
+        let mut files_skipped = 0u64;
+        let mut rewrote_xmp: Vec<String> = Vec::new();
+        let tx = marks.conn.transaction().map_err(sql)?;
+        for item in &items {
+            let current_tags = effective_tags_on(&tx, &req.space, &item.path)?;
+            let current_favorite = favorite_on(&tx, &req.space, &item.path)?;
+            if current_tags != item.after_tags || current_favorite != item.after_favorite {
+                files_skipped += 1;
+                continue;
+            }
+            let before_keys: BTreeSet<String> =
+                item.before_tags.iter().map(|t| t.to_lowercase()).collect();
+            let current_keys: BTreeSet<String> =
+                current_tags.iter().map(|t| t.to_lowercase()).collect();
+            let mut add: Vec<(String, String)> = Vec::new();
+            for name in &item.before_tags {
+                let (key, clean) = clean_tag(name)?;
+                if !current_keys.contains(&key) && !add.iter().any(|(k, _)| *k == key) {
+                    add.push((key, clean));
+                }
+            }
+            let mut remove: Vec<String> = Vec::new();
+            for name in &current_tags {
+                let (key, _) = clean_tag(name)?;
+                if !before_keys.contains(&key) && !remove.contains(&key) {
+                    remove.push(key);
+                }
+            }
+            let paths = BTreeSet::from([item.path.clone()]);
+            if !add.is_empty() || !remove.is_empty() {
+                apply_tag_change(&tx, &req.space, &paths, &add, &remove, None, timestamp)?;
+                rewrote_xmp.push(item.path.clone());
+            }
+            if current_favorite != item.before_favorite {
+                apply_favorite_change(
+                    &tx,
+                    &req.space,
+                    &paths,
+                    item.before_favorite,
+                    None,
+                    timestamp,
+                )?;
+            }
+            files_changed += 1;
+        }
+        tx.execute(
+            "UPDATE organize_batches SET undone_ms = ?1 WHERE id = ?2",
+            params![timestamp, batch],
+        )
+        .map_err(sql)?;
+        tx.commit().map_err(sql)?;
+        if !rewrote_xmp.is_empty() {
+            self.write_xmp_for_paths(&req.space, &rewrote_xmp)?;
+        }
+        let mut filters_removed = 0u64;
+        let mut filters_skipped = 0u64;
+        let current = self.settings()?.saved_filters;
+        let mut remove: Vec<String> = Vec::new();
+        for (_, created) in &filters {
+            if current
+                .iter()
+                .any(|f| serde_json::to_string(f).ok().as_deref() == Some(created.as_str()))
+            {
+                remove.push(created.clone());
+            } else {
+                filters_skipped += 1;
+            }
+        }
+        if !remove.is_empty() {
+            filters_removed = remove.len() as u64;
+            self.update_settings(|settings| {
+                settings
+                    .saved_filters
+                    .retain(|f| !remove.contains(&serde_json::to_string(f).unwrap_or_default()));
+            })?;
+        }
+        Ok(OrganizingUndone {
+            files_changed,
+            files_skipped,
+            filters_removed,
+            filters_skipped,
+        })
     }
 
     /// Rename a tag, or merge it into another tag when the new name exists.

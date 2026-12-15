@@ -58,6 +58,9 @@ export const de: Strings = {
     removeFor: (name: string) => `${name} entfernen`,
     canRead: (name: string) => `${name} kann lesen`,
     canReadHint: "Änderungen gelten sofort. Eine Sammlung, die mit dir geteilt wurde, kannst du keinem Agenten geben.",
+    organize: "Ordnen erlauben",
+    organizeHint:
+      "Ein erlaubter Agent darf Schlagwörter hinzufügen und entfernen, Favoriten markieren und Filter oder Dateien als Sammlungen sichern; Dateien ändert, verschiebt oder löscht er nie.",
     nothingToChange: "Verbinde einen Agenten, um auszuwählen, was er lesen kann.",
     noCollections: "Du hast noch keine eigenen Sammlungen.",
     lately: (name: string) => `Was ${name} zuletzt gelesen hat`,
@@ -1622,6 +1625,17 @@ export const de: Strings = {
     copied: (who: string, what: string) => `${who} ${verb(who, "hast", "hat")} ${what} kopiert`,
     turnedAway: (who: string, what: string) => `${who} ${verb(who, "wurdest", "wurde")} bei ${what} abgewiesen`,
     failed: (who: string, what: string) => `${who} ${verb(who, "konntest", "konnte")} ${what} nicht lesen`,
+    organized: (who: string, what: string) => `${who} hat ${what} organisiert`,
+    detailOrganized: (who: string, what: string, files: number) =>
+      `${who} hat in ${what} ${files === 1 ? "eine Datei" : `${num(files)} Dateien`} geändert.`,
+    detailOrganizedTags: "Schlagwörter geändert.",
+    detailOrganizedFavorites: "Favoriten geändert.",
+    detailOrganizedSaved: (name: string) => `Die Sammlung „${name}“ gesichert.`,
+    detailOrganizedOnlyMarks: "Er ändert, verschiebt und löscht keine Datei.",
+    undo: "Rückgängig",
+    undone: "Rückgängig gemacht",
+    undoResult: (changed: number, skipped: number) =>
+      `Rückgängig gemacht: ${changed === 1 ? "eine Datei" : `${num(changed)} Dateien`} wiederhergestellt${skipped > 0 ? `, ${num(skipped)} übersprungen` : ""}.`,
     times: (n: number) => `${num(n)}-mal`,
     yourData: "deine Daten",
   },

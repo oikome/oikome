@@ -20,5 +20,6 @@
 mod api;
 mod bindings;
 mod filters;
+mod organizing;
 mod plugin_catalog;
 mod tags;

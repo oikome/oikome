@@ -52,8 +52,8 @@ use axum::response::Response;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use oikome_api::{
-    Api, ApiError, AssistantChart, AssistantSaveChart, Caller, ChartSpec, ErrorCode, GetSkill,
-    ListSkills, ReadKnowledge, ReadRow, Search,
+    Api, ApiError, AssistantChart, AssistantSaveChart, Caller, ChartSpec, EditTags, ErrorCode,
+    FileKind, GetSkill, ListSkills, ReadKnowledge, ReadRow, SaveFilter, Search, SetFavorite,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -83,6 +83,11 @@ a skill's scripts are files to read, not run here. \
 For totals and trends, list_charts gives the analysis tables of your collections and their columns; \
 chart computes a chart you describe (dimensions, metrics, filters), never SQL; \
 save_chart keeps one with its table for the owner, marked as yours. \
+Where the owner allowed organizing a collection, tag_files adds or removes tags on its files, \
+set_favorite marks favorites, and save_collection saves a filter or files as a collection. \
+They change only the owner's marks, never a file's content, and the owner sees each run in \
+Activity with an Undo. list_collections names the collections you may organize and the \
+collections you saved. \
 Every search, read and chart shows up in the owner's Activity.";
 
 // JSON-RPC and MCP error codes.
@@ -608,6 +613,60 @@ fn tools() -> Value {
                 "additionalProperties": false
             },
             "annotations": read_only,
+        },
+        {
+            "name": "tag_files",
+            "title": "Tag files",
+            "description": "Add or remove tags on files of a collection the owner allowed you to organize. Changes only the owner's tags, never a file's content, name or place. Call list_collections first to see the collections and whether you may organize them. The owner sees each run in Activity and can undo it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "collection": { "type": "string" },
+                    "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Files of the collection, by their relative path." },
+                    "add": { "type": "array", "items": { "type": "string" }, "description": "Tags to add." },
+                    "remove": { "type": "array", "items": { "type": "string" }, "description": "Tags to take away." }
+                },
+                "required": ["collection", "paths"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false },
+        },
+        {
+            "name": "set_favorite",
+            "title": "Mark favorites",
+            "description": "Mark files of a collection the owner allowed you to organize as favorites, or take the mark away. The owner sees each run in Activity and can undo it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "collection": { "type": "string" },
+                    "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Files of the collection, by their relative path." },
+                    "favorite": { "type": "boolean", "description": "True to mark them, false to take the mark away." }
+                },
+                "required": ["collection", "paths", "favorite"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
+        },
+        {
+            "name": "save_collection",
+            "title": "Save a collection",
+            "description": "Save files of a collection the owner allowed you to organize as a collection of their own: keep it updated as files match its conditions, or keep only the files it has now (or the explicit paths). Nothing is copied from the files. The owner sees each run in Activity and can undo it. Save only what the owner asked for.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "collection": { "type": "string", "description": "The collection whose files the new collection draws from." },
+                    "name": { "type": "string", "description": "What the owner will see the new collection called, up to 64 characters.", "maxLength": 64 },
+                    "folder": { "type": "string", "description": "Only files in this folder." },
+                    "tags": { "type": "array", "items": { "type": "string" }, "description": "Only files that have all these tags." },
+                    "favorite": { "type": "boolean", "description": "Only favorites when true." },
+                    "kind": { "type": "string", "enum": ["image", "note", "table", "dataset", "other"], "description": "Only files of this kind." },
+                    "updated": { "type": "boolean", "description": "True: keep updated as files change. False: only the files it has now." },
+                    "paths": { "type": "array", "items": { "type": "string" }, "description": "Only these files, by relative path; with updated false only." }
+                },
+                "required": ["collection", "name", "updated"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false },
         }
     ])
 }
@@ -811,15 +870,63 @@ struct GetSkillArgs {
 #[serde(deny_unknown_fields)]
 struct NoArgs {}
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TagFilesArgs {
+    collection: String,
+    paths: Vec<String>,
+    #[serde(default)]
+    add: Vec<String>,
+    #[serde(default)]
+    remove: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetFavoriteArgs {
+    collection: String,
+    paths: Vec<String>,
+    favorite: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveCollectionArgs {
+    collection: String,
+    name: String,
+    #[serde(default)]
+    folder: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    favorite: bool,
+    #[serde(default)]
+    kind: Option<FileKind>,
+    updated: bool,
+    #[serde(default)]
+    paths: Option<Vec<String>>,
+}
+
 /// Run tool `name` as `caller`: its result, a failure the model can act on
 /// as an error result, or `None` for a tool there isn't.
 async fn call(api: &Api, caller: &Caller, name: &str, arguments: Value) -> Option<Value> {
     let done = match name {
         "list_collections" => match args::<NoArgs>(arguments) {
-            Ok(NoArgs {}) => api
+            Ok(NoArgs {}) => match api
                 .assistant_collections(caller, oikome_api::Empty {})
                 .await
-                .map(|c| structured(json!({ "collections": c }))),
+            {
+                Ok(collections) => {
+                    let saved_filters = api
+                        .assistant_saved_filters(caller)
+                        .await
+                        .unwrap_or_default();
+                    Ok(structured(
+                        json!({ "collections": collections, "savedFilters": saved_filters }),
+                    ))
+                }
+                Err(e) => Err(e),
+            },
             Err(e) => Err(e),
         },
         "search" => match args::<SearchArgs>(arguments) {
@@ -970,6 +1077,56 @@ async fn call(api: &Api, caller: &Caller, name: &str, arguments: Value) -> Optio
                 .await
                 .and_then(|rows| row_result(&collection, &table, &key, &rows.ipc))
             }
+            Err(e) => Err(e),
+        },
+        "tag_files" => match args::<TagFilesArgs>(arguments) {
+            Ok(a) => api
+                .assistant_tag_files(
+                    caller,
+                    EditTags {
+                        space: a.collection,
+                        paths: a.paths,
+                        add: a.add,
+                        remove: a.remove,
+                    },
+                )
+                .await
+                .map(|_| structured(json!({ "ok": true }))),
+            Err(e) => Err(e),
+        },
+        "set_favorite" => match args::<SetFavoriteArgs>(arguments) {
+            Ok(a) => api
+                .assistant_set_favorite(
+                    caller,
+                    SetFavorite {
+                        space: a.collection,
+                        paths: a.paths,
+                        favorite: a.favorite,
+                    },
+                )
+                .await
+                .map(|_| structured(json!({ "ok": true }))),
+            Err(e) => Err(e),
+        },
+        "save_collection" => match args::<SaveCollectionArgs>(arguments) {
+            Ok(a) => api
+                .assistant_save_collection(
+                    caller,
+                    SaveFilter {
+                        name: a.name,
+                        source: a.collection,
+                        folder: a.folder,
+                        tags: a.tags,
+                        favorite: a.favorite,
+                        kind: a.kind,
+                        updated: a.updated,
+                        paths: a.paths,
+                    },
+                )
+                .await
+                .map(|saved| {
+                    structured(json!({ "saved": { "name": saved.name, "files": saved.files } }))
+                }),
             Err(e) => Err(e),
         },
         _ => return None,
@@ -1189,7 +1346,7 @@ mod tests {
     }
 
     #[test]
-    fn only_saving_a_chart_changes_anything() {
+    fn only_saving_a_chart_and_the_organizing_tools_change_anything() {
         let names: Vec<String> = tools()
             .as_array()
             .unwrap()
@@ -1208,18 +1365,25 @@ mod tests {
                 "list_charts",
                 "chart",
                 "save_chart",
-                "get_skill"
+                "get_skill",
+                "tag_files",
+                "set_favorite",
+                "save_collection"
             ]
         );
         for tool in tools().as_array().unwrap() {
-            let writes = tool["name"] == "save_chart";
+            let writes = matches!(
+                tool["name"].as_str().unwrap(),
+                "save_chart" | "tag_files" | "set_favorite" | "save_collection"
+            );
             assert_eq!(
                 tool["annotations"]["readOnlyHint"], !writes,
                 "{}",
                 tool["name"]
             );
             assert_eq!(
-                tool["annotations"]["destructiveHint"], false,
+                tool["annotations"]["destructiveHint"],
+                tool["name"] == "tag_files",
                 "{}",
                 tool["name"]
             );

@@ -55,6 +55,9 @@ export const zhHans: Strings = {
     removeFor: (name: string) => `移除 ${name}`,
     canRead: (name: string) => `${name} 可以读取`,
     canReadHint: "更改立即生效。别人分享给你的资料库不能交给 Agent。",
+    organize: "允许整理",
+    organizeHint:
+      "获准的 Agent 可以添加和移除标签、标记收藏，并把筛选条件或文件保存为合集；它不会更改、移动或删除文件。",
     nothingToChange: "先连接一个 Agent，再选择它能读取什么。",
     noCollections: "你还没有自己的资料库。",
     lately: (name: string) => `${name} 最近读取的内容`,
@@ -1559,6 +1562,17 @@ export const zhHans: Strings = {
     copied: (who: string, what: string) => `${lead(who)}复制了 ${what}`,
     turnedAway: (who: string, what: string) => `${lead(who)}访问 ${what} 被拒绝`,
     failed: (who: string, what: string) => `${lead(who)}无法读取 ${what}`,
+    organized: (who: string, what: string) => `${lead(who)}整理了 ${what}`,
+    detailOrganized: (who: string, what: string, files: number) =>
+      `${lead(who)}在 ${what} 中改了 ${num(files)} 个文件。`,
+    detailOrganizedTags: "标签已更改。",
+    detailOrganizedFavorites: "收藏已更改。",
+    detailOrganizedSaved: (name: string) => `保存了合集“${name}”。`,
+    detailOrganizedOnlyMarks: "不会更改、移动或删除文件。",
+    undo: "撤销",
+    undone: "已撤销",
+    undoResult: (changed: number, skipped: number) =>
+      `已撤销：恢复了 ${num(changed)} 个文件${skipped > 0 ? `，跳过 ${num(skipped)} 个` : ""}。`,
     times: (n: number) => `${num(n)} 次`,
     yourData: "你的数据",
   },

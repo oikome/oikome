@@ -81,6 +81,9 @@ export const ko: Strings = {
     removeFor: (name: string) => `${name} 제거`,
     canRead: (name: string) => `${name}의 읽기 권한`,
     canReadHint: "바로 적용돼요. 나와 공유된 컬렉션은 에이전트에게 줄 수 없어요.",
+    organize: "정리 허용",
+    organizeHint:
+      "허용된 에이전트는 태그를 추가·삭제하고, 즐겨찾기를 표시하고, 필터나 파일을 컬렉션으로 저장할 수 있어요. 파일을 바꾸거나 옮기거나 삭제하지 않아요.",
     nothingToChange: "에이전트를 연결하면 읽을 수 있는 항목을 고를 수 있어요.",
     noCollections: "아직 내 컬렉션이 없어요.",
     lately: (name: string) => `${iGa(name)} 최근 읽은 항목`,
@@ -1606,6 +1609,17 @@ export const ko: Strings = {
     copied: (who: string, what: string) => `${iGa(who)} ${eulReul(what)} 복사함`,
     turnedAway: (who: string, what: string) => `${who}의 ${what} 접근이 거부됨`,
     failed: (who: string, what: string) => `${iGa(who)} ${eulReul(what)} 읽지 못함`,
+    organized: (who: string, what: string) => `${iGa(who)} ${what} 정리함`,
+    detailOrganized: (who: string, what: string, files: number) =>
+      `${iGa(who)} ${what}의 파일 ${num(files)}개를 바꿨어요.`,
+    detailOrganizedTags: "태그를 바꿨어요.",
+    detailOrganizedFavorites: "즐겨찾기를 바꿨어요.",
+    detailOrganizedSaved: (name: string) => `컬렉션 “${name}”을 저장했어요.`,
+    detailOrganizedOnlyMarks: "파일을 바꾸거나 옮기거나 삭제하지 않아요.",
+    undo: "되돌리기",
+    undone: "되돌림",
+    undoResult: (changed: number, skipped: number) =>
+      `되돌림: 파일 ${num(changed)}개 복원${skipped > 0 ? `, ${num(skipped)}개 건너뜀` : ""}.`,
     times: (n: number) => `${num(n)}번`,
     yourData: "내 데이터",
   },

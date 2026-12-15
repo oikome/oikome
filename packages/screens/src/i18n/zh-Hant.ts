@@ -52,6 +52,9 @@ export const zhHant: Strings = {
     removeFor: (name: string) => `移除 ${name}`,
     canRead: (name: string) => `${name} 可以讀取`,
     canReadHint: "變更會立即生效。別人分享給你的資料庫無法開放給 Agent。",
+    organize: "允許整理",
+    organizeHint:
+      "獲准的 Agent 可以新增和移除標籤、標記收藏，並把篩選條件或檔案儲存為合集；它不會變更、移動或刪除檔案。",
     nothingToChange: "先連結一個 Agent，再選擇它可以讀取什麼。",
     noCollections: "你還沒有自己的資料庫。",
     lately: (name: string) => `${name} 最近讀取的內容`,
@@ -1554,6 +1557,17 @@ export const zhHant: Strings = {
     copied: (who: string, what: string) => `${who} 複製了 ${what}`,
     turnedAway: (who: string, what: string) => `${who} 存取 ${what} 遭拒`,
     failed: (who: string, what: string) => `${who} 無法讀取 ${what}`,
+    organized: (who: string, what: string) => `${who} 整理了 ${what}`,
+    detailOrganized: (who: string, what: string, files: number) =>
+      `${who} 在 ${what} 中改了 ${num(files)} 個檔案。`,
+    detailOrganizedTags: "標籤已變更。",
+    detailOrganizedFavorites: "收藏已變更。",
+    detailOrganizedSaved: (name: string) => `儲存了合集「${name}」。`,
+    detailOrganizedOnlyMarks: "不會變更、移動或刪除檔案。",
+    undo: "復原",
+    undone: "已復原",
+    undoResult: (changed: number, skipped: number) =>
+      `已復原：恢復了 ${num(changed)} 個檔案${skipped > 0 ? `，略過 ${num(skipped)} 個` : ""}。`,
     times: (n: number) => `${num(n)} 次`,
     yourData: "你的資料",
   },

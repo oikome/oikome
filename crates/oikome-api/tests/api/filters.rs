@@ -97,6 +97,7 @@ fn filter(name: &str, source: &str, updated: bool) -> SaveFilter {
         favorite: false,
         kind: None,
         updated,
+        paths: None,
     }
 }
 

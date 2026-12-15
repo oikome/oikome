@@ -111,12 +111,18 @@ export const enGB: Strings = overlay(en, {
     acceptFailed: (from: string) => `Couldn't add it. Check that ${from}'s data centre is on, then try again.`,
   },
   activity: {
+    detailOrganizedFavorites: "Favourites changed.",
     setUp: (who: string) => `${who} set up this data centre`,
     detailSetUp:
       "You set up this data centre on this computer. What it keeps is in your data folder, as plain files and its own records.",
     detailKey:
       "You said the recovery key is stored somewhere safe. With it, this data centre can be brought back on a new computer.",
     detailCopy: (who: string, what: string) => `${who}'s data centre fetched the newest copy of ${what}.`,
+  },
+  assistants: {
+    organize: "Allow Organising",
+    organizeHint:
+      "An allowed agent may add and remove tags, mark favourites and save filters or files as collections; it never changes, moves or deletes a file.",
   },
   settings: {
     recoveryBody:

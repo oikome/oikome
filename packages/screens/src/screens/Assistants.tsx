@@ -94,6 +94,11 @@ export function Assistants({ startConnecting = false }: { startConnecting?: bool
     if (saved) assistants.reload();
   };
 
+  const allowOrganizing = async (a: Assistant, organizing: string[]) => {
+    const saved = await grant.run(() => client.setAssistantOrganizing({ id: a.id, organizing }));
+    if (saved) assistants.reload();
+  };
+
   return (
     <>
       <ScreenHeader title={s.title} lede={s.lede}>
@@ -165,7 +170,13 @@ export function Assistants({ startConnecting = false }: { startConnecting?: bool
               />
             ) : undefined
           }
-          footnote={current && mine.length > 0 ? s.canReadHint : undefined}
+          footnote={
+            current && mine.length > 0 ? (
+              <>
+                {s.canReadHint} {s.organizeHint}
+              </>
+            ) : undefined
+          }
         >
           {!current && <Row title={s.nothingToChange} muted />}
           {current && spaces.data && mine.length === 0 && <Row title={s.noCollections} muted />}
@@ -181,19 +192,34 @@ export function Assistants({ startConnecting = false }: { startConnecting?: bool
                     </span>
                   }
                   trailing={
-                    <Switch
-                      label={`${s.canRead(current.name)}: ${space.name}`}
-                      checked={on}
-                      disabled={grant.busy}
-                      onChange={(next) =>
-                        void give(
-                          current,
-                          next
-                            ? [...current.collections, space.name]
-                            : current.collections.filter((c) => c !== space.name),
-                        )
-                      }
-                    />
+                    <span className="screen-assistant-switches">
+                      <Switch
+                        label={`${s.canRead(current.name)}: ${space.name}`}
+                        checked={on}
+                        disabled={grant.busy}
+                        onChange={(next) =>
+                          void give(
+                            current,
+                            next
+                              ? [...current.collections, space.name]
+                              : current.collections.filter((c) => c !== space.name),
+                          )
+                        }
+                      />
+                      <Switch
+                        label={`${s.organize}: ${space.name}`}
+                        checked={on && current.organizing.includes(space.name)}
+                        disabled={!on || grant.busy}
+                        onChange={(next) =>
+                          void allowOrganizing(
+                            current,
+                            next
+                              ? [...current.organizing, space.name]
+                              : current.organizing.filter((c) => c !== space.name),
+                          )
+                        }
+                      />
+                    </span>
                   }
                 />
               );

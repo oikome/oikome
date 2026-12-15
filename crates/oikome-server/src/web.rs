@@ -58,18 +58,19 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use oikome_api::{
     AcceptInvite, AddInPlaceFiles, AddInPlaceFolder, AnalysisTableRef, AnalyzeDataset, Api,
-    ApiError, AssistantCollections, AssistantRef, BackupPlaceRef, BackupSettings, BorrowedJobsOf,
-    BorrowedRef, BuildAnalysis, Caller, ConnectAssistant, ContactInput, ConvertSource,
-    CountReadsByOthers, DailyTotalsOf, DefaultStorage, DevicePairingRef, DidRef, EditTags, Empty,
-    ErrorCode, FilterRef, FolderRef, HomeCards, ImportFiles, InstallAssistant, InstallPlugin,
-    InviteCode, InviteRef, ListAccess, ListInvites, ListShares, NewDevicePairing, NewNotionSource,
-    NewPublicShare, NewSource, NewSpace, NewStorage, NodeName, NotionSearch, PauseSource,
-    PluginCollections, PluginFolder, PluginRead, PluginRef, PublicAuthRequest,
-    PublicAuthVerification, PublicFileRef, PublicQuery, PublicShareRef, ReadFileRows, ReadRow,
-    ReadRows, RenameTag, RestoreBackup, Rows, RunSql, SaveFilter, Search, SetAnalysisField,
-    SetAnalysisType, SetFavorite, SetLending, SetPluginNetwork, SetSourceEvery, ShareRef,
-    ShareSpace, SourceRef, SpaceRef, SqlResult, StorageRef, TagName, UpdateFilter,
-    UpdateNotionSource, UseBorrowed, XmpSidecars, PLUGIN_SDK,
+    ApiError, AssistantCollections, AssistantOrganizing, AssistantRef, BackupPlaceRef,
+    BackupSettings, BorrowedJobsOf, BorrowedRef, BuildAnalysis, Caller, ConnectAssistant,
+    ContactInput, ConvertSource, CountReadsByOthers, DailyTotalsOf, DefaultStorage,
+    DevicePairingRef, DidRef, EditTags, Empty, ErrorCode, FilterRef, FolderRef, HomeCards,
+    ImportFiles, InstallAssistant, InstallPlugin, InviteCode, InviteRef, ListAccess, ListInvites,
+    ListShares, NewDevicePairing, NewNotionSource, NewPublicShare, NewSource, NewSpace, NewStorage,
+    NodeName, NotionSearch, PauseSource, PluginCollections, PluginFolder, PluginRead, PluginRef,
+    PublicAuthRequest, PublicAuthVerification, PublicFileRef, PublicQuery, PublicShareRef,
+    ReadFileRows, ReadRow, ReadRows, RenameTag, RestoreBackup, Rows, RunSql, SaveFilter, Search,
+    SetAnalysisField, SetAnalysisType, SetFavorite, SetLending, SetPluginNetwork, SetSourceEvery,
+    ShareRef, ShareSpace, SourceRef, SpaceRef, SqlResult, StorageRef, TagName,
+    UndoAssistantOrganizing, UpdateFilter, UpdateNotionSource, UseBorrowed, XmpSidecars,
+    PLUGIN_SDK,
 };
 use oikome_api::{
     AnalysisChart, AnalysisValues, AnalysisViewRef, RemoveAnalysisView, SaveAnalysisView,
@@ -626,6 +627,12 @@ impl WebState {
             "install_assistant" => json_op!(install_assistant, InstallAssistant),
             "set_assistant_collections" => {
                 json_op!(set_assistant_collections, AssistantCollections)
+            }
+            "set_assistant_organizing" => {
+                json_op!(set_assistant_organizing, AssistantOrganizing)
+            }
+            "undo_assistant_organizing" => {
+                json_op!(undo_assistant_organizing, UndoAssistantOrganizing)
             }
             "end_assistant_access" => json_op!(end_assistant_access, AssistantRef),
             "remove_assistant" => json_op!(remove_assistant, AssistantRef),

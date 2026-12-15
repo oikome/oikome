@@ -44,9 +44,12 @@ import type {
   Assistant,
   AssistantCollections,
   AssistantConnected,
+  AssistantOrganizing,
   AssistantRef,
   ConnectAssistant,
   InstallAssistant,
+  OrganizingUndone,
+  UndoAssistantOrganizing,
   Borrowed,
   BorrowedJobs,
   FileItem,
@@ -445,6 +448,9 @@ export interface NodeClient {
   connectAssistant(request: ConnectAssistant): Promise<AssistantConnected>;
   installAssistant(request: InstallAssistant): Promise<Empty>;
   setAssistantCollections(request: AssistantCollections): Promise<Assistant>;
+  /** Allow or stop an assistant organizing collections it may read. */
+  setAssistantOrganizing(request: AssistantOrganizing): Promise<Assistant>;
+  undoAssistantOrganizing(request: UndoAssistantOrganizing): Promise<OrganizingUndone>;
   endAssistantAccess(request: AssistantRef): Promise<Assistant>;
   removeAssistant(request: AssistantRef): Promise<Assistant[]>;
 }
@@ -1212,6 +1218,14 @@ export class HttpClient implements NodeClient {
 
   setAssistantCollections(request: AssistantCollections): Promise<Assistant> {
     return this.#json("set_assistant_collections", request);
+  }
+
+  setAssistantOrganizing(request: AssistantOrganizing): Promise<Assistant> {
+    return this.#json("set_assistant_organizing", request);
+  }
+
+  undoAssistantOrganizing(request: UndoAssistantOrganizing): Promise<OrganizingUndone> {
+    return this.#json("undo_assistant_organizing", request);
   }
 
   endAssistantAccess(request: AssistantRef): Promise<Assistant> {

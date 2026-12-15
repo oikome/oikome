@@ -1795,6 +1795,43 @@ export type TagPage = { tag: TagSummary, files: Array<TaggedFile>, };
 export type XmpSidecars = { enabled: boolean, };
 
 /**
+ * `save_filter`: save a collection's current filter as its own collection.
+ */
+export type SaveFilter = { name: string, source: string, folder?: string, tags: Array<string>, favorite: boolean, kind?: FileKind,
+/**
+ * True: Keep Updated. False: Only These Files.
+ */
+updated: boolean, };
+
+/**
+ * `update_filter`: change the conditions of a saved filter.
+ */
+export type UpdateFilter = { name: string, tags: Array<string>, favorite: boolean, kind: FileKind | null,
+/**
+ * True: Keep Updated. False: Only These Files.
+ */
+updated: boolean, };
+
+/**
+ * A saved filter collection, as the collections page lists it.
+ */
+export type SavedFilter = { name: string, source: string, folder: string | null, tags: Array<string>, favorite: boolean, kind: FileKind | null, updated: boolean,
+/**
+ * Files that match now (Keep Updated) or were fixed at save (Only These Files).
+ */
+files: number, createdAtMs: number, };
+
+/**
+ * `delete_filter`, `list_filter_files`: the saved filter's name.
+ */
+export type FilterRef = { name: string, };
+
+/**
+ * `list_filter_files`: a saved filter and the files it holds now.
+ */
+export type FilterPage = { filter: SavedFilter, files: Array<TaggedFile>, };
+
+/**
  * `save_to`: one deliberate, fixed copy of a collection or selected files.
  */
 export type SaveTo = { source: string,

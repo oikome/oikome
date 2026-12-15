@@ -61,6 +61,11 @@ import type {
   TagSummary,
   ViewInPlace,
   XmpSidecars,
+  FilterPage,
+  FilterRef,
+  SaveFilter,
+  UpdateFilter,
+  SavedFilter,
   BorrowedJobsOf,
   BorrowedRef,
   Contact,
@@ -396,6 +401,12 @@ export interface NodeClient {
   /** Whether tags are written to RAW files' Lightroom sidecars. */
   xmpSidecars(): Promise<XmpSidecars>;
   setXmpSidecars(request: XmpSidecars): Promise<XmpSidecars>;
+  /** Save a collection's current filter as its own collection. */
+  saveFilter(request: SaveFilter): Promise<SavedFilter>;
+  updateFilter(request: UpdateFilter): Promise<SavedFilter>;
+  listFilters(): Promise<SavedFilter[]>;
+  listFilterFiles(request: FilterRef): Promise<FilterPage>;
+  deleteFilter(request: FilterRef): Promise<Empty>;
   /** One file of a collection viewed in place, with all of a note's text. */
   readFile(request: FileRef): Promise<FileItem>;
   /** Save local Markdown or plain text to its source or a copy, with version checks. */
@@ -1084,6 +1095,26 @@ export class HttpClient implements NodeClient {
 
   setXmpSidecars(request: XmpSidecars): Promise<XmpSidecars> {
     return this.#json("set_xmp_sidecars", request);
+  }
+
+  saveFilter(request: SaveFilter): Promise<SavedFilter> {
+    return this.#json("save_filter", request);
+  }
+
+  updateFilter(request: UpdateFilter): Promise<SavedFilter> {
+    return this.#json("update_filter", request);
+  }
+
+  listFilters(): Promise<SavedFilter[]> {
+    return this.#json("list_filters", {});
+  }
+
+  listFilterFiles(request: FilterRef): Promise<FilterPage> {
+    return this.#json("list_filter_files", request);
+  }
+
+  deleteFilter(request: FilterRef): Promise<Empty> {
+    return this.#json("delete_filter", request);
   }
 
   readFile(request: FileRef): Promise<FileItem> {

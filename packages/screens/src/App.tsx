@@ -32,6 +32,7 @@ import { SourceDetail } from "./screens/SourceDetail";
 import { placeName, Sources } from "./screens/Sources";
 import { Collection } from "./screens/Collection";
 import { Collections } from "./screens/Collections";
+import { FilterPage } from "./screens/FilterPage";
 import { TagPage } from "./screens/TagPage";
 import { Home } from "./screens/Home";
 import { Onboarding } from "./screens/Onboarding";
@@ -145,6 +146,7 @@ function Root({ phone }: { phone?: PhonePlatform }) {
   // A See All page of Browse: /plugins/oikome, /plugins/popular, /plugins/new.
   const pluginGroup = GROUP_KEYS.find((key) => path === `/plugins/${key}`);
   const tagName = tagOfPath(path);
+  const filterName = filterOfPath(path);
   const section = phone && path === "/this-phone"
     ? { to: "/this-phone", label: strings.mobile.thisPhone, icon: "computer" as IconName }
     : sectionOf(path);
@@ -161,6 +163,8 @@ function Root({ phone }: { phone?: PhonePlatform }) {
     screen = <Collections startCreating={query.get("new") === "1"} />;
   } else if (tagName !== undefined) {
     screen = <TagPage key={tagName} name={tagName} />;
+  } else if (filterName !== undefined) {
+    screen = <FilterPage key={filterName} name={filterName} />;
   } else if (path.startsWith("/collections/")) {
     let name = path.slice("/collections/".length);
     try {
@@ -231,6 +235,8 @@ function Root({ phone }: { phone?: PhonePlatform }) {
     ? groupTitle(pluginGroup)
     : tagName !== undefined
     ? tagName
+    : filterName !== undefined
+    ? filterName
     : path.startsWith("/collections/")
     ? decodeSafe(path.slice("/collections/".length))
     : path.startsWith("/sources/")
@@ -260,6 +266,12 @@ function decodeSafe(text: string): string {
 /** The tag named by a path, when this is a tag page. */
 function tagOfPath(path: string): string | undefined {
   const prefix = "/collections/tags/";
+  return path.startsWith(prefix) ? decodeSafe(path.slice(prefix.length)) : undefined;
+}
+
+/** The saved filter named by a path, when this is a filter page. */
+function filterOfPath(path: string): string | undefined {
+  const prefix = "/collections/filters/";
   return path.startsWith(prefix) ? decodeSafe(path.slice(prefix.length)) : undefined;
 }
 
@@ -465,7 +477,7 @@ function Shell({
     : undefined;
   // A folder viewed in place is called by the folder's own name, as on its page.
   const collection =
-    tagOfPath(path) === undefined && path.startsWith("/collections/")
+    tagOfPath(path) === undefined && filterOfPath(path) === undefined && path.startsWith("/collections/")
       ? spaces.data?.find((x) => x.name === sub)
       : undefined;
   const subLabel = source

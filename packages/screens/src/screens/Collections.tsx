@@ -35,6 +35,7 @@ import { strings } from "../strings";
 import { AddFiles } from "../import";
 import { ManageTagsDialog } from "../tag-dialogs";
 import { tagPath } from "../tags";
+import { filterPath, filterSummary } from "../filters";
 
 const s = strings.collections;
 /** The node's rule for a name: ASCII letters, digits, _ and -, not led by a digit, 1 to 64. */
@@ -62,6 +63,7 @@ export function Collections({ startCreating = false }: { startCreating?: boolean
   const shares = useLoad(() => client.listShares(), []);
   const storages = useLoad(() => client.listStorages(), []);
   const tags = useLoad(() => client.listTags(), []);
+  const filters = useLoad(() => client.listFilters(), []);
   const [creating, setCreating] = useState(startCreating);
   const [importing, setImporting] = useState(false);
   const [managingTags, setManagingTags] = useState(false);
@@ -300,6 +302,43 @@ export function Collections({ startCreating = false }: { startCreating?: boolean
               ))}
             </div>
           )}
+        </section>
+      )}
+      {filters.error && <ErrorText>{filters.error}</ErrorText>}
+      {filters.data && filters.data.length > 0 && (
+        <section className="screen-section" aria-labelledby="saved-filters">
+          <h2 id="saved-filters" className="oik-label screen-section__title">
+            {strings.filters.title}
+          </h2>
+          <div className="screen-covers">
+            {filters.data.map((filter) => (
+              <Link
+                key={filter.name}
+                to={filterPath(filter.name)}
+                className="screen-cover screen-filter-cover"
+              >
+                <span className="screen-cover__frame">
+                  <span className="screen-cover__art screen-cover__art--plain">
+                    <Icon name="sliders" />
+                  </span>
+                  <span className="screen-cover__chip">
+                    <Icon name="sliders" />
+                    {strings.filters.badge}
+                  </span>
+                </span>
+                <span className="screen-cover__caption">
+                  <span className="screen-cover__line">
+                    <span className="screen-cover__name" translate="no">
+                      <span className="screen-cover__title">{filter.name}</span>
+                    </span>
+                  </span>
+                  <span className="screen-cover__meta">
+                    {strings.collections.folderFiles(filter.files)} · {filterSummary(filter)}
+                  </span>
+                </span>
+              </Link>
+            ))}
+          </div>
         </section>
       )}
       {empty && (

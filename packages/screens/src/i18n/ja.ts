@@ -832,6 +832,32 @@ export const ja: Strings = {
     clearSelection: "選択を解除",
   },
 
+  filters: {
+    title: "保存したフィルター",
+    badge: "フィルター",
+    from: "取得元",
+    folder: (folder: string) => `フォルダー: ${folder}`,
+    tag: (tag: string) => `タグ: #${tag}`,
+    favorites: "お気に入り",
+    saveAs: "コレクションとして保存…",
+    saveTitle: "コレクションとして保存",
+    edit: "条件を編集",
+    nameLabel: "コレクション名",
+    nameRule: "制御文字を含めず、1〜64 文字で入力してください。",
+    modeLabel: "このフィルターへの追従方法",
+    keepUpdated: "常に更新",
+    keepUpdatedBody: "ファイルが変わると、このフィルターに従ってコレクションも更新されます。",
+    onlyTheseFiles: "今のファイルだけ",
+    onlyTheseFilesBody: "現在の条件に一致するファイルをコレクションに残します。",
+    fixedFilesBody:
+      "このコレクションは現在のファイルをそのまま保持します。ここで条件を変更してもファイルは追加・削除されません。",
+    nothingCopied: (files: number) => `${files} 件のファイル。何もコピーされません。`,
+    delete: "フィルターを削除",
+    deleteTitle: (name: string) => `フィルター「${name}」を削除しますか？`,
+    deleteBody: "ファイルはそのまま残ります。",
+    noFiles: "このフィルターに一致するファイルはありません。",
+  },
+
   palette: {
     title: "検索",
     open_: "すべてを検索",

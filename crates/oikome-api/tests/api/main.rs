@@ -19,5 +19,6 @@
 
 mod api;
 mod bindings;
+mod filters;
 mod plugin_catalog;
 mod tags;

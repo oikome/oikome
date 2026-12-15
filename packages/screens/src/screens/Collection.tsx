@@ -69,6 +69,8 @@ import { placeOf, storageLabel } from "./Collections";
 import { placePath } from "./Place";
 import { EditTagsDialog } from "../tag-dialogs";
 import { FavoriteMark, TagChips } from "../tags";
+import { SaveFilterDialog } from "../filter-dialogs";
+import { filterPath } from "../filters";
 
 const s = strings.collections;
 const tg = strings.tags;
@@ -904,6 +906,7 @@ function FolderContents({
   const [layout, setLayout] = useLayout("folder");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editingTags, setEditingTags] = useState(false);
+  const [savingFilter, setSavingFilter] = useState(false);
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -1155,6 +1158,17 @@ function FolderContents({
           footer={
             <>
               <Button onClick={clearFilters}>{tg.clearFilters}</Button>
+              {activeFilters > 0 && listing.data && !listing.loading && (
+                <Button
+                  icon="plus"
+                  onClick={() => {
+                    setFilterOpen(false);
+                    setSavingFilter(true);
+                  }}
+                >
+                  {strings.filters.saveAs}
+                </Button>
+              )}
               <Button variant="primary" type="submit">
                 {strings.common.done}
               </Button>
@@ -1377,6 +1391,20 @@ function FolderContents({
           onSaved={() => {
             listing.reload();
             allTags.reload();
+          }}
+        />
+      )}
+      {savingFilter && listing.data && (
+        <SaveFilterDialog
+          source={space.name}
+          folder={folder}
+          tags={tagFilter}
+          favorite={favoriteOnly}
+          count={Number(listing.data.total)}
+          onClose={() => setSavingFilter(false)}
+          onSaved={(saved) => {
+            setSavingFilter(false);
+            navigate(filterPath(saved.name));
           }}
         />
       )}

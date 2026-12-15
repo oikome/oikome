@@ -3952,3 +3952,152 @@ test("Notion network access is confirmed, paused and revoked through the app", a
   await api("remove_source", { source: added.name });
   await api("drop_space", { space: "notion-network-test" }).catch(() => {});
 });
+
+test("saved filters follow changing tags or keep only the files they were saved with", async () => {
+  const tag = "cover-story";
+  const keep = "getting-started · cover-story";
+  const fixed = "getting-started · cover-story fixed";
+  const welcomePath = "1 Welcome.md";
+  const otherPath = "2 Your files.md";
+  const welcome = page.locator("a.screen-ftile", { hasText: "1 Welcome.md" });
+  const other = page.locator("a.screen-ftile", { hasText: "2 Your files.md" });
+  const cardFor = (name) =>
+    page
+      .locator("a.screen-filter-cover")
+      .filter({ has: page.getByText(name, { exact: true }) });
+  const applyFilter = async () => {
+    await page.locator(".screen-folder-bar").getByRole("button", { name: "Filter", exact: true }).click();
+    const filter = page.getByRole("dialog", { name: "Filter files" });
+    await filter.getByRole("checkbox", { name: `#${tag}` }).check();
+    await filter.getByRole("checkbox", { name: "Favorites only" }).check();
+    await filter.getByRole("button", { name: "Done" }).click();
+  };
+
+  try {
+    await api("edit_tags", {
+      space: "getting-started",
+      paths: [welcomePath, otherPath],
+      add: [tag],
+      remove: [],
+    });
+    await api("set_favorite", { space: "getting-started", paths: [welcomePath], favorite: true });
+
+    await page.goto(`${base}/collections/getting-started`);
+    await applyFilter();
+    await expect(welcome).toBeVisible();
+    await expect(other).toHaveCount(0);
+    await page.locator(".screen-folder-bar").getByRole("button", { name: "Filter (2)" }).click();
+    await page.getByRole("dialog", { name: "Filter files" }).getByRole("button", { name: /Save as Collection/ }).click();
+
+    let dialog = page.getByRole("dialog", { name: "Save as Collection" });
+    await expect(dialog.getByLabel("Collection name")).toHaveValue(keep);
+    await expect(dialog.getByRole("radio", { name: /Keep Updated/ })).toBeChecked();
+    await expect(dialog).toContainText("1 file. Nothing is copied.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("heading", { name: keep, level: 1 })).toBeVisible();
+    await expect(welcome).toBeVisible();
+    await expect(other).toHaveCount(0);
+    await expect(page.locator(".screen-lede")).toContainText(
+      "From getting-started · Tag: #cover-story · Favorites · Keep Updated",
+    );
+    await page.reload();
+    await expect(page.getByRole("heading", { name: keep, level: 1 })).toBeVisible();
+
+    await page.goto(`${base}/collections`);
+    await expect(page.getByRole("heading", { name: "Saved filters", exact: true })).toBeVisible();
+    let card = cardFor(keep);
+    await expect(card).toContainText("Filter");
+    await expect(card).toContainText("1 file");
+    await expect(card).toContainText("From getting-started · Tag: #cover-story · Favorites · Keep Updated");
+    await card.click();
+    await expect(page.getByRole("heading", { name: keep, level: 1 })).toBeVisible();
+
+    await page.goto(`${base}/collections/getting-started`);
+    await applyFilter();
+    await page.locator(".screen-folder-bar").getByRole("button", { name: "Filter (2)" }).click();
+    await page.getByRole("dialog", { name: "Filter files" }).getByRole("button", { name: /Save as Collection/ }).click();
+    dialog = page.getByRole("dialog", { name: "Save as Collection" });
+    await dialog.getByLabel("Collection name").fill(fixed);
+    await dialog.getByRole("radio", { name: /Only These Files/ }).check();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("heading", { name: fixed, level: 1 })).toBeVisible();
+    await expect(welcome).toBeVisible();
+
+    await api("edit_tags", {
+      space: "getting-started",
+      paths: [welcomePath],
+      add: [],
+      remove: [tag],
+    });
+    await page.locator("a.screen-home-back").click();
+    await expect(page).toHaveURL(`${base}/collections`);
+    await expect(cardFor(keep)).toContainText("0 files");
+    await expect(cardFor(fixed)).toContainText("1 file");
+    await cardFor(fixed).click();
+    await expect(page.getByRole("heading", { name: fixed, level: 1 })).toBeVisible();
+    await expect(welcome).toBeVisible();
+    await page.locator("a.screen-home-back").click();
+    await expect(page).toHaveURL(`${base}/collections`);
+    await cardFor(keep).click();
+    await expect(page.getByText("No files match this filter.")).toBeVisible();
+    await page.getByRole("button", { name: "Edit conditions", exact: true }).click();
+    const edit = page.getByRole("dialog", { name: "Edit conditions" });
+    await expect(edit.getByLabel("Collection name")).toHaveValue(keep);
+    await expect(edit.getByLabel("Collection name")).toHaveAttribute("readonly", "");
+    await expect(edit.getByRole("checkbox", { name: `#${tag}` })).toBeChecked();
+    await expect(edit.getByRole("checkbox", { name: "Favorites only" })).toBeChecked();
+    await expect(edit.getByRole("radio", { name: /Keep Updated/ })).toBeChecked();
+    await edit.getByRole("checkbox", { name: `#${tag}` }).uncheck();
+    await edit.getByLabel("Add a tag").fill("edited-story");
+    await edit.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(edit.getByRole("checkbox", { name: "#edited-story" })).toBeChecked();
+    await edit.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("No files match this filter.")).toBeVisible();
+    await expect(page.locator(".screen-lede")).toContainText(
+      "From getting-started · Tag: #edited-story · Favorites · Keep Updated",
+    );
+    await api("edit_tags", {
+      space: "getting-started",
+      paths: [welcomePath],
+      add: ["edited-story"],
+      remove: [],
+    });
+    await page.reload();
+    await expect(welcome).toBeVisible();
+    await expect(page.locator(".screen-lede")).toContainText("1 file");
+    await page.getByRole("button", { name: "Delete filter", exact: true }).click();
+    const confirmation = page.getByRole("dialog", { name: /Delete filter/ });
+    await confirmation.getByRole("button", { name: "Delete filter", exact: true }).click();
+    await expect(page).toHaveURL(`${base}/collections`);
+    await expect(cardFor(keep)).toHaveCount(0);
+
+    await cardFor(fixed).click();
+    await expect(welcome).toBeVisible();
+    await page.getByRole("button", { name: "Edit conditions", exact: true }).click();
+    const fixedEdit = page.getByRole("dialog", { name: "Edit conditions" });
+    await expect(fixedEdit.getByRole("radio", { name: /Only These Files/ })).toBeChecked();
+    await expect(fixedEdit).toContainText("This collection keeps its existing files, unchanged.");
+    await fixedEdit.getByRole("checkbox", { name: `#${tag}` }).uncheck();
+    await fixedEdit.getByRole("checkbox", { name: "Favorites only" }).uncheck();
+    await fixedEdit.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("heading", { name: fixed, level: 1 })).toBeVisible();
+    await expect(page.locator(".screen-lede")).toContainText(
+      "From getting-started · Only These Files · 1 file",
+    );
+    await expect(welcome).toBeVisible();
+    await expect(other).toHaveCount(0);
+    await page.getByRole("button", { name: "Delete filter", exact: true }).click();
+    await page.getByRole("dialog", { name: /Delete filter/ }).getByRole("button", { name: "Delete filter", exact: true }).click();
+    await expect(page).toHaveURL(`${base}/collections`);
+    await expect(page.getByRole("heading", { name: "Saved filters", exact: true })).toHaveCount(0);
+  } finally {
+    await api("set_favorite", { space: "getting-started", paths: [welcomePath], favorite: false }).catch(() => {});
+    await api("edit_tags", {
+      space: "getting-started",
+      paths: [welcomePath, otherPath],
+      add: [],
+      remove: [tag, "edited-story"],
+    }).catch(() => {});
+    for (const name of [keep, fixed]) await api("delete_filter", { name }).catch(() => {});
+  }
+});

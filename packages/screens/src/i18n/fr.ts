@@ -878,6 +878,33 @@ export const fr: Strings = {
     clearSelection: "Effacer la sélection",
   },
 
+  filters: {
+    title: "Filtres enregistrés",
+    badge: "Filtre",
+    from: "Depuis",
+    folder: (folder: string) => `Dossier : ${folder}`,
+    tag: (tag: string) => `Tag : #${tag}`,
+    favorites: "Favoris",
+    saveAs: "Enregistrer comme collection…",
+    saveTitle: "Enregistrer comme collection",
+    edit: "Modifier les conditions",
+    nameLabel: "Nom de la collection",
+    nameRule: "Utilisez 1 à 64 caractères, sans caractères de contrôle.",
+    modeLabel: "Comment la collection doit-elle suivre ce filtre ?",
+    keepUpdated: "Toujours à jour",
+    keepUpdatedBody: "La collection suit ce filtre à mesure que les fichiers changent.",
+    onlyTheseFiles: "Seulement ces fichiers",
+    onlyTheseFilesBody: "La collection conserve les fichiers qui correspondent maintenant.",
+    fixedFilesBody:
+      "Cette collection conserve ses fichiers existants, tels quels. Modifier les conditions ici n’ajoute ni ne retire de fichier.",
+    nothingCopied: (files: number) =>
+      `${files} ${files === 1 ? "fichier" : "fichiers"}. Rien n’est copié.`,
+    delete: "Supprimer le filtre",
+    deleteTitle: (name: string) => `Supprimer le filtre « ${name} » ?`,
+    deleteBody: "Les fichiers restent où ils sont.",
+    noFiles: "Aucun fichier ne correspond à ce filtre.",
+  },
+
   palette: {
     title: "Rechercher",
     open_: "Tout rechercher",

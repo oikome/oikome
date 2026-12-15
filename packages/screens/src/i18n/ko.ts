@@ -857,6 +857,32 @@ export const ko: Strings = {
     clearSelection: "선택 해제",
   },
 
+  filters: {
+    title: "저장된 필터",
+    badge: "필터",
+    from: "출처",
+    folder: (folder: string) => `폴더: ${folder}`,
+    tag: (tag: string) => `태그: #${tag}`,
+    favorites: "즐겨찾기",
+    saveAs: "컬렉션으로 저장…",
+    saveTitle: "컬렉션으로 저장",
+    edit: "조건 편집",
+    nameLabel: "컬렉션 이름",
+    nameRule: "제어 문자 없이 1~64자를 입력하세요.",
+    modeLabel: "컬렉션이 이 필터를 따르는 방식",
+    keepUpdated: "계속 업데이트",
+    keepUpdatedBody: "파일이 바뀌면 컬렉션도 이 필터를 따라 업데이트됩니다.",
+    onlyTheseFiles: "이 파일만",
+    onlyTheseFilesBody: "지금 조건에 맞는 파일을 컬렉션에 유지합니다.",
+    fixedFilesBody:
+      "이 컬렉션은 기존 파일을 그대로 유지합니다. 여기서 조건을 바꿔도 파일이 추가되거나 제거되지 않습니다.",
+    nothingCopied: (files: number) => `${files}개 파일. 아무것도 복사되지 않습니다.`,
+    delete: "필터 삭제",
+    deleteTitle: (name: string) => `필터 “${name}”(을)를 삭제할까요?`,
+    deleteBody: "파일은 그대로 남습니다.",
+    noFiles: "이 필터와 일치하는 파일이 없습니다.",
+  },
+
   palette: {
     title: "검색",
     open_: "전체 검색",

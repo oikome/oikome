@@ -546,6 +546,7 @@ export function TextField({
   mono,
   autoFocus,
   selectOnFocus,
+  readOnly,
   type = "text",
 }: FieldProps & {
   /** The field's name; fields here are never credentials, so autofill is off. */
@@ -557,6 +558,8 @@ export function TextField({
   autoFocus?: boolean;
   /** Select a suggested value on focus, so typing replaces it. */
   selectOnFocus?: boolean;
+  /** Shows the value without letting it be changed here. */
+  readOnly?: boolean;
   /** `password` hides what is typed (and lets password managers fill it). */
   type?: "text" | "password" | "url";
 }) {
@@ -573,6 +576,7 @@ export function TextField({
         autoComplete={type === "password" ? "current-password" : "off"}
         className={cx("oik-input", mono && "oik-input--mono")}
         value={value}
+        readOnly={readOnly}
         placeholder={placeholder}
         autoFocus={autoFocus}
         onFocus={selectOnFocus ? (e) => e.currentTarget.select() : undefined}

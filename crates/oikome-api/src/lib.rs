@@ -40,6 +40,7 @@ mod editing;
 pub mod error;
 mod examples;
 mod file_analysis;
+mod filters;
 mod google;
 mod groups;
 mod home_pins;
@@ -143,6 +144,9 @@ struct NodeSettings {
     /// Whether tags go into RAW XMP sidecars. None means yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     xmp_sidecars: Option<bool>,
+    /// Collections saved from filters (Keep Updated or Only These Files).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) saved_filters: Vec<filters::StoredFilter>,
     /// Collections whose source was removed, by the file or folder it read:
     /// added again, it goes back into its collection.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

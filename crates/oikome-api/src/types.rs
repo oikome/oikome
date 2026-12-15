@@ -464,6 +464,65 @@ pub struct FileRef {
     pub path: String,
 }
 
+/// `save_filter`: save a collection's current filter as its own collection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct SaveFilter {
+    pub name: String,
+    pub source: String,
+    pub folder: Option<String>,
+    pub tags: Vec<String>,
+    pub favorite: bool,
+    pub kind: Option<FileKind>,
+    /// True: Keep Updated. False: Only These Files.
+    pub updated: bool,
+}
+
+/// `update_filter`: change the conditions of a saved filter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateFilter {
+    pub name: String,
+    pub tags: Vec<String>,
+    pub favorite: bool,
+    pub kind: Option<FileKind>,
+    /// True: Keep Updated. False: Only These Files.
+    pub updated: bool,
+}
+
+/// A saved filter collection, as the collections page lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFilter {
+    pub name: String,
+    pub source: String,
+    pub folder: Option<String>,
+    pub tags: Vec<String>,
+    pub favorite: bool,
+    pub kind: Option<FileKind>,
+    pub updated: bool,
+    /// Files that match now (Keep Updated) or were fixed at save (Only These Files).
+    pub files: u64,
+    #[ts(type = "number")]
+    pub created_at_ms: u64,
+}
+
+/// `delete_filter`, `list_filter_files`: the saved filter's name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterRef {
+    pub name: String,
+}
+
+/// `list_filter_files`: a saved filter and the files it holds now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterPage {
+    pub filter: SavedFilter,
+    pub files: Vec<TaggedFile>,
+}
+
 /// One tag, and how many files and collections carry it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

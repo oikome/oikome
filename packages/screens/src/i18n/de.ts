@@ -863,6 +863,33 @@ export const de: Strings = {
     clearSelection: "Auswahl aufheben",
   },
 
+  filters: {
+    title: "Gespeicherte Filter",
+    badge: "Filter",
+    from: "Aus",
+    folder: (folder: string) => `Ordner: ${folder}`,
+    tag: (tag: string) => `Tag: #${tag}`,
+    favorites: "Favoriten",
+    saveAs: "Als Sammlung speichern…",
+    saveTitle: "Als Sammlung speichern",
+    edit: "Bedingungen bearbeiten",
+    nameLabel: "Name der Sammlung",
+    nameRule: "Verwenden Sie 1 bis 64 Zeichen ohne Steuerzeichen.",
+    modeLabel: "Wie soll die Sammlung diesem Filter folgen?",
+    keepUpdated: "Aktuell halten",
+    keepUpdatedBody: "Die Sammlung folgt diesem Filter, wenn sich Dateien ändern.",
+    onlyTheseFiles: "Nur diese Dateien",
+    onlyTheseFilesBody: "Die Sammlung behält die Dateien, die jetzt passen.",
+    fixedFilesBody:
+      "Diese Sammlung behält ihre vorhandenen Dateien unverändert. Änderungen der Bedingungen hier fügen keine Dateien hinzu und entfernen keine.",
+    nothingCopied: (files: number) =>
+      `${files} ${files === 1 ? "Datei" : "Dateien"}. Es wird nichts kopiert.`,
+    delete: "Filter löschen",
+    deleteTitle: (name: string) => `Filter „${name}“ löschen?`,
+    deleteBody: "Die Dateien bleiben, wo sie sind.",
+    noFiles: "Keine Dateien passen zu diesem Filter.",
+  },
+
   palette: {
     title: "Suche",
     open_: "Alles durchsuchen",

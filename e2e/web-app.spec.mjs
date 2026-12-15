@@ -781,6 +781,7 @@ test("⌘K searches what the collections hold, and a hit opens that one on its o
 test("files carry tags and favorites, gather on tag pages, and filters use both", async () => {
   await page.goto(`${base}/collections/getting-started`);
   const welcome = page.locator("a.screen-ftile", { hasText: "1 Welcome.md" });
+  await welcome.hover();
   await page.getByRole("checkbox", { name: "Select 1 Welcome.md" }).check();
   const selection = page.getByRole("toolbar", { name: "Actions for selected files" });
   await expect(selection).toContainText("1 file selected");

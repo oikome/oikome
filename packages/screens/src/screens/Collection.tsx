@@ -1215,7 +1215,10 @@ function FolderContents({
             </div>
           )}
           {files.length > 0 && (
-            <ul className="screen-ftiles" aria-label={s.files}>
+            <ul
+              className={selected.size > 0 ? "screen-ftiles screen-ftiles--selecting" : "screen-ftiles"}
+              aria-label={s.files}
+            >
               {entries.flatMap((entry) => {
                 if (!("file" in entry)) return [];
                 const name = entry.file.name;

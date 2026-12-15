@@ -3634,6 +3634,12 @@ a.screen-list__row:hover .screen-list__thumb {
   padding: 10px 12px;
   background: var(--raised);
 }
+/* The hover checkbox sits over the art's corner; keep a fixed inner strip
+   beside it so note and table text start clear of the box without moving. */
+.screen-ftile-item .screen-ftile__art--paper,
+.screen-ftile-item .screen-ftile__art--rows {
+  padding-left: 26px;
+}
 .screen-ftile__text {
   display: -webkit-box;
   overflow: hidden;
@@ -4058,11 +4064,30 @@ a.screen-list__row:hover .screen-list__thumb {
   z-index: 1;
   top: 8px;
   left: 8px;
-  padding: 5px 6px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--raised);
-  box-shadow: var(--sh-s);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms var(--ease);
+}
+.screen-ftile__select .oik-checkbox input {
+  width: 16px;
+  height: 16px;
+  border-width: 1px;
+  border-color: var(--stroke-hover);
+  border-radius: 4px;
+  background-color: var(--raised);
+}
+.screen-ftile__select .oik-checkbox input:checked,
+.screen-ftile__select .oik-checkbox input:indeterminate {
+  background-color: var(--ink);
+}
+.screen-ftile-item:hover .screen-ftile__select,
+.screen-ftile-item:focus-within .screen-ftile__select,
+.screen-ftiles--selecting .screen-ftile__select {
+  opacity: 1;
+  pointer-events: auto;
 }
 .screen-select-cell {
   width: 1%;

@@ -1612,7 +1612,15 @@ sort?: FileSort,
 /**
  * The other way round.
  */
-descending?: boolean, };
+descending?: boolean,
+/**
+ * Only files carrying every one of these tags.
+ */
+tags?: Array<string>,
+/**
+ * Only favorited files when true.
+ */
+favorite?: boolean, };
 
 /**
  * A folder of a collection viewed in place: the folders in it, and a page
@@ -1735,12 +1743,56 @@ thumbnail: boolean,
  * for a file Oikome does not show itself: its picture and thumbnail are
  * asked for as the file's preview.
  */
-preview: string | null, content: FileContent, };
+preview: string | null, content: FileContent,
+/**
+ * The file's tags, sorted by name. Some come from a note or a sidecar.
+ */
+tags: Array<string>, favorite: boolean, };
 
 /**
  * One file of a collection viewed in place.
  */
 export type FileRef = { space: string, path: string, };
+
+/**
+ * One tag, and how many files and collections carry it.
+ */
+export type TagSummary = { name: string, files: number, collections: number, };
+
+/**
+ * `edit_tags`: add and remove tags on some files of one collection.
+ */
+export type EditTags = { space: string, paths: Array<string>, add: Array<string>, remove: Array<string>, };
+
+/**
+ * `set_favorite`: mark files as favorites, or take that mark away.
+ */
+export type SetFavorite = { space: string, paths: Array<string>, favorite: boolean, };
+
+/**
+ * A tag's name; `delete_tag` and `list_tag_files` name one.
+ */
+export type TagName = { name: string, };
+
+/**
+ * `rename_tag`: rename a tag, or merge it into an existing one.
+ */
+export type RenameTag = { from: string, to: string, };
+
+/**
+ * A file on a tag's page, with the collection it is in.
+ */
+export type TaggedFile = { space: string, file: FileItem, };
+
+/**
+ * `list_tag_files`: the tag and every file carrying it, across collections.
+ */
+export type TagPage = { tag: TagSummary, files: Array<TaggedFile>, };
+
+/**
+ * `xmp_sidecars`: whether tags are written to RAW files' Lightroom sidecars.
+ */
+export type XmpSidecars = { enabled: boolean, };
 
 /**
  * `save_to`: one deliberate, fixed copy of a collection or selected files.

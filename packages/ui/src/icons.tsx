@@ -57,7 +57,9 @@ export type IconName =
   | "number"
   | "calendar"
   | "toggle"
-  | "sum";
+  | "sum"
+  | "tag"
+  | "heart";
 
 const PATHS: Record<IconName, ReactElement> = {
   activity: <path d="M3 12h4l3-7 4 14 3-7h4" />,
@@ -109,6 +111,13 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   sum: <path d="M17.5 5h-11l6 7-6 7h11" />,
+  tag: (
+    <>
+      <path d="M4 4.5h6.25L20 14.25 14.25 20 4.5 10.25z" />
+      <circle cx="8" cy="8" r="1.25" />
+    </>
+  ),
+  heart: <path d="M12 20.25 4.7 13.3a4.8 4.8 0 0 1 6.8-6.8L12 7l.5-.5a4.8 4.8 0 0 1 6.8 6.8z" />,
   drive: <path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.6 3.5 3.5 0 0 0 7 18.5z" />,
   folder: <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />,
   bucket: (

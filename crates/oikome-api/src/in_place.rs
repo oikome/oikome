@@ -358,6 +358,49 @@ fn item_of(entry: inplace::FileEntry, local: bool, previews: &PreviewFormats) ->
         thumbnail: entry.thumbnail,
         preview,
         content,
+        tags: Vec::new(),
+        favorite: false,
+    }
+}
+
+impl Api {
+    /// Put the owner's tags and favorite marks on a collection's files.
+    fn with_marks(&self, space: &str, listing: &mut FileListing) -> Result<(), ApiError> {
+        let marks = self.file_marks(space)?;
+        for file in &mut listing.files {
+            marks.apply(file);
+        }
+        for folder in &mut listing.folders {
+            for file in &mut folder.cover {
+                marks.apply(file);
+            }
+        }
+        Ok(())
+    }
+
+    /// Keep the files that have every wanted tag and the heart, then put
+    /// that answer in the page the caller asked for.
+    fn filter_listing(
+        &self,
+        space: &str,
+        listing: &mut FileListing,
+        tags: &[String],
+        favorite_only: bool,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(), ApiError> {
+        let marks = self.file_marks(space)?;
+        listing
+            .files
+            .retain(|file| marks.matches(&file.path, tags, favorite_only));
+        listing.total = listing.files.len() as u64;
+        listing.folders.clear();
+        listing.files = std::mem::take(&mut listing.files)
+            .into_iter()
+            .skip(usize::try_from(offset).unwrap_or(usize::MAX))
+            .take(usize::try_from(limit).unwrap_or(usize::MAX))
+            .collect();
+        Ok(())
     }
 }
 
@@ -1495,8 +1538,31 @@ impl Api {
         caller.require_read()?;
         let previews = self.preview_formats()?;
         self.refresh()?;
+        let space = req.space.clone();
+        let filter_tags = req.tags.clone().unwrap_or_default();
+        let favorite_only = req.favorite == Some(true);
+        let filtering = !filter_tags.is_empty() || favorite_only;
+        let wanted_offset = req.offset.unwrap_or(0);
+        let wanted_limit = req.limit.unwrap_or(DEFAULT_LIST).clamp(1, MAX_LIST);
         if let Some(entries) = self.saved_entries(&req.space).await? {
-            return saved_listing(entries, req, &previews);
+            let mut saved_req = req;
+            if filtering {
+                saved_req.offset = Some(0);
+                saved_req.limit = Some(MAX_LIST);
+            }
+            let mut listing = saved_listing(entries, saved_req, &previews)?;
+            self.with_marks(&space, &mut listing)?;
+            if filtering {
+                self.filter_listing(
+                    &space,
+                    &mut listing,
+                    &filter_tags,
+                    favorite_only,
+                    wanted_offset,
+                    wanted_limit,
+                )?;
+            }
+            return Ok(listing);
         }
         let location = self.in_place_of(&req.space)?;
         let place = inplace::place_of(&self.catalog, &self.engines, &location)?;
@@ -1509,8 +1575,12 @@ impl Api {
         if !folder.is_empty() && !inplace::is_path_within(folder) {
             return Err(ApiError::invalid(format!("{folder} is not a folder in it")));
         }
-        let limit = req.limit.unwrap_or(DEFAULT_LIST).clamp(1, MAX_LIST);
-        let offset = req.offset.unwrap_or(0);
+        let limit = if filtering {
+            i64::MAX as u64
+        } else {
+            wanted_limit
+        };
+        let offset = if filtering { 0 } else { wanted_offset };
         let kind = req.kind.map(|k| match k {
             FileKind::Image => inplace::IMAGE,
             FileKind::Note => inplace::NOTE,
@@ -1539,7 +1609,7 @@ impl Api {
                 limit,
             )?
         };
-        Ok(FileListing {
+        let mut listing = FileListing {
             folders: listing
                 .folders
                 .into_iter()
@@ -1555,7 +1625,21 @@ impl Api {
                 .collect(),
             files: listing.files.into_iter().map(item).collect(),
             total: listing.total,
-        })
+        };
+        let xmp_paths: Vec<String> = listing.files.iter().map(|file| file.path.clone()).collect();
+        self.sync_xmp_for_paths(&space, &xmp_paths)?;
+        self.with_marks(&space, &mut listing)?;
+        if filtering {
+            self.filter_listing(
+                &space,
+                &mut listing,
+                &filter_tags,
+                favorite_only,
+                wanted_offset,
+                wanted_limit,
+            )?;
+        }
+        Ok(listing)
     }
 
     /// One file of a collection viewed in place, with all of a note's text.
@@ -1564,7 +1648,9 @@ impl Api {
         self.refresh()?;
         let previews = self.preview_formats()?;
         if let Some((entry, _)) = self.saved_original(&req.space, &req.path).await? {
-            return Ok(item_of(entry, false, &previews));
+            let mut item = item_of(entry, false, &previews);
+            self.file_marks(&req.space)?.apply(&mut item);
+            return Ok(item);
         }
         let location = self.in_place_of(&req.space)?;
         let local = inplace::place_of(&self.catalog, &self.engines, &location)?
@@ -1584,6 +1670,8 @@ impl Api {
                 save_copy: false,
             };
         }
+        self.sync_xmp_for_paths(&req.space, std::slice::from_ref(&req.path))?;
+        self.file_marks(&req.space)?.apply(&mut item);
         Ok(item)
     }
 

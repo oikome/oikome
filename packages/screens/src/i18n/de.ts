@@ -828,6 +828,41 @@ export const de: Strings = {
     next: "Weiter",
   },
 
+  tags: {
+    title: "Tags",
+    back: "Zurück zu den Sammlungen",
+    manage: "Tags verwalten",
+    noTags: "Noch keine Tags. Versehen Sie Dateien in einer Sammlung mit Tags.",
+    counts: (files: number, collections: number) =>
+      `${files} ${files === 1 ? "Datei" : "Dateien"} · ${collections} ${collections === 1 ? "Sammlung" : "Sammlungen"}`,
+    noFiles: (name: string) => `Keine Dateien tragen „${name}“.`,
+    rename: "Umbenennen",
+    renameTitle: (name: string) => `„${name}“ umbenennen`,
+    renameName: "Tag-Name",
+    mergeNote: (name: string) =>
+      `Ein Tag namens „${name}“ existiert bereits. Beim Speichern wird dieses Tag damit zusammengeführt.`,
+    delete: "Löschen",
+    deleteTitle: (name: string) => `„${name}“ löschen?`,
+    deleteBody: (files: number) =>
+      files === 1
+        ? "Die Datei mit diesem Tag trägt es danach nicht mehr."
+        : `Die ${files} Dateien mit diesem Tag tragen es danach nicht mehr.`,
+    editTitle: (count: number) =>
+      count === 1 ? "Tags für 1 Datei bearbeiten" : `Tags für ${count} Dateien bearbeiten`,
+    addTag: "Tag hinzufügen",
+    add: "Hinzufügen",
+    favorite: "Zu Favoriten hinzufügen",
+    unfavorite: "Aus Favoriten entfernen",
+    filter: "Filtern",
+    filterTitle: "Dateien filtern",
+    favoritesOnly: "Nur Favoriten",
+    clearFilters: "Filter löschen",
+    selectFile: (name: string) => `„${name}“ auswählen`,
+    selectAll: "Alle Dateien auswählen",
+    selectionActions: "Aktionen für ausgewählte Dateien",
+    clearSelection: "Auswahl aufheben",
+  },
+
   palette: {
     title: "Suche",
     open_: "Alles durchsuchen",
@@ -1624,6 +1659,10 @@ export const de: Strings = {
     languageTitle: "Sprache",
     storageTitle: "Speicher",
     thisComputer: "Lokal",
+    xmpTitle: "RAW-XMP-Begleitdateien",
+    xmpWrite: "Tags in XMP-Begleitdateien neben RAW-Dateien schreiben",
+    xmpHelp:
+      "Lightroom liest die Schlüsselwörter aus diesen Begleitdateien. Die RAW-Datei wird nie geändert. Tags auf anderen Dateien bleiben in Oikome.",
     storageCount: (n: number) => `${num(n)} ${pl(n, { one: "Sammlung", other: "Sammlungen" })}`,
     storageKind: { disk: "Lokal", webdav: "NAS", folder: "Ordner", drive: "Cloudspeicher", s3: "RustFS", gdrive: "Google Drive", dropbox: "Dropbox" },
     encrypted: "Verschlüsselt",

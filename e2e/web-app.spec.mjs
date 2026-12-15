@@ -351,6 +351,21 @@ test("first run: name the data center and save its recovery key", async () => {
   await expect(page.locator(".screen-node__name")).toHaveText("Home");
 });
 
+test("Settings writes RAW XMP sidecars by default and saves the choice", async () => {
+  await page.goto(`${base}/settings`);
+  const sidecars = page.getByRole("region", { name: "RAW XMP sidecars" });
+  await expect(sidecars).toContainText("Tags on other files stay in Oikome.");
+  const toggle = sidecars.getByRole("switch", {
+    name: "Write tags to XMP sidecars beside RAW files",
+  });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect.poll(async () => (await api("xmp_sidecars")).enabled).toBe(false);
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+});
+
 test("the examples open as photos, notes and tables; a collection of one's own", async () => {
   // Home counts what the four folders keep: their 48 files.
   await expect(page.locator(".screen-figure", { hasText: "Things kept" }).locator(".screen-figure__value")).toHaveText("48");
@@ -761,6 +776,69 @@ test("⌘K searches what the collections hold, and a hit opens that one on its o
   await box.fill("zzqxv");
   await expect(palette.getByText("Nothing matches “zzqxv”.")).toBeVisible();
   await page.keyboard.press("Escape");
+});
+
+test("files carry tags and favorites, gather on tag pages, and filters use both", async () => {
+  await page.goto(`${base}/collections/getting-started`);
+  const welcome = page.locator("a.screen-ftile", { hasText: "1 Welcome.md" });
+  await page.getByRole("checkbox", { name: "Select 1 Welcome.md" }).check();
+  const selection = page.getByRole("toolbar", { name: "Actions for selected files" });
+  await expect(selection).toContainText("1 file selected");
+  await selection.getByRole("button", { name: "Tags", exact: true }).click();
+
+  const editor = page.getByRole("dialog", { name: "Edit tags for 1 file" });
+  await editor.getByLabel("Add a tag").fill("Trip");
+  await editor.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(editor.getByRole("checkbox", { name: "Trip" })).toBeChecked();
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(welcome).toContainText("#Trip");
+
+  await selection.getByRole("button", { name: "Favorite", exact: true }).click();
+  await expect(welcome.locator(".screen-favorite--on")).toBeVisible();
+
+  await page.locator(".screen-folder-bar").getByRole("button", { name: "Filter", exact: true }).click();
+  let filter = page.getByRole("dialog", { name: "Filter files" });
+  await filter.getByRole("checkbox", { name: "Favorites only" }).check();
+  await filter.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator(".screen-folder-bar").getByRole("button", { name: "Filter (1)" })).toBeVisible();
+  await expect(welcome).toBeVisible();
+  await expect(page.locator("a.screen-ftile", { hasText: "2 Your files.md" })).toHaveCount(0);
+  await page.locator(".screen-folder-bar").getByRole("button", { name: "Clear filters" }).click();
+
+  await page.locator(".screen-folder-bar").getByRole("button", { name: "Filter", exact: true }).click();
+  filter = page.getByRole("dialog", { name: "Filter files" });
+  await filter.getByRole("checkbox", { name: "#Trip" }).check();
+  await filter.getByRole("button", { name: "Done" }).click();
+  await expect(welcome).toBeVisible();
+  await expect(page.locator("a.screen-ftile", { hasText: "2 Your files.md" })).toHaveCount(0);
+  await page.locator(".screen-folder-bar").getByRole("button", { name: "Clear filters" }).click();
+
+  await page.goto(`${base}/collections`);
+  await expect(page.getByRole("heading", { name: "Tags", exact: true })).toBeVisible();
+  const tagCard = page.locator("a.screen-cover", { hasText: "#Trip" });
+  await expect(tagCard).toContainText("1 file · 1 collection");
+  await tagCard.click();
+  await expect(page).toHaveURL(/\/collections\/tags\/Trip$/);
+  await expect(page.getByRole("heading", { name: "#Trip" })).toBeVisible();
+  await page.locator("a.screen-ftile", { hasText: "1 Welcome.md" }).click();
+
+  const viewer = page.getByRole("dialog", { name: "1 Welcome.md" });
+  await viewer.getByRole("button", { name: "Info" }).click();
+  await expect(viewer.getByRole("link", { name: "#Trip" })).toBeVisible();
+  await viewer.getByRole("button", { name: "Remove Favorite" }).click();
+  await expect(viewer.getByRole("button", { name: "Favorite" })).toBeVisible();
+  await viewer.getByRole("button", { name: "Close" }).click();
+
+  await page.goto(`${base}/collections`);
+  await page.getByRole("button", { name: "Manage tags" }).click();
+  const manage = page.getByRole("dialog", { name: "Manage tags" });
+  const row = manage.locator(".screen-tag-manage__row", { hasText: "#Trip" });
+  await row.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("dialog", { name: /Delete “Trip”/ }).getByRole("button", { name: "Delete" }).click();
+  await expect(manage.locator(".screen-tag-manage__row", { hasText: "#Trip" })).toHaveCount(0);
+  await manage.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator("a.screen-cover", { hasText: "#Trip" })).toHaveCount(0);
 });
 
 test("a photo opens large and the arrow keys move through every file; a note opens in full with its tags", async () => {
@@ -2872,7 +2950,7 @@ test("the persistent Network entry shows the real listen address and opens Netwo
   );
   expect(settingsOrder).toEqual([
     ["Storage", "Network", "Embedding Models"],
-    ["Appearance", "File Editing Confirmations", "Data Center Details", "Recovery Key", "Backup"],
+    ["Appearance", "File Editing Confirmations", "RAW XMP sidecars", "Data Center Details", "Recovery Key", "Backup"],
   ]);
   const fullDid = (await api("node_info")).did;
   const details = page.getByRole("region", { name: "Data Center Details" });

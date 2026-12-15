@@ -831,6 +831,39 @@ export const en = {
     next: "Next",
   },
 
+  tags: {
+    title: "Tags",
+    back: "Back to Collections",
+    manage: "Manage tags",
+    noTags: "No tags yet. Add tags to files in a collection.",
+    counts: (files: number, collections: number) =>
+      `${files} ${files === 1 ? "file" : "files"} · ${collections} ${collections === 1 ? "collection" : "collections"}`,
+    noFiles: (name: string) => `No files carry “${name}”.`,
+    rename: "Rename",
+    renameTitle: (name: string) => `Rename “${name}”`,
+    renameName: "Tag name",
+    mergeNote: (name: string) => `A tag named “${name}” already exists. Saving merges this tag into it.`,
+    delete: "Delete",
+    deleteTitle: (name: string) => `Delete “${name}”?`,
+    deleteBody: (files: number) =>
+      files === 1
+        ? "The file carrying this tag will no longer have it."
+        : `The ${files} files carrying this tag will no longer have it.`,
+    editTitle: (count: number) => (count === 1 ? "Edit tags for 1 file" : `Edit tags for ${count} files`),
+    addTag: "Add a tag",
+    add: "Add",
+    favorite: "Favorite",
+    unfavorite: "Remove Favorite",
+    filter: "Filter",
+    filterTitle: "Filter files",
+    favoritesOnly: "Favorites only",
+    clearFilters: "Clear filters",
+    selectFile: (name: string) => `Select ${name}`,
+    selectAll: "Select all files",
+    selectionActions: "Actions for selected files",
+    clearSelection: "Clear selection",
+  },
+
   palette: {
     title: "Search",
     open_: "Search everything",
@@ -1631,6 +1664,10 @@ export const en = {
     languageTitle: "Language",
     storageTitle: "Storage",
     thisComputer: "Local",
+    xmpTitle: "RAW XMP sidecars",
+    xmpWrite: "Write tags to XMP sidecars beside RAW files",
+    xmpHelp:
+      "Lightroom reads keywords from these sidecars. The RAW file never changes. Tags on other files stay in Oikome.",
     storageCount: (n: number) => (n === 1 ? "1 collection" : `${n} collections`),
     storageKind: { disk: "Local", webdav: "NAS", folder: "Folder", drive: "Cloud drive", s3: "RustFS", gdrive: "Google Drive", dropbox: "Dropbox" },
     encrypted: "Encrypted",

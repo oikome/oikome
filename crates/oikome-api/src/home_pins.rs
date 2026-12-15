@@ -115,6 +115,8 @@ impl Api {
                     kind: None,
                     sort: None,
                     descending: None,
+                    tags: None,
+                    favorite: None,
                 },
             )
             .await?;

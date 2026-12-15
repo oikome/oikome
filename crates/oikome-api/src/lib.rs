@@ -47,6 +47,7 @@ mod in_place;
 mod invites;
 mod knowledge;
 mod lending;
+mod marks;
 mod network;
 mod places;
 mod plugin_catalog;
@@ -58,6 +59,7 @@ mod save;
 mod search;
 mod sources;
 pub mod types;
+mod xmp;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -138,6 +140,9 @@ struct NodeSettings {
     /// The setting up of this data center is in Activity.
     #[serde(default)]
     setup_logged: bool,
+    /// Whether tags go into RAW XMP sidecars. None means yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    xmp_sidecars: Option<bool>,
     /// Collections whose source was removed, by the file or folder it read:
     /// added again, it goes back into its collection.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

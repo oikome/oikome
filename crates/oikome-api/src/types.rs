@@ -317,6 +317,10 @@ pub struct ListFiles {
     pub sort: Option<FileSort>,
     /// The other way round.
     pub descending: Option<bool>,
+    /// Only files carrying every one of these tags.
+    pub tags: Option<Vec<String>>,
+    /// Only favorited files when true.
+    pub favorite: Option<bool>,
 }
 
 /// What a folder's files are put in order by.
@@ -447,6 +451,9 @@ pub struct FileItem {
     /// asked for as the file's preview.
     pub preview: Option<String>,
     pub content: FileContent,
+    /// The file's tags, sorted by name. Some come from a note or a sidecar.
+    pub tags: Vec<String>,
+    pub favorite: bool,
 }
 
 /// One file of a collection viewed in place.
@@ -455,6 +462,72 @@ pub struct FileItem {
 pub struct FileRef {
     pub space: String,
     pub path: String,
+}
+
+/// One tag, and how many files and collections carry it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TagSummary {
+    pub name: String,
+    pub files: u64,
+    pub collections: u64,
+}
+
+/// `edit_tags`: add and remove tags on some files of one collection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EditTags {
+    pub space: String,
+    pub paths: Vec<String>,
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+}
+
+/// `set_favorite`: mark files as favorites, or take that mark away.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SetFavorite {
+    pub space: String,
+    pub paths: Vec<String>,
+    pub favorite: bool,
+}
+
+/// A tag's name; `delete_tag` and `list_tag_files` name one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TagName {
+    pub name: String,
+}
+
+/// `rename_tag`: rename a tag, or merge it into an existing one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameTag {
+    pub from: String,
+    pub to: String,
+}
+
+/// `xmp_sidecars`: whether tags are written to RAW files' Lightroom sidecars.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct XmpSidecars {
+    pub enabled: bool,
+}
+
+/// A file on a tag's page, with the collection it is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TaggedFile {
+    pub space: String,
+    pub file: FileItem,
+}
+
+/// `list_tag_files`: the tag and every file carrying it, across collections.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TagPage {
+    pub tag: TagSummary,
+    pub files: Vec<TaggedFile>,
 }
 
 /// `save_to`: one deliberate, fixed copy of a collection or selected files.

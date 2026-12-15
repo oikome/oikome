@@ -52,8 +52,15 @@ import type {
   FileItem,
   FileListing,
   FileRef,
+  EditTags,
   ListFiles,
+  RenameTag,
+  SetFavorite,
+  TagName,
+  TagPage,
+  TagSummary,
   ViewInPlace,
+  XmpSidecars,
   BorrowedJobsOf,
   BorrowedRef,
   Contact,
@@ -374,6 +381,21 @@ export interface NodeClient {
   refreshSpace(request: SpaceRef): Promise<SpaceSummary>;
   /** One folder of a collection viewed in place, from its index. */
   listFiles(request: ListFiles): Promise<FileListing>;
+  /** All of the owner's tags and their file and collection counts. */
+  listTags(): Promise<TagSummary[]>;
+  /** Everything carrying one tag, across collections. */
+  listTagFiles(request: TagName): Promise<TagPage>;
+  /** Add and remove tags on some files of one collection. */
+  editTags(request: EditTags): Promise<Empty>;
+  /** Mark files as favorites, or take that mark away. */
+  setFavorite(request: SetFavorite): Promise<Empty>;
+  /** Rename or merge a tag. */
+  renameTag(request: RenameTag): Promise<Empty>;
+  /** Remove a tag from every file. */
+  deleteTag(request: TagName): Promise<Empty>;
+  /** Whether tags are written to RAW files' Lightroom sidecars. */
+  xmpSidecars(): Promise<XmpSidecars>;
+  setXmpSidecars(request: XmpSidecars): Promise<XmpSidecars>;
   /** One file of a collection viewed in place, with all of a note's text. */
   readFile(request: FileRef): Promise<FileItem>;
   /** Save local Markdown or plain text to its source or a copy, with version checks. */
@@ -1030,6 +1052,38 @@ export class HttpClient implements NodeClient {
 
   listFiles(request: ListFiles): Promise<FileListing> {
     return this.#json("list_files", request);
+  }
+
+  listTags(): Promise<TagSummary[]> {
+    return this.#json("list_tags", {});
+  }
+
+  listTagFiles(request: TagName): Promise<TagPage> {
+    return this.#json("list_tag_files", request);
+  }
+
+  editTags(request: EditTags): Promise<Empty> {
+    return this.#json("edit_tags", request);
+  }
+
+  setFavorite(request: SetFavorite): Promise<Empty> {
+    return this.#json("set_favorite", request);
+  }
+
+  renameTag(request: RenameTag): Promise<Empty> {
+    return this.#json("rename_tag", request);
+  }
+
+  deleteTag(request: TagName): Promise<Empty> {
+    return this.#json("delete_tag", request);
+  }
+
+  xmpSidecars(): Promise<XmpSidecars> {
+    return this.#json("xmp_sidecars", {});
+  }
+
+  setXmpSidecars(request: XmpSidecars): Promise<XmpSidecars> {
+    return this.#json("set_xmp_sidecars", request);
   }
 
   readFile(request: FileRef): Promise<FileItem> {

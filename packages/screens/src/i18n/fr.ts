@@ -843,6 +843,41 @@ export const fr: Strings = {
     next: "Suivant",
   },
 
+  tags: {
+    title: "Tags",
+    back: "Retour aux collections",
+    manage: "Gérer les tags",
+    noTags: "Aucun tag pour le moment. Ajoutez des tags à des fichiers dans une collection.",
+    counts: (files: number, collections: number) =>
+      `${files} ${files === 1 ? "fichier" : "fichiers"} · ${collections} ${collections === 1 ? "collection" : "collections"}`,
+    noFiles: (name: string) => `Aucun fichier ne porte « ${name} ».`,
+    rename: "Renommer",
+    renameTitle: (name: string) => `Renommer « ${name} »`,
+    renameName: "Nom du tag",
+    mergeNote: (name: string) =>
+      `Un tag nommé « ${name} » existe déjà. L’enregistrement fusionnera ce tag avec lui.`,
+    delete: "Supprimer",
+    deleteTitle: (name: string) => `Supprimer « ${name} » ?`,
+    deleteBody: (files: number) =>
+      files === 1
+        ? "Le fichier qui porte ce tag ne l’aura plus."
+        : `Les ${files} fichiers qui portent ce tag ne l’auront plus.`,
+    editTitle: (count: number) =>
+      count === 1 ? "Modifier les tags de 1 fichier" : `Modifier les tags de ${count} fichiers`,
+    addTag: "Ajouter un tag",
+    add: "Ajouter",
+    favorite: "Ajouter aux favoris",
+    unfavorite: "Retirer des favoris",
+    filter: "Filtrer",
+    filterTitle: "Filtrer les fichiers",
+    favoritesOnly: "Favoris uniquement",
+    clearFilters: "Effacer les filtres",
+    selectFile: (name: string) => `Sélectionner ${name}`,
+    selectAll: "Sélectionner tous les fichiers",
+    selectionActions: "Actions pour les fichiers sélectionnés",
+    clearSelection: "Effacer la sélection",
+  },
+
   palette: {
     title: "Rechercher",
     open_: "Tout rechercher",
@@ -1658,6 +1693,10 @@ export const fr: Strings = {
     languageTitle: "Langue",
     storageTitle: "Stockage",
     thisComputer: "Local",
+    xmpTitle: "Fichiers XMP annexes pour les RAW",
+    xmpWrite: "Écrire les tags dans des fichiers XMP annexes à côté des fichiers RAW",
+    xmpHelp:
+      "Lightroom lit les mots-clés dans ces fichiers annexes. Le fichier RAW n’est jamais modifié. Les tags des autres fichiers restent dans Oikome.",
     storageCount: (n: number) => `${num(n)} ${pl(n, { one: "collection", other: "collections" })}`,
     storageKind: { disk: "Local", webdav: "NAS", folder: "Dossier", drive: "Stockage cloud", s3: "RustFS", gdrive: "Google Drive", dropbox: "Dropbox" },
     encrypted: "Chiffré",

@@ -1611,6 +1611,8 @@ async fn a_new_data_center_gets_examples_once() {
         kind: Some(FileKind::Image),
         sort: None,
         descending: None,
+        tags: None,
+        favorite: None,
     };
     let top = n.api.list_files(&OWNER, list(false)).await.unwrap();
     assert_eq!(top.files.len(), 2);
@@ -4525,6 +4527,8 @@ async fn imports_stay_in_the_current_folder_and_convert_only_an_empty_collection
                 kind: None,
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await
@@ -4845,6 +4849,8 @@ async fn folders_are_viewed_in_place_and_folder_sources_become_so() {
         kind: None,
         sort: None,
         descending: None,
+        tags: None,
+        favorite: None,
     };
     let first = n.api.list_files(&OWNER, page(None, 0, 2)).await.unwrap();
     assert_eq!(first.total, 4);
@@ -4899,6 +4905,8 @@ async fn folders_are_viewed_in_place_and_folder_sources_become_so() {
                 kind: Some(FileKind::Note),
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await
@@ -5127,6 +5135,8 @@ async fn a_whole_folder_joins_an_existing_file_collection() {
                 kind: None,
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await
@@ -5230,6 +5240,8 @@ async fn a_folder_on_a_storage_joins_a_collection_by_reference() {
                 kind: None,
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await
@@ -5453,6 +5465,8 @@ async fn safe_text_editing_preserves_sources_copies_and_confirmation_boundaries(
                 kind: None,
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await
@@ -6217,6 +6231,8 @@ async fn save_to_space_keeps_original_bytes_and_portfolio() {
                 kind: None,
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await
@@ -9389,6 +9405,8 @@ async fn datasets_in_a_folder_are_analysis_tables_read_in_place() {
                 kind: None,
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await
@@ -9625,6 +9643,8 @@ async fn a_raw_file_is_shown_by_an_installed_preview_plugin_in_the_sandbox() {
                 kind: None,
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await
@@ -9932,6 +9952,8 @@ async fn real_notion_token_update_keeps_the_old_token_and_files() {
                 kind: None,
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await
@@ -9964,6 +9986,8 @@ async fn real_notion_token_update_keeps_the_old_token_and_files() {
                 kind: None,
                 sort: None,
                 descending: None,
+                tags: None,
+                favorite: None,
             },
         )
         .await

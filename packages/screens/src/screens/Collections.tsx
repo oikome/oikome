@@ -33,6 +33,8 @@ import { ScreenHeader } from "../parts";
 import { Link, navigate } from "../router";
 import { strings } from "../strings";
 import { AddFiles } from "../import";
+import { ManageTagsDialog } from "../tag-dialogs";
+import { tagPath } from "../tags";
 
 const s = strings.collections;
 /** The node's rule for a name: ASCII letters, digits, _ and -, not led by a digit, 1 to 64. */
@@ -59,8 +61,10 @@ export function Collections({ startCreating = false }: { startCreating?: boolean
   const spaces = useLoad(() => client.listSpaces(), []);
   const shares = useLoad(() => client.listShares(), []);
   const storages = useLoad(() => client.listStorages(), []);
+  const tags = useLoad(() => client.listTags(), []);
   const [creating, setCreating] = useState(startCreating);
   const [importing, setImporting] = useState(false);
+  const [managingTags, setManagingTags] = useState(false);
   useEffect(() => {
     if (startCreating) setCreating(true);
   }, [startCreating]);
@@ -186,6 +190,13 @@ export function Collections({ startCreating = false }: { startCreating?: boolean
 
       {!capabilities.readOnly && creating && <NewCollection onClose={stopCreating} onCreated={spaces.reload} />}
       {!capabilities.readOnly && importing && <AddFiles onClose={() => setImporting(false)} onAdded={() => spaces.reload()} />}
+      {!capabilities.readOnly && managingTags && (
+        <ManageTagsDialog
+          tags={tags.data ?? []}
+          onClose={() => setManagingTags(false)}
+          onChanged={tags.reload}
+        />
+      )}
 
       {spaces.data && !empty && (
         <div className="screen-toolbar screen-cols-tools">
@@ -250,6 +261,46 @@ export function Collections({ startCreating = false }: { startCreating?: boolean
             </div>
           ))}
         </div>
+      )}
+      {tags.error && <ErrorText>{tags.error}</ErrorText>}
+      {tags.data && (
+        <section className="screen-section" aria-labelledby="tags">
+          <div className="screen-section__head">
+            <h2 id="tags" className="oik-label screen-section__title">
+              {strings.tags.title}
+            </h2>
+            {tags.data.length > 0 && !capabilities.readOnly && (
+              <Button variant="quiet" onClick={() => setManagingTags(true)}>
+                {strings.tags.manage}
+              </Button>
+            )}
+          </div>
+          {tags.data.length === 0 ? (
+            <p className="screen-none">{strings.tags.noTags}</p>
+          ) : (
+            <div className="screen-covers">
+              {tags.data.map((tag) => (
+                <Link key={tag.name} to={tagPath(tag.name)} className="screen-cover screen-tag-cover">
+                  <span className="screen-cover__frame">
+                    <span className="screen-cover__art screen-cover__art--plain">
+                      <Icon name="tag" />
+                    </span>
+                  </span>
+                  <span className="screen-cover__caption">
+                    <span className="screen-cover__line">
+                      <span className="screen-cover__name" translate="no">
+                        <span className="screen-cover__title">#{tag.name}</span>
+                      </span>
+                    </span>
+                    <span className="screen-cover__meta">
+                      {strings.tags.counts(tag.files, tag.collections)}
+                    </span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
       )}
       {empty && (
         <Card>

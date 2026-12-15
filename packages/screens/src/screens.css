@@ -1729,6 +1729,24 @@
   display: block;
   margin: 0 0 var(--space-3);
 }
+.screen-section__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.screen-section__head .screen-section__title {
+  margin: 0;
+}
+.screen-tag-cover .screen-cover__art {
+  background: var(--sunk);
+}
+.screen-tag-cover .screen-cover__art .oik-icon {
+  width: 46px;
+  height: 46px;
+  color: var(--ink3);
+}
 .screen-tag-inline {
   margin-left: var(--space-2);
   vertical-align: 1px;
@@ -3997,6 +4015,99 @@ a.screen-list__row:hover .screen-list__thumb {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.screen-file-tags {
+  gap: 4px;
+  min-width: 0;
+}
+.screen-ftile__markers {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.screen-favorite {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--ink3);
+}
+.screen-favorite .oik-icon {
+  width: 14px;
+  height: 14px;
+}
+.screen-favorite--on {
+  color: var(--signal);
+}
+.screen-favorite--on .oik-icon {
+  fill: currentColor;
+}
+.screen-ftile-item {
+  position: relative;
+  min-width: 0;
+}
+.screen-ftile__select {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 8px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: var(--sh-s);
+}
+.screen-select-cell {
+  width: 1%;
+  white-space: nowrap;
+}
+.screen-rows-table__row--selected {
+  background: var(--hover);
+}
+.screen-tag-edit-list {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 320px;
+  margin-top: var(--space-4);
+  overflow: auto;
+}
+.screen-tag-manage {
+  display: grid;
+  gap: var(--space-2);
+}
+.screen-tag-manage__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.screen-tag-manage__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.screen-tag-manage__count {
+  display: block;
+  color: var(--ink3);
+  font: var(--text-meta);
+  font-weight: 400;
+}
+.screen-tag-filter {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 220px;
+}
+.screen-fileview__tags {
+  align-items: center;
+}
+.screen-fileview__tags .oik-tag {
+  text-decoration: none;
+}
+.screen-fileview__favorite--on {
+  color: var(--signal);
+}
+.screen-fileview__favorite--on .oik-icon {
+  fill: currentColor;
 }
 .screen-note .screen-tags {
   margin-top: var(--space-3);

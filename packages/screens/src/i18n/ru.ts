@@ -852,6 +852,39 @@ export const ru: Strings = {
     next: "Далее",
   },
 
+  tags: {
+    title: "Теги",
+    back: "Назад к коллекциям",
+    manage: "Управление тегами",
+    noTags: "Тегов пока нет. Добавьте теги файлам в коллекции.",
+    counts: (files: number, collections: number) =>
+      `${files} ${files === 1 ? "файл" : files >= 2 && files <= 4 ? "файла" : "файлов"} · ${collections} ${
+        collections === 1 ? "коллекция" : collections >= 2 && collections <= 4 ? "коллекции" : "коллекций"
+      }`,
+    noFiles: (name: string) => `Нет файлов с тегом «${name}».`,
+    rename: "Переименовать",
+    renameTitle: (name: string) => `Переименовать «${name}»`,
+    renameName: "Название тега",
+    mergeNote: (name: string) =>
+      `Тег «${name}» уже существует. При сохранении этот тег будет объединён с ним.`,
+    delete: "Удалить",
+    deleteTitle: (name: string) => `Удалить «${name}»?`,
+    deleteBody: (files: number) => `Отмеченных файлов: ${files}. Тег будет снят с них.`,
+    editTitle: (count: number) => `Изменить теги: файлов — ${count}`,
+    addTag: "Добавить тег",
+    add: "Добавить",
+    favorite: "В избранное",
+    unfavorite: "Убрать из избранного",
+    filter: "Фильтр",
+    filterTitle: "Фильтр файлов",
+    favoritesOnly: "Только избранное",
+    clearFilters: "Сбросить фильтры",
+    selectFile: (name: string) => `Выбрать ${name}`,
+    selectAll: "Выбрать все файлы",
+    selectionActions: "Действия для выбранных файлов",
+    clearSelection: "Снять выделение",
+  },
+
   palette: {
     title: "Поиск",
     open_: "Искать везде",
@@ -1659,6 +1692,10 @@ export const ru: Strings = {
     languageTitle: "Язык",
     storageTitle: "Хранилище",
     thisComputer: LOCAL,
+    xmpTitle: "XMP-файлы рядом с RAW",
+    xmpWrite: "Записывать теги в XMP-файлы рядом с RAW",
+    xmpHelp:
+      "Lightroom читает ключевые слова из этих файлов. Исходный RAW никогда не изменяется. Теги других файлов остаются в Oikome.",
     storageCount: (n: number) => `${n.toLocaleString("ru")} ${p(n, COLLECTIONS)}`,
     storageKind: { disk: "Локально", webdav: "NAS", folder: "Папка", drive: "Облачный диск", s3: "RustFS", gdrive: "Google Диск", dropbox: "Dropbox" },
     encrypted: "Зашифровано",

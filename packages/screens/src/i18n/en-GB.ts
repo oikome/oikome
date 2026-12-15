@@ -9,6 +9,11 @@ import type { Strings } from "./en";
 import { overlay } from "./helpers";
 
 export const enGB: Strings = overlay(en, {
+  tags: {
+    favorite: "Favourite",
+    unfavorite: "Remove Favourite",
+    favoritesOnly: "Favourites only",
+  },
   explorer: {
     color: "Colour",
     colorNote: "a colour for each value",
@@ -91,6 +96,10 @@ export const enGB: Strings = overlay(en, {
     recoveryBody:
       "It is your identity. With it, this data centre can be brought back on a new computer.",
     centerTitle: "Data Centre Details",
+    xmpTitle: "RAW XMP sidecars",
+    xmpWrite: "Write tags to XMP sidecars beside RAW files",
+    xmpHelp:
+      "Lightroom reads keywords from these sidecars. The RAW file never changes. Tags on other files stay in Oikome.",
   },
   dataBackup: {
     what: "Backups hold this data centre's data folder, encrypted with a key from its recovery key. Original files that collections view where they are, passwords and sign-ins are not included.",

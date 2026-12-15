@@ -719,9 +719,29 @@ async fn every_file_has_one_fixed_schema_and_non_tabular_files_return_file_objec
         .unwrap();
     let alice = n.principal("alice");
     alice.sql("USE objects").await.unwrap();
-    let result = alice.sql("SELECT * FROM \"xx.txt\"").await.unwrap();
-    assert_eq!(result.num_rows(), 1);
-    assert!(result.batches()[0].column(8).is_null(0));
+    // A file's uri is the owner's: someone else's `*` leaves it out, so a
+    // node that read the schema and names each column never asks for it.
+    let without: Vec<&str> = expected
+        .iter()
+        .copied()
+        .filter(|name| *name != "uri")
+        .collect();
+    for sql in [
+        "SELECT * FROM \"xx.txt\"",
+        "SELECT * FROM objects.files WHERE path = 'xx.txt'",
+        "SELECT f.* FROM objects.files AS f WHERE path = 'xx.txt'",
+    ] {
+        let result = alice.sql(sql).await.unwrap();
+        assert_eq!(result.num_rows(), 1, "{sql}");
+        let schema = result.schema().unwrap();
+        let columns: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+        assert_eq!(columns, without, "{sql}");
+    }
+    let empty = alice
+        .sql("SELECT * FROM objects.files LIMIT 0")
+        .await
+        .unwrap();
+    assert!(empty.schema().unwrap().field_with_name("uri").is_err());
     assert!(alice.sql("SELECT uri FROM objects.files").await.is_err());
 }
 

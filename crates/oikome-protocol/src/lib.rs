@@ -86,6 +86,9 @@ pub const FILE_CHUNK_BYTES: usize = 1 << 20;
 pub const MAX_SQL_BYTES: usize = 1 << 20;
 /// Largest identifier (Space or table name) accepted.
 pub const MAX_IDENTIFIER_BYTES: usize = 128;
+/// Largest table name accepted: a file's table is named by the file, whose
+/// name a file system keeps to 255 bytes.
+pub const MAX_TABLE_NAME_BYTES: usize = 255;
 
 /// `DoGet` ticket: one query in the owner's namespace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -387,6 +390,20 @@ pub fn is_identifier(name: &str) -> bool {
         && !name.starts_with(|c: char| c.is_ascii_digit())
 }
 
+/// Whether `name` can name a table in a request. A file's table is named by
+/// the whole file name (`rows.csv`, PR 35), so more than identifiers are
+/// allowed: any name without control characters or path separators. The
+/// SQL a node writes with it quotes it.
+pub fn is_table_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_TABLE_NAME_BYTES
+        && name != "."
+        && name != ".."
+        && !name
+            .chars()
+            .any(|c| c.is_control() || c == '/' || c == '\\')
+}
+
 /// A compute task (`DoExchange`, §12): the command of the first message's
 /// descriptor; the input batches follow.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,6 +437,23 @@ mod tests {
             assert!(!is_identifier(bad), "{bad}");
         }
         assert!(!is_identifier(&"a".repeat(MAX_IDENTIFIER_BYTES + 1)));
+    }
+
+    #[test]
+    fn table_names_are_whole_file_names() {
+        for ok in [
+            "blog",
+            "rows.csv",
+            "Brand deals.xlsx",
+            "2025 \"draft\".csv",
+            "收支.csv",
+        ] {
+            assert!(is_table_name(ok), "{ok}");
+        }
+        for bad in ["", ".", "..", "a/b", "a\\b", "a\nb", "a\0b"] {
+            assert!(!is_table_name(bad), "{bad:?}");
+        }
+        assert!(!is_table_name(&"a".repeat(MAX_TABLE_NAME_BYTES + 1)));
     }
 
     #[test]

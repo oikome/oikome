@@ -788,6 +788,7 @@ export const de: Strings = {
     left: (name: string) => `${name} verlassen.`,
 
     share: "Teilen …",
+    shareNamed: (name: string) => `${name} teilen …`,
     remove: "Sammlung entfernen",
     removeTitle: (name: string) => `${name} entfernen?`,
     removeBody: "Das Teilen endet. Ihre Dateien bleiben in deinem Datenordner.",
@@ -807,6 +808,7 @@ export const de: Strings = {
     rows: (from: number, to: number) => `Zeilen ${num(from)}–${num(to)}`,
     noRows: "Keine Zeilen",
     searchIn: "Hier suchen",
+    searchInNamed: (name: string) => `In ${name} suchen`,
     taken: "Aufgenommen",
     written: "Geschrieben",
     when: "Datum",

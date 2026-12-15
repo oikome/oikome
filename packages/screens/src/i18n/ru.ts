@@ -812,6 +812,7 @@ export const ru: Strings = {
     left: (name: string) => `Вы покинули коллекцию ${name}.`,
 
     share: "Поделиться…",
+    shareNamed: (name: string) => `Поделиться ${name}…`,
     remove: "Убрать коллекцию",
     removeTitle: (name: string) => `Убрать коллекцию ${name}?`,
     removeBody: "Общий доступ к ней закроется. Её файлы останутся в папке с данными.",
@@ -831,6 +832,7 @@ export const ru: Strings = {
     rows: (from: number, to: number) => `Строки ${from}–${to}`,
     noRows: "Строк нет",
     searchIn: "Искать здесь",
+    searchInNamed: (name: string) => `Искать в ${name}`,
     taken: "Снято",
     written: "Написано",
     when: "Дата",

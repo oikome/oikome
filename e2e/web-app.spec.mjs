@@ -42,7 +42,7 @@ import {
 } from "node:fs";
 import http from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { auditContrast } from "./contrast.mjs";
@@ -3105,6 +3105,11 @@ test("a folder is viewed where it is: browsed, opened, queried, offline, and sha
     const nextFile = page.getByRole("dialog", { name: "2025.csv" });
     await expect(nextFile.locator(".screen-fileview__facts")).toBeVisible();
     await expect(nextFile.getByRole("button", { name: "Info" })).toHaveAttribute("aria-expanded", "true");
+    // The header's buttons look alike: each has its border, and Info shows
+    // it is open.
+    for (const label of ["Open in Default App", "Info", "Close"]) {
+      await expect(nextFile.getByRole("button", { name: label })).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    }
     await page.keyboard.press("Escape");
     // Into a folder and back.
     // Into a folder: an address of its own, named in the one crumb at the
@@ -3115,6 +3120,16 @@ test("a folder is viewed where it is: browsed, opened, queried, offline, and sha
     const crumb = page.getByRole("navigation", { name: "Where you are" });
     await expect(crumb.locator(".screen-crumb__here")).toHaveText("Notes");
     await expect(crumb.getByRole("link", { name: "Collections" })).toBeVisible();
+    // Its title is the folder; the line above names the collection, a way
+    // back to it. Searching, sharing and the facts are the collection's, and
+    // say so or stay on its own page.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Notes");
+    // Named as the folder is, its case kept.
+    const title = basename(trip);
+    await expect(page.locator(".screen-header").getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/collections/${name}`);
+    await expect(page.getByRole("button", { name: `Search in ${title}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Share ${title}…` })).toBeVisible();
+    await expect(page.locator(".screen-facts")).toHaveCount(0);
     await page.goBack();
     await expect(page.locator(".screen-ftile img")).toHaveCount(1);
     await notesFolder.click();

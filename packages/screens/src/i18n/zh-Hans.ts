@@ -755,6 +755,7 @@ export const zhHans: Strings = {
     left: (name: string) => `已移除 ${name}`,
 
     share: "分享…",
+    shareNamed: (name: string) => `分享 ${name}…`,
     remove: "移除资料库",
     removeTitle: (name: string) => `移除 ${name}？`,
     removeBody: "分享会随之停止。它的文件仍保留在你的数据文件夹中。",
@@ -774,6 +775,7 @@ export const zhHans: Strings = {
     rows: (from: number, to: number) => `第 ${num(from)}–${num(to)} 行`,
     noRows: "没有数据行",
     searchIn: "在此搜索",
+    searchInNamed: (name: string) => `在 ${name} 中搜索`,
     taken: "拍摄于",
     written: "写于",
     when: "日期",

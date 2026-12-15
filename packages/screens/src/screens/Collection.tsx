@@ -155,9 +155,11 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
   const saved = preview.data?.table?.name === "_oikome_files";
   const folderPlace = folder ? storages.data?.find((x) => x.name === folder.place) : undefined;
   // In a folder of it, the menu pins that folder, and says so.
-  const pinItem = openFolder
-    ? pins.item(space.name, openFolder, openFolder.split("/").pop())
-    : pins.item(space.name);
+  // A folder of it is named in the title, as a file manager names the folder
+  // it shows; the line above names the collection, the way back to it.
+  const folderName = openFolder ? openFolder.split("/").pop() : undefined;
+  // In a folder of it, the menu pins that folder, and says so.
+  const pinItem = openFolder ? pins.item(space.name, openFolder, folderName) : pins.item(space.name);
   // Where a folder viewed in place is: its path, on this computer or a NAS.
   const folderWhere = folder
     ? folder.place
@@ -205,22 +207,36 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
         mono={!folder}
         labelAsIs={!!folder || !local}
         label={
-          folder
-            ? s.viewedOn(folderPlace ? storageLabel(folderPlace) : (folder.place ?? s.thisComputer))
-            : local
-              ? (kind ? s.kinds[kind] : s.fromYouShort)
-              : s.sharedWithYouFrom(from)
+          folder ? (
+            <>
+              {folderName && (
+                <>
+                  <Link to={folderPath(space.name, "")}>
+                    <span translate="no">{collectionTitle(space)}</span>
+                  </Link>
+                  {" · "}
+                </>
+              )}
+              {s.viewedOn(folderPlace ? storageLabel(folderPlace) : (folder.place ?? s.thisComputer))}
+            </>
+          ) : local ? (
+            kind ? s.kinds[kind] : s.fromYouShort
+          ) : (
+            s.sharedWithYouFrom(from)
+          )
         }
-        title={<span translate="no">{collectionTitle(space)}</span>}
+        title={<span translate="no">{folderName ?? collectionTitle(space)}</span>}
       >
+        {/* Searching and sharing are the whole collection's: in a folder of
+            it they say so, so they aren't taken for the folder's. */}
         {local && (
           <Button icon="search" onClick={() => setSearching(true)}>
-            {s.searchIn}
+            {folderName ? <span className="screen-header__named">{s.searchInNamed(collectionTitle(space))}</span> : s.searchIn}
           </Button>
         )}
         {!capabilities.readOnly && (local ? (
           <Button variant="primary" onClick={() => setSharing(true)}>
-            {s.share}
+            {folderName ? <span className="screen-header__named">{s.shareNamed(collectionTitle(space))}</span> : s.share}
           </Button>
         ) : (
           <Button onClick={() => setConfirming(true)}>{s.leave}</Button>
@@ -272,7 +288,8 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
         )}
       </ScreenHeader>
 
-      {local ? (
+      {/* The facts are the whole collection's, shown on its own page. */}
+      {folderName ? null : local ? (
         <dl className="oik-card screen-facts screen-facts--collection">
           <div>
             <dt className="oik-label">{s.factHolds}</dt>

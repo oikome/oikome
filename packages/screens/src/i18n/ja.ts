@@ -766,6 +766,7 @@ export const ja: Strings = {
     left: (name: string) => `${name} から退出しました`,
 
     share: "共有…",
+    shareNamed: (name: string) => `${name} を共有…`,
     remove: "コレクションを削除",
     removeTitle: (name: string) => `${name} を削除しますか？`,
     removeBody: "共有は停止します。ファイルはデータフォルダに残ります。",
@@ -781,6 +782,7 @@ export const ja: Strings = {
     rows: (from: number, to: number) => `${num(from)}〜${num(to)} 行目`,
     noRows: "行がありません",
     searchIn: "この中を検索",
+    searchInNamed: (name: string) => `${name} を検索`,
     taken: "撮影",
     written: "作成日",
     when: "日付",

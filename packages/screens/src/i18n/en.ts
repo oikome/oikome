@@ -789,6 +789,7 @@ export const en = {
     left: (name: string) => `Left ${name}.`,
 
     share: "Share…",
+    shareNamed: (name: string) => `Share ${name}…`,
     remove: "Remove Collection",
     removeTitle: (name: string) => `Remove ${name}?`,
     removeBody: "Sharing it stops. Its files stay in your data folder.",
@@ -809,6 +810,7 @@ export const en = {
     rows: (from: number, to: number) => `Rows ${from}–${to}`,
     noRows: "No rows",
     searchIn: "Search in here",
+    searchInNamed: (name: string) => `Search in ${name}`,
     taken: "Taken",
     written: "Written",
     when: "Date",

@@ -317,7 +317,7 @@ export function FileView({
         </div>
         <div className="screen-fileview__tools">
           {local && !capabilities.readOnly && file && (
-            <Button variant="quiet" disabled={reveal.busy} onClick={() => void reveal.run(() => client.openWith({ space, path: file.path }))}>
+            <Button disabled={reveal.busy} onClick={() => void reveal.run(() => client.openWith({ space, path: file.path }))}>
               {s.openWith}
             </Button>
           )}
@@ -327,6 +327,7 @@ export function FileView({
           <IconButton
             icon="info"
             label={s.info}
+            filled
             aria-expanded={info}
             aria-controls={infoId}
             onClick={() => setInfo((shown) => !shown)}

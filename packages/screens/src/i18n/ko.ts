@@ -792,6 +792,7 @@ export const ko: Strings = {
     left: (name: string) => `${name} 컬렉션에서 나갔어요.`,
 
     share: "공유…",
+    shareNamed: (name: string) => `${name} 공유…`,
     remove: "컬렉션 제거",
     removeTitle: (name: string) => `${name} 컬렉션을 제거할까요?`,
     removeBody: "공유가 중지돼요. 파일은 데이터 폴더에 그대로 남아요.",
@@ -806,6 +807,7 @@ export const ko: Strings = {
     rows: (from: number, to: number) => `${num(from)}–${num(to)}행`,
     noRows: "행 없음",
     searchIn: "이 컬렉션에서 검색",
+    searchInNamed: (name: string) => `${name}에서 검색`,
     taken: "촬영",
     written: "작성",
     when: "날짜",

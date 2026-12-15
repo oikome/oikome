@@ -750,6 +750,7 @@ export const zhHant: Strings = {
     left: (name: string) => `已離開 ${name}。`,
 
     share: "分享…",
+    shareNamed: (name: string) => `分享 ${name}…`,
     remove: "移除資料庫",
     removeTitle: (name: string) => `移除 ${name}？`,
     removeBody: "分享會停止。它的檔案仍會留在你存放資料的資料夾裡。",
@@ -769,6 +770,7 @@ export const zhHant: Strings = {
     rows: (from: number, to: number) => `第 ${num(from)}–${num(to)} 列`,
     noRows: "沒有資料列",
     searchIn: "在此搜尋",
+    searchInNamed: (name: string) => `在 ${name} 中搜尋`,
     taken: "拍攝於",
     written: "撰寫於",
     when: "日期",

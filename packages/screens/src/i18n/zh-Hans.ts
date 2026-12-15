@@ -376,6 +376,7 @@ export const zhHans: Strings = {
   reasons: {
     invite_incomplete: "这不是完整的邀请码。把它完整复制下来，再粘贴一次。",
     invite_empty: "粘贴别人发给你的邀请码。",
+    home_full: (p: { max: string }) => `首页最多放 ${p.max} 张卡片。请先从首页移除一张。`,
     invite_newer: "这个邀请来自更新版本的 Oikome。更新 Oikome 后再添加。",
     invite_own: "这是你自己创建的邀请。把它发给你分享的对象。",
     invite_other: "这个邀请是发给另一个数据中心的。请对方用你的 ID 分享，你的 ID 在“设置”里。",
@@ -567,6 +568,22 @@ export const zhHans: Strings = {
     unavailableCard: "卡片不可用",
     unavailableCardBody: "对应插件或资料库当前不可用。布局会保留，数据恢复后卡片会自动恢复。",
     pluginOffCard: "它的插件已关闭。版面会保留，插件重新开启后卡片会恢复。",
+    pinHint: "要置顶文件夹或文件，打开它，选择“置顶到首页”。",
+    searchCollections: "搜索资料库",
+    pinToHome: "置顶到首页",
+    pinNamedToHome: (name: string) => `把“${name}”置顶到首页`,
+    unpinFromHome: "取消置顶",
+    unpinNamedFromHome: (name: string) => `取消置顶“${name}”`,
+    pinned: "已置顶到首页",
+    unpinned: "已取消置顶",
+    view: "查看",
+    pinHomeFull: (max: string) => `首页最多放 ${max} 张卡片。请先从首页移除一张，再置顶。`,
+    pinOpen: "打开",
+    pinActions: (name: string) => `${name} 的操作`,
+    pinUnreachable: "暂时无法访问。卡片位置会保留，可以访问后自动恢复。",
+    pinGone: (collection: string) => `它已不在 ${collection} 中。卡片位置会保留，放回原处后自动恢复。`,
+    pinCollectionGone: "这个资料库已不在 Oikome 中。卡片位置会保留，再次添加后自动恢复。",
+    pinShareEnded: (from: string) => `${from} 的分享已结束。`,
   },
 
   collections: {
@@ -738,10 +755,12 @@ export const zhHans: Strings = {
     left: (name: string) => `已移除 ${name}`,
 
     share: "分享…",
+    shareNamed: (name: string) => `分享 ${name}…`,
     remove: "移除资料库",
     removeTitle: (name: string) => `移除 ${name}？`,
     removeBody: "分享会随之停止。它的文件仍保留在你的数据文件夹中。",
     removeYes: "移除",
+    unpinToo: "同时取消置顶",
     whoCanSee: "谁能看到",
     whoSentence: (names: string[]) =>
       names.length === 0
@@ -756,6 +775,7 @@ export const zhHans: Strings = {
     rows: (from: number, to: number) => `第 ${num(from)}–${num(to)} 行`,
     noRows: "没有数据行",
     searchIn: "在此搜索",
+    searchInNamed: (name: string) => `在 ${name} 中搜索`,
     taken: "拍摄于",
     written: "写于",
     when: "日期",

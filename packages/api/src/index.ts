@@ -103,8 +103,9 @@ name: string, };
 
 /**
  * A card on Home: the apps' own id for it (such as `recent` or
- * `totals:spending`, or `chart:<id>` for a chart) and how many of Home's
- * twelve columns it spans; without a width, the app gives the card its own.
+ * `totals:spending`, `chart:<id>` for a chart, `pin:<id>` for something
+ * pinned) and how many of Home's twelve columns it spans; without a width,
+ * the app gives the card its own.
  */
 export type HomeCard = { id: string, width: number | null,
 /**
@@ -112,7 +113,13 @@ export type HomeCard = { id: string, width: number | null,
  * makes or changes it; `set_home_cards` orders, sizes and removes it,
  * and what a caller sends here is ignored.
  */
-chart?: HomeChart, };
+chart?: HomeChart,
+/**
+ * A pinned card's collection, folder or file. Only `pin_to_home` makes
+ * it; `set_home_cards` orders, sizes and removes it, and what a caller
+ * sends here is ignored.
+ */
+pin?: HomePin, };
 
 /**
  * A chart on Home, as published: what it reads and how it is drawn.
@@ -141,6 +148,32 @@ savedAtMs: number, publishedAtMs: number, };
  * `set_home_cards`: the cards on Home, in order.
  */
 export type HomeCards = { cards: Array<HomeCard>, };
+
+/**
+ * A collection, or a folder or file in it, pinned to Home. The card shows
+ * it as it is now; while it can't be read, the card keeps its place.
+ */
+export type HomePin = { space: string,
+/**
+ * The folder or file, `/`-separated within the collection; none for
+ * the collection itself.
+ */
+path?: string, kind: PinKind,
+/**
+ * Its name when pinned, shown while it can't be read.
+ */
+name: string, };
+
+/**
+ * What a pinned card on Home shows.
+ */
+export type PinKind = "collection" | "folder" | "file";
+
+/**
+ * `pin_to_home`, `unpin_from_home`: a collection, or a folder or file in it
+ * by its path there.
+ */
+export type PinRef = { space: string, path?: string, };
 
 /**
  * The node's recovery key, as 14 groups of 4 characters. Whoever has it
@@ -790,6 +823,15 @@ export type FolderEntry = { name: string, path: string, };
  * Names one Space.
  */
 export type SpaceRef = { space: string, };
+
+/**
+ * `drop_space`: a collection to remove, or a shared one to leave.
+ */
+export type DropSpace = { space: string,
+/**
+ * Also take it, and every folder and file of it, off Home.
+ */
+unpin?: boolean, };
 
 /**
  * Names one table of a collection.

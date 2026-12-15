@@ -239,30 +239,50 @@ pub(crate) fn uses_owner_only_uri(stmt: &Statement) -> bool {
     found
 }
 
-/// Clear fields explicitly marked `oikome.owner_only` in a principal's result.
-pub(crate) fn redact_owner_only(stream: RecordBatchStream) -> RecordBatchStream {
-    Box::pin(stream.and_then(|batch| async move {
-        let schema = batch.schema();
-        let file_object = [
-            "path", "name", "folder", "kind", "format", "size", "modified", "storage", "uri",
-            "text", "metadata",
-        ]
+/// Whether a result has the columns of a file object (`files`, a
+/// non-tabular file, `oikome.files`).
+fn is_file_object(schema: &Schema) -> bool {
+    crate::file_object::schema()
+        .fields()
         .iter()
-        .all(|name| schema.field_with_name(name).is_ok());
+        .all(|field| schema.field_with_name(field.name()).is_ok())
+}
+
+/// The columns a principal's result keeps: all but a file object's `uri`.
+/// Asking for `uri` by name is refused, so here it can only have come from
+/// a `*`, which leaves it out as it leaves out `_source_file`: a node that
+/// reads the schema and names each column (a federated query) never asks
+/// for it.
+fn kept_columns(schema: &Schema) -> Vec<usize> {
+    let file_object = is_file_object(schema);
+    (0..schema.fields().len())
+        .filter(|&index| !(file_object && schema.field(index).name() == "uri"))
+        .collect()
+}
+
+/// A principal's result: a file object's `uri` left out, and any other
+/// field explicitly marked `oikome.owner_only` cleared.
+pub(crate) fn redact_owner_only(
+    schema: SchemaRef,
+    stream: RecordBatchStream,
+) -> Result<(SchemaRef, RecordBatchStream), oikome_engine::EngineError> {
+    let schema = Arc::new(schema.project(&kept_columns(&schema))?);
+    let stream = Box::pin(stream.and_then(|batch| async move {
+        let batch = batch.project(&kept_columns(&batch.schema()))?;
+        let schema = batch.schema();
         let mut columns = batch.columns().to_vec();
         for (index, field) in schema.fields().iter().enumerate() {
             if field
                 .metadata()
                 .get("oikome.owner_only")
                 .is_some_and(|v| v == "true")
-                || (file_object && field.name() == "uri")
             {
-                columns[index] =
-                    Arc::new(StringArray::from(vec![None::<String>; batch.num_rows()]));
+                columns[index] = arrow_array::new_null_array(field.data_type(), batch.num_rows());
             }
         }
         RecordBatch::try_new(schema, columns).map_err(oikome_engine::EngineError::from)
-    }))
+    }));
+    Ok((schema, stream))
 }
 
 struct RelationContext {

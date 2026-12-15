@@ -45,9 +45,13 @@ cleanup() {
         echo "container logs: $LOG_DIR/nat.log"
         # The nodes' dials, observed addresses and hole punches, here so a
         # failed run says why without its logs being fetched.
-        grep -E "dcutr|hole|punch|[Dd]ial|observed|external|candidate|relay|reservation|denied|turned away|refused|reset|[Ee]rror" \
+        grep -E "dcutr|hole|punch|[Dd]ial|observed|external|candidate|relay|reservation|denied|turned away|refused|reset|[Ee]rror|router answered|reach status" \
             "$LOG_DIR/nat.log" | grep -v "^router" | tail -n 200 || true
         grep "^router" "$LOG_DIR/nat.log" | tail -n 20 || true
+        # miniupnpd runs beside the router's own process, its output kept
+        # in the container (step 3).
+        echo "miniupnpd on router-a:"
+        "${COMPOSE[@]}" exec -T router-a cat /tmp/miniupnpd.log 2>/dev/null | tail -n 40 || true
     fi
     "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
     exit "$status"
@@ -204,7 +208,7 @@ fi
 echo "ok   node-b can't reach node-a without a contact that helps"
 
 echo "== 3. router-a turns UPnP on: node-a's port is opened, node-b reads through it"
-"${COMPOSE[@]}" exec -d router-a nat-router upnp
+"${COMPOSE[@]}" exec -d router-a sh -c 'nat-router upnp >/tmp/miniupnpd.log 2>&1'
 wait_for "node-a's router opened its port" 120 is_reachable node-a direct
 check_contains "router-a maps the port to node-a" "192.168.10.10:4001" \
     "$("${COMPOSE[@]}" exec -T router-a iptables -t nat -S MINIUPNPD)"

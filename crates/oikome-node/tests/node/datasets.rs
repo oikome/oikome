@@ -309,6 +309,41 @@ async fn datasets_in_a_folder_are_tables_read_where_they_are() {
     );
 }
 
+/// Reads of one dataset at once (the file view asks again as the file's
+/// details come) each get its rows: one finishing first leaves the others
+/// their table.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dataset_read_many_times_at_once_gives_each_its_rows() {
+    let n = node();
+    n.write_datasets().await;
+    let folder = owner_folder();
+    copy_dir(&n.orders(), &folder.path().join("exports/orders"));
+    copy_dir(&n.items(), &folder.path().join("lab/items"));
+    n.sql(&format!(
+        "CREATE SPACE home WITH PLACE = 'local', PATH = '{}'",
+        folder.path().display()
+    ))
+    .await;
+    let location = n.owner.in_place_location("home").unwrap().unwrap();
+    for (path, count) in [("exports/orders", 3), ("lab/items", 2)] {
+        let reads = (0..16).map(|_| {
+            let (catalog, engines, location) =
+                (n.catalog.clone(), n.engines.clone(), location.clone());
+            tokio::spawn(async move {
+                inplace::file_rows(&catalog, &engines, &location, path, 0, 10).await
+            })
+        });
+        for read in futures::future::join_all(reads).await {
+            let rows = read.unwrap().unwrap_or_else(|e| panic!("{path}: {e}"));
+            assert_eq!(
+                rows.rows.iter().map(|b| b.num_rows()).sum::<usize>(),
+                count,
+                "{path}"
+            );
+        }
+    }
+}
+
 fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {

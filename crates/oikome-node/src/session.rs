@@ -639,16 +639,22 @@ impl OikomeSession {
         };
         self.check_search(&routed, &spaces).await?;
         let (schema, stream) = engine.query(&routed.text, params).await?;
-        let stream = self.redact_stream(stream);
+        let (schema, stream) = self.redact(schema, stream)?;
         let batches = stream.try_collect().await?;
         Ok(QueryResult::Batches { schema, batches })
     }
 
-    fn redact_stream(&self, stream: RecordBatchStream) -> RecordBatchStream {
+    /// What a principal may see of a result (`metadata::redact_owner_only`);
+    /// the owner sees it all.
+    fn redact(
+        &self,
+        schema: SchemaRef,
+        stream: RecordBatchStream,
+    ) -> Result<(SchemaRef, RecordBatchStream), SessionError> {
         if self.principal.is_some() {
-            crate::metadata::redact_owner_only(stream)
+            Ok(crate::metadata::redact_owner_only(schema, stream)?)
         } else {
-            stream
+            Ok((schema, stream))
         }
     }
 
@@ -661,7 +667,7 @@ impl OikomeSession {
             Box::pin(crate::system_catalog::bind(self, text)).await?;
             let engine = self.engines.duckdb()?;
             let (schema, stream) = engine.query(text, &[]).await?;
-            return Ok((schema, self.redact_stream(stream)));
+            return self.redact(schema, stream);
         }
         let (mut remote, mut shipped) = (false, false);
         for name in spaces {
@@ -689,7 +695,7 @@ impl OikomeSession {
             // tables by their names on the owner.
             let coordinator = self.federate(spaces, text).await?;
             let (schema, stream) = coordinator.run(text).await?;
-            return Ok((schema, self.redact_stream(stream)));
+            return self.redact(schema, stream);
         }
         let engine = match spaces.len() {
             // `SELECT 1`: any engine will do; prefer the analytical one.
@@ -701,11 +707,11 @@ impl OikomeSession {
             _ => {
                 let coordinator = self.federate(spaces, text).await?;
                 let (schema, stream) = coordinator.run(text).await?;
-                return Ok((schema, self.redact_stream(stream)));
+                return self.redact(schema, stream);
             }
         };
         let (schema, stream) = engine.query(text, &[]).await?;
-        Ok((schema, self.redact_stream(stream)))
+        self.redact(schema, stream)
     }
 
     /// Bind every Space (analytical ones pinned to their current snapshots)

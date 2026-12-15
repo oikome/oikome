@@ -1,10 +1,15 @@
 [
   {
-    "id": "recent",
-    "width": null
+    "id": "pin:getting-started",
+    "width": 4,
+    "pin": {
+      "space": "getting-started",
+      "kind": "collection",
+      "name": "getting-started"
+    }
   },
   {
-    "id": "photo",
+    "id": "recent",
     "width": null
   },
   {
@@ -36,11 +41,15 @@
     }
   },
   {
+    "id": "photo",
+    "width": 4
+  },
+  {
     "id": "activity",
-    "width": null
+    "width": 4
   },
   {
     "id": "places",
-    "width": null
+    "width": 4
   }
 ]

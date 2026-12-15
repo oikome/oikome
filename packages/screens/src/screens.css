@@ -1416,6 +1416,17 @@
   align-items: center;
   gap: var(--space-2);
 }
+/* A button naming its collection stays a button's width however long the
+   name is; the name ends in an ellipsis. */
+.screen-header__actions .oik-button {
+  max-width: 100%;
+}
+.screen-header__named {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 20em;
+  text-overflow: ellipsis;
+}
 .screen-title {
   margin: 0;
   font: var(--text-display);
@@ -2633,6 +2644,134 @@ li:not(.screen-with__first) + .screen-with__first {
   flex: 0 0 auto;
   width: 13px;
   height: 13px;
+}
+
+/* A collection, folder or file pinned to Home: what it holds now. The whole
+   card is its title's link; the menu stays above it. */
+.screen-pin {
+  position: relative;
+  height: 340px;
+}
+.screen-pin__open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.screen-pin .screen-home-chart__menu {
+  position: relative;
+  z-index: 2;
+}
+.screen-pin__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+/* A cover or a picture fills the card below its head. */
+.screen-pin__body > .screen-cover__art,
+.screen-pin__body > .screen-ftile__art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+/* A drawing is shown whole, as its viewer shows it. */
+.screen-pin__body .screen-svg-thumbnail img {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  object-fit: contain;
+}
+.screen-pin__body .screen-paper__text {
+  -webkit-line-clamp: 9;
+}
+[data-theme="ink"] .screen-pin__body img,
+:root:not([data-theme]) .screen-pin__body img {
+  filter: grayscale(1) contrast(1.04);
+  transition: filter 500ms var(--ease);
+}
+.screen-pin:hover .screen-pin__body img {
+  filter: none;
+}
+/* Text to read fades out at the card's foot; the card opens the rest. */
+.screen-pin__body--text {
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+.screen-pin__text .screen-markdown {
+  padding: 18px 22px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.screen-pin__text .screen-markdown h1 {
+  margin: 0 0 10px;
+  font-size: 22px;
+  line-height: 1.25;
+}
+.screen-pin__text .screen-markdown img {
+  max-height: 160px;
+}
+.screen-pin__source,
+.screen-pin__plain {
+  margin: 0;
+  padding: 18px 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.screen-pin__source {
+  font: var(--text-data);
+}
+.screen-pin__table {
+  border: 0;
+  border-radius: 0;
+}
+.screen-pin__table .oik-table {
+  width: 100%;
+  table-layout: fixed;
+}
+.screen-pin__table th,
+.screen-pin__table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screen-pin__file {
+  display: grid;
+  height: 100%;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+  color: var(--ink2);
+  font: var(--text-meta);
+}
+.screen-pin__file .oik-icon {
+  width: 32px;
+  height: 32px;
+}
+.screen-pin__why {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--ink2);
+}
+.screen-pin__loading {
+  position: absolute;
+  inset: var(--space-4);
+}
+.screen-pin--off .screen-home-chart__title {
+  color: var(--ink2);
+}
+.screen-add-card__meta {
+  display: block;
+  color: var(--ink3);
+  font: var(--text-meta);
 }
 
 .screen-list {

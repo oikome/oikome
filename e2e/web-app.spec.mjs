@@ -42,7 +42,7 @@ import {
 } from "node:fs";
 import http from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { auditContrast } from "./contrast.mjs";
@@ -1549,10 +1549,10 @@ test("Home is arranged in place: a card is dragged, widened, taken off and put b
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible();
   // The cards themselves, not the rows inside them (inert while arranging).
   const cards = page.getByRole("list", { name: "Cards on Home" }).locator(":scope > [role='listitem']");
-  await expect(cards).toHaveCount(6);
-  await expect(cards.first()).toHaveAccessibleName("Recently added, 1 of 6");
+  await expect(cards).toHaveCount(7);
+  await expect(cards.first()).toHaveAccessibleName("getting-started, 1 of 7");
 
-  // Dragged by the mouse: the photo goes before Recently Added.
+  // Dragged by the mouse: Recently added goes before the pinned guide.
   const from = await cards.nth(1).boundingBox();
   const to = await cards.nth(0).boundingBox();
   await page.mouse.move(from.x + from.width / 2, from.y + 40);
@@ -1560,12 +1560,12 @@ test("Home is arranged in place: a card is dragged, widened, taken off and put b
   await page.mouse.move(from.x + from.width / 2 - 20, from.y + 40, { steps: 3 });
   await page.mouse.move(to.x + 40, to.y + 40, { steps: 12 });
   await page.mouse.up();
-  await expect(cards.first()).toHaveAccessibleName("A photo, 1 of 6");
+  await expect(cards.first()).toHaveAccessibleName("Recently added, 1 of 7");
 
   // The arrow keys move a focused card back.
   await cards.first().focus();
   await page.keyboard.press("ArrowRight");
-  await expect(cards.first()).toHaveAccessibleName("Recently added, 1 of 6");
+  await expect(cards.first()).toHaveAccessibleName("getting-started, 1 of 7");
 
   // Its corner sets how many of the twelve columns it spans.
   const width = page.getByRole("slider", { name: "Width of Recently added" });
@@ -1576,24 +1576,26 @@ test("Home is arranged in place: a card is dragged, widened, taken off and put b
 
   // Taken off, then put back from Add a Card.
   await page.getByRole("button", { name: "Remove Places from Home" }).click();
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
   await page.getByRole("button", { name: "Add a Card" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a Card" });
-  await expect(dialog.getByText("On Home")).toHaveCount(5);
-  await dialog.getByRole("listitem").filter({ hasText: "Places" }).getByRole("button", { name: "Add" }).click();
+  // Three of Oikome's, the pinned guide among the collections, two charts.
   await expect(dialog.getByText("On Home")).toHaveCount(6);
+  await dialog.getByRole("listitem").filter({ hasText: "Places" }).getByRole("button", { name: "Add" }).click();
+  await expect(dialog.getByText("On Home")).toHaveCount(7);
   await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(cards).toHaveCount(6);
+  await expect(cards).toHaveCount(7);
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("list", { name: "Cards on Home" })).toHaveCount(0);
 
   // The node keeps each change.
   const kept = [
+    "pin:getting-started:4",
     "recent:12",
-    "photo:4",
     "chart:followers:6",
     "chart:revenue-by-month:6",
-    "activity:7",
+    "photo:4",
+    "activity:4",
     "places:5",
   ];
   await expect
@@ -1607,7 +1609,75 @@ test("Home is arranged in place: a card is dragged, widened, taken off and put b
         .locator(".screen-slot")
         .evaluateAll((slots) => slots.map((slot) => getComputedStyle(slot).getPropertyValue("--span").trim())),
     )
-    .toEqual(["12", "4", "6", "6", "7", "5"]);
+    .toEqual(["4", "12", "6", "6", "4", "4", "5"]);
+});
+
+test("collections, folders and files are pinned to Home from their own menus", async () => {
+  const before = (await api("node_info")).homeCards;
+  const toasts = page.locator(".oik-toasts");
+
+  // A folder, from the menu of the folder open on its collection's page.
+  await page.goto(`${base}/collections/photo-library?folder=Landscape`);
+  await page.getByRole("button", { name: "More actions for photo-library" }).click();
+  await page.getByRole("menuitem", { name: "Pin Landscape to Home" }).click();
+  await expect(toasts).toContainText("Pinned to Home");
+  // View goes to the card and points it out.
+  await toasts.getByRole("button", { name: "View" }).click();
+  await expect(page).toHaveURL(/\/\?card=pin%3A[0-9a-f]{12}$/);
+  const landscape = page.getByRole("region", { name: "Landscape", exact: true });
+  await expect(landscape).toHaveClass(/is-highlighted/);
+  await expect(landscape).toContainText("photo-library · 6 photos");
+  // The whole card opens the folder.
+  await expect(landscape.getByRole("link", { name: "Landscape" })).toHaveAttribute("href", "/collections/photo-library?folder=Landscape");
+
+  // A file, from its viewer: the line shows inside the open viewer.
+  await page.goto(`${base}/collections/brand-deals?table=files&item=${encodeURIComponent("Deal checklist.md")}`);
+  const viewer = page.getByRole("dialog", { name: "Deal checklist.md" });
+  await viewer.getByRole("button", { name: "More actions for Deal checklist.md" }).click();
+  await page.getByRole("menuitem", { name: "Pin to Home" }).click();
+  await expect(viewer.locator(".oik-toasts")).toContainText("Pinned to Home");
+  await viewer.getByRole("button", { name: "More actions for Deal checklist.md" }).click();
+  await expect(page.getByRole("menuitem", { name: "Unpin from Home" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // A collection, from Add a Card.
+  await page.goto(`${base}/`);
+  await page.getByRole("button", { name: "Arrange" }).click();
+  await page.getByRole("button", { name: "Add a Card" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a Card" });
+  const tiktok = dialog.getByRole("listitem").filter({ hasText: "tiktok-analytics" });
+  await expect(dialog.getByText("To pin a folder or file, open it and choose Pin to Home.")).toBeVisible();
+  await tiktok.getByRole("button", { name: "Add" }).click();
+  await expect(tiktok.getByText("On Home")).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+
+  // Each shows what it holds now: a note's beginning, a collection's cover.
+  await expect(page.getByRole("region", { name: "Deal checklist.md", exact: true }).getByRole("heading", { name: "Deal checklist", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "tiktok-analytics", exact: true })).toContainText("Local · 4 files");
+
+  // Taken off from its own menu.
+  await landscape.hover();
+  await landscape.getByRole("button", { name: "Actions for Landscape" }).click();
+  await page.getByRole("menuitem", { name: "Remove from Home" }).click();
+  await expect(toasts).toContainText("Landscape is off Home.");
+  await expect(landscape).toHaveCount(0);
+
+  // Removing a collection asks whether its cards go too: by default, they do.
+  await api("create_space", { name: "pinned-scratch", kind: "analytical" });
+  await page.goto(`${base}/collections/pinned-scratch`);
+  await page.getByRole("button", { name: "More actions for pinned-scratch" }).click();
+  await page.getByRole("menuitem", { name: "Pin to Home" }).click();
+  await expect(toasts).toContainText("Pinned to Home");
+  await page.getByRole("button", { name: "More actions for pinned-scratch" }).click();
+  await page.getByRole("menuitem", { name: "Remove Collection" }).click();
+  const remove = page.getByRole("dialog", { name: "Remove pinned-scratch?" });
+  await expect(remove.getByRole("checkbox", { name: "Also unpin it from Home" })).toBeChecked();
+  await remove.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page).toHaveURL(/\/collections$/);
+  expect((await api("node_info")).homeCards.some((card) => card.pin?.space === "pinned-scratch")).toBe(false);
+
+  await api("set_home_cards", { cards: before });
 });
 
 test("saved charts are added to Home and published as snapshots", async () => {
@@ -3035,6 +3105,11 @@ test("a folder is viewed where it is: browsed, opened, queried, offline, and sha
     const nextFile = page.getByRole("dialog", { name: "2025.csv" });
     await expect(nextFile.locator(".screen-fileview__facts")).toBeVisible();
     await expect(nextFile.getByRole("button", { name: "Info" })).toHaveAttribute("aria-expanded", "true");
+    // The header's buttons look alike: each has its border, and Info shows
+    // it is open.
+    for (const label of ["Open in Default App", "Info", "Close"]) {
+      await expect(nextFile.getByRole("button", { name: label })).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    }
     await page.keyboard.press("Escape");
     // Into a folder and back.
     // Into a folder: an address of its own, named in the one crumb at the
@@ -3045,6 +3120,16 @@ test("a folder is viewed where it is: browsed, opened, queried, offline, and sha
     const crumb = page.getByRole("navigation", { name: "Where you are" });
     await expect(crumb.locator(".screen-crumb__here")).toHaveText("Notes");
     await expect(crumb.getByRole("link", { name: "Collections" })).toBeVisible();
+    // Its title is the folder; the line above names the collection, a way
+    // back to it. Searching, sharing and the facts are the collection's, and
+    // say so or stay on its own page.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Notes");
+    // Named as the folder is, its case kept.
+    const title = basename(trip);
+    await expect(page.locator(".screen-header").getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/collections/${name}`);
+    await expect(page.getByRole("button", { name: `Search in ${title}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Share ${title}…` })).toBeVisible();
+    await expect(page.locator(".screen-facts")).toHaveCount(0);
     await page.goBack();
     await expect(page.locator(".screen-ftile img")).toHaveCount(1);
     await notesFolder.click();

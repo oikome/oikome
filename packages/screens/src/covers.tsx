@@ -8,6 +8,7 @@ import { AvatarStack, Icon, Tile } from "@oikome/ui";
 import type { TileTone } from "@oikome/ui";
 import type { FileFolder, FileItem, Share, SpaceSummary } from "@oikome/client";
 import type { Table } from "apache-arrow";
+import type { ReactNode } from "react";
 import { FileArt, headRows } from "./FileArt";
 import { PREVIEW_ROWS, hasThumbnail, loadPreview, plainText, withoutTagLines } from "./content";
 import type { Item, Preview } from "./content";
@@ -98,7 +99,8 @@ function FileCollage({ space, files }: { space: SpaceSummary; files: FileItem[] 
   );
 }
 
-function Art({
+/** What a collection's cover shows: photos, a note, rows or its files. */
+export function CoverArt({
   space,
   tone,
   preview,
@@ -219,7 +221,7 @@ export function Cover({
   return (
     <Link to={`/collections/${encodeURIComponent(space.name)}`} className="screen-cover">
       <span className="screen-cover__frame">
-        <Art space={space} tone={tone} preview={preview.data} failed={preview.error !== undefined} />
+        <CoverArt space={space} tone={tone} preview={preview.data} failed={preview.error !== undefined} />
         {/* What kind it is is known once it has been read: no guess before then. */}
         {(folder || space.kind === "remote" || preview.data) && (
           <span className="screen-cover__chip" aria-hidden="true">
@@ -257,21 +259,10 @@ export function Cover({
 }
 
 /**
- * A folder inside a folder viewed in place, the size of the files beside
- * it, as in a file manager: its cover shows its newest photos, else its
- * newest note, else its newest table's first rows, else the folder sign.
- * The whole card opens it.
+ * What a folder's cover shows, and what it counts: its newest photos, else
+ * its newest note, else its newest table's first rows, else the folder sign.
  */
-export function FolderCover({
-  folder,
-  items,
-  onOpen,
-}: {
-  folder: FileFolder;
-  /** What its cover shows, as items: photos with their thumbnails, or a note. */
-  items: Item[];
-  onOpen: () => void;
-}) {
+export function folderShows(folder: FileFolder, items: Item[]): { art: ReactNode; holds: string } {
   const photos = items.filter((item) => item.image).slice(0, 3);
   // A note is the cover only when the folder's cover holds one.
   const hasNote = folder.cover.some((file) => file.kind === "note");
@@ -285,44 +276,63 @@ export function FolderCover({
       : hasNote
         ? s.count(Number(folder.notes), "notes")
         : s.folderFiles(Number(folder.files));
+  const art =
+    photos.length > 0 ? (
+      <span aria-hidden="true" className={`screen-cover__art screen-collage screen-collage--${photos.length}`}>
+        {photos.map((item, i) => (
+          <img key={i} src={item.image} alt="" decoding="async" loading="lazy" />
+        ))}
+      </span>
+    ) : note ? (
+      <span aria-hidden="true" className="screen-cover__art screen-paper">
+        {itemDate(note) && <span className="screen-paper__date">{itemDate(note)}</span>}
+        <span className="screen-paper__text">{plainText(withoutTagLines(note.text))}</span>
+        {folder.notes > 1 && <span className="screen-paper__more">{s.moreNotes(Number(folder.notes) - 1)}</span>}
+      </span>
+    ) : rows.length > 0 ? (
+      <span aria-hidden="true" className="screen-cover__art screen-cover__art--rows">
+        <table className="screen-cover__table">
+          <tbody>
+            {rows.map((row, r) => (
+              <tr key={r}>
+                {row.map((value, c) => (
+                  <td key={c}>{value || "—"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </span>
+    ) : (
+      <span aria-hidden="true" className="screen-cover__art screen-cover__art--plain">
+        <Icon name="folder" />
+      </span>
+    );
+  return { art, holds };
+}
+
+/**
+ * A folder inside a folder viewed in place, the size of the files beside
+ * it, as in a file manager: its cover is what `folderShows` says. The
+ * whole card opens it.
+ */
+export function FolderCover({
+  folder,
+  items,
+  onOpen,
+}: {
+  folder: FileFolder;
+  /** What its cover shows, as items: photos with their thumbnails, or a note. */
+  items: Item[];
+  onOpen: () => void;
+}) {
+  const { art, holds } = folderShows(folder, items);
   const meta = [holds, folder.modifiedMs != null ? monthAndDay(Number(folder.modifiedMs)) : undefined]
     .filter(Boolean)
     .join(" · ");
   return (
     <button type="button" className="screen-cover screen-cover--button" onClick={onOpen}>
-      <span className="screen-cover__frame">
-        {photos.length > 0 ? (
-          <span aria-hidden="true" className={`screen-cover__art screen-collage screen-collage--${photos.length}`}>
-            {photos.map((item, i) => (
-              <img key={i} src={item.image} alt="" decoding="async" loading="lazy" />
-            ))}
-          </span>
-        ) : note ? (
-          <span aria-hidden="true" className="screen-cover__art screen-paper">
-            {itemDate(note) && <span className="screen-paper__date">{itemDate(note)}</span>}
-            <span className="screen-paper__text">{plainText(withoutTagLines(note.text))}</span>
-            {folder.notes > 1 && <span className="screen-paper__more">{s.moreNotes(Number(folder.notes) - 1)}</span>}
-          </span>
-        ) : rows.length > 0 ? (
-          <span aria-hidden="true" className="screen-cover__art screen-cover__art--rows">
-            <table className="screen-cover__table">
-              <tbody>
-                {rows.map((row, r) => (
-                  <tr key={r}>
-                    {row.map((value, c) => (
-                      <td key={c}>{value || "—"}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </span>
-        ) : (
-          <span aria-hidden="true" className="screen-cover__art screen-cover__art--plain">
-            <Icon name="folder" />
-          </span>
-        )}
-      </span>
+      <span className="screen-cover__frame">{art}</span>
       <span className="screen-cover__caption">
         <span className="screen-cover__line">
           <span className="screen-cover__name screen-cover__name--folder" translate="no">

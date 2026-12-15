@@ -62,14 +62,14 @@ use oikome_identity::ucan::{
 use oikome_identity::{unix_now, unix_now_ms, AuthRequest, Did, NodeIdentity};
 use oikome_network::protocol::webrtc::{encode_reply, Envelope, ReplyHeader};
 use oikome_network::protocol::{
-    digest, encode_stream, is_file_hash, is_identifier, parse_schema_payload, schema_payload,
-    FetchFileRequest, ListTablesRequest, ListTablesResponse, QueryTicket, SnapshotRequest,
-    SnapshotResponse, ACTION_COMPUTE_METHODS, ACTION_DELIVER_INVITE, ACTION_DEVICE,
-    ACTION_FETCH_FILE, ACTION_LIST_TABLES, ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, FILE_CHUNK_BYTES,
-    HEADER_AUTH, HEADER_UCAN, MAX_SQL_BYTES, METHOD_COMPUTE, METHOD_COMPUTE_METHODS,
-    METHOD_DELIVER_INVITE, METHOD_DEVICE, METHOD_DO_GET, METHOD_FETCH_FILE, METHOD_GET_SCHEMA,
-    METHOD_LIST_TABLES, METHOD_PAIR_DEVICE, METHOD_PUBLIC_CHALLENGE, METHOD_PUBLIC_QUERY,
-    METHOD_PUBLIC_VERIFY, METHOD_SNAPSHOT,
+    digest, encode_stream, is_file_hash, is_identifier, is_table_name, parse_schema_payload,
+    schema_payload, FetchFileRequest, ListTablesRequest, ListTablesResponse, QueryTicket,
+    SnapshotRequest, SnapshotResponse, ACTION_COMPUTE_METHODS, ACTION_DELIVER_INVITE,
+    ACTION_DEVICE, ACTION_FETCH_FILE, ACTION_LIST_TABLES, ACTION_PAIR_DEVICE, ACTION_SNAPSHOT,
+    FILE_CHUNK_BYTES, HEADER_AUTH, HEADER_UCAN, MAX_SQL_BYTES, METHOD_COMPUTE,
+    METHOD_COMPUTE_METHODS, METHOD_DELIVER_INVITE, METHOD_DEVICE, METHOD_DO_GET, METHOD_FETCH_FILE,
+    METHOD_GET_SCHEMA, METHOD_LIST_TABLES, METHOD_PAIR_DEVICE, METHOD_PUBLIC_CHALLENGE,
+    METHOD_PUBLIC_QUERY, METHOD_PUBLIC_VERIFY, METHOD_SNAPSHOT,
 };
 use oikome_node::access_log::entry_now;
 use oikome_node::snapshot::table_snapshot;
@@ -621,7 +621,7 @@ impl OikomeFlightService {
         let [space, table] = path.as_slice() else {
             return Err(Status::invalid_argument("expected the path [space, table]"));
         };
-        if !is_identifier(space) || !is_identifier(table) {
+        if !is_identifier(space) || !is_table_name(table) {
             return Err(Status::invalid_argument("invalid space or table name"));
         }
         let caller = self.authenticate(
@@ -786,7 +786,7 @@ impl OikomeFlightService {
             }
             METHOD_GET_SCHEMA => {
                 let (space, table) = parse_schema_payload(&payload)
-                    .filter(|(s, t)| is_identifier(s) && is_identifier(t))
+                    .filter(|(s, t)| is_identifier(s) && is_table_name(t))
                     .ok_or_else(|| Status::invalid_argument("invalid space or table name"))?;
                 ipc(&self.schema_for(entry, &caller, &space, &table).await?, &[])
             }

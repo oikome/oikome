@@ -210,6 +210,52 @@ async fn a_shared_space_is_read_a_page_at_a_time() {
 }
 
 #[tokio::test]
+async fn a_shared_folder_is_read_with_a_star_and_without_its_uri() {
+    let a = Node::new(1).serve().await;
+    let b = Node::new(2);
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("trips");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("note.md"), "# Note\n").unwrap();
+    std::fs::write(folder.join("rows.csv"), "id\n1\n").unwrap();
+    a.sql(&format!(
+        "CREATE SPACE trips WITH PLACE = 'local', PATH = '{}'",
+        folder.display()
+    ))
+    .await;
+    a.sql(&format!("GRANT SELECT ON SPACE trips TO \"{}\"", b.did()))
+        .await;
+    let (_, token) = a
+        .issue(&format!(
+            "ISSUE UCAN ON SPACE trips TO '{}' EXPIRES IN '1h'",
+            b.did()
+        ))
+        .await;
+    b.sql(&format!(
+        "CREATE SPACE shared WITH PEER = '{}', REMOTE = 'trips', TOKEN = '{token}'",
+        a.url()
+    ))
+    .await;
+
+    // B's `*` names each column A gives it: a file's uri is A's alone, so
+    // it is none of them, and the files are read.
+    let files = b.sql("SELECT * FROM shared.files ORDER BY path").await;
+    let schema = files.schema().unwrap();
+    let columns: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+    assert!(!columns.contains(&"uri"), "{columns:?}");
+    assert_eq!(strings(&files, 0), vec!["note.md", "rows.csv"]);
+    let described = b.sql("DESCRIBE shared.files").await;
+    assert!(!strings(&described, 0).contains(&"uri".to_string()));
+    // Asked for by name, it is refused: B doesn't know of it, and A refuses
+    // it to anyone but the owner.
+    let refused = b.sql_err("SELECT uri FROM shared.files").await;
+    assert!(refused.contains("uri"), "{refused}");
+    // A itself still has it.
+    let own = a.sql("SELECT uri FROM trips.files ORDER BY path").await;
+    assert!(strings(&own, 0)[0].starts_with("file://"));
+}
+
+#[tokio::test]
 async fn delegated_tokens_act_for_the_delegator_and_revocation_propagates() {
     let a = Node::new(11).serve().await;
     let b = Node::new(12);

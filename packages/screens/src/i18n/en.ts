@@ -388,6 +388,7 @@ export const en = {
   reasons: {
     invite_incomplete: "That isn't a whole invite code; copy all of it and paste it again.",
     invite_empty: "Paste the invite code you were sent.",
+    home_full: (p: { max: string }) => `Home holds up to ${p.max} cards. Remove one from Home first.`,
     invite_newer: "This invite comes from a newer Oikome; update Oikome to add it.",
     invite_own: "This invite is one you made; send it to the person you shared with.",
     invite_other: "This invite is for another data center; ask them to share with your ID, from Settings.",
@@ -588,6 +589,22 @@ export const en = {
     unavailableCard: "Unavailable card",
     unavailableCardBody: "Its plugin or collection is not available. This place is kept, and the card returns when its data does.",
     pluginOffCard: "Its plugin is off. This place is kept, and the card returns when the plugin is on again.",
+    pinHint: "To pin a folder or file, open it and choose Pin to Home.",
+    searchCollections: "Search collections",
+    pinToHome: "Pin to Home",
+    pinNamedToHome: (name: string) => `Pin ${name} to Home`,
+    unpinFromHome: "Unpin from Home",
+    unpinNamedFromHome: (name: string) => `Unpin ${name} from Home`,
+    pinned: "Pinned to Home",
+    unpinned: "Unpinned from Home",
+    view: "View",
+    pinHomeFull: (max: string) => `Home holds up to ${max} cards. Remove one from Home to pin this.`,
+    pinOpen: "Open",
+    pinActions: (name: string) => `Actions for ${name}`,
+    pinUnreachable: "It can't be reached right now. This place is kept, and the card returns when it can be reached.",
+    pinGone: (collection: string) => `It's no longer in ${collection}. This place is kept, and the card returns if it's put back.`,
+    pinCollectionGone: "This collection is no longer in Oikome. This place is kept, and the card returns if it's added again.",
+    pinShareEnded: (from: string) => `${from}'s share has ended.`,
   },
 
   collections: {
@@ -772,10 +789,12 @@ export const en = {
     left: (name: string) => `Left ${name}.`,
 
     share: "Share…",
+    shareNamed: (name: string) => `Share ${name}…`,
     remove: "Remove Collection",
     removeTitle: (name: string) => `Remove ${name}?`,
     removeBody: "Sharing it stops. Its files stay in your data folder.",
     removeYes: "Remove",
+    unpinToo: "Also unpin it from Home",
     whoCanSee: "Who can see this",
     /** "Only you can see this." / "You and Sam can see this." / "You, Sam and Alex can see this." */
     whoSentence: (names: string[]) =>
@@ -791,6 +810,7 @@ export const en = {
     rows: (from: number, to: number) => `Rows ${from}–${to}`,
     noRows: "No rows",
     searchIn: "Search in here",
+    searchInNamed: (name: string) => `Search in ${name}`,
     taken: "Taken",
     written: "Written",
     when: "Date",

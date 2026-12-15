@@ -82,9 +82,35 @@ pub struct HomeChart {
     pub published_at_ms: u64,
 }
 
+/// What a pinned card on Home shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum PinKind {
+    Collection,
+    Folder,
+    File,
+}
+
+/// A collection, or a folder or file in it, pinned to Home. The card shows
+/// it as it is now; while it can't be read, the card keeps its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HomePin {
+    pub space: String,
+    /// The folder or file, `/`-separated within the collection; none for
+    /// the collection itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    pub kind: PinKind,
+    /// Its name when pinned, shown while it can't be read.
+    pub name: String,
+}
+
 /// A card on Home: the apps' own id for it (such as `recent` or
-/// `totals:spending`, or `chart:<id>` for a chart) and how many of Home's
-/// twelve columns it spans; without a width, the app gives the card its own.
+/// `totals:spending`, `chart:<id>` for a chart, `pin:<id>` for something
+/// pinned) and how many of Home's twelve columns it spans; without a width,
+/// the app gives the card its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeCard {
@@ -96,6 +122,23 @@ pub struct HomeCard {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub chart: Option<HomeChart>,
+    /// A pinned card's collection, folder or file. Only `pin_to_home` makes
+    /// it; `set_home_cards` orders, sizes and removes it, and what a caller
+    /// sends here is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pin: Option<HomePin>,
+}
+
+/// `pin_to_home`, `unpin_from_home`: a collection, or a folder or file in it
+/// by its path there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PinRef {
+    pub space: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub path: Option<String>,
 }
 
 /// `set_home_cards`: the cards on Home, in order.
@@ -2218,6 +2261,17 @@ pub struct FolderEntry {
 #[serde(rename_all = "camelCase")]
 pub struct SpaceRef {
     pub space: String,
+}
+
+/// `drop_space`: a collection to remove, or a shared one to leave.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DropSpace {
+    pub space: String,
+    /// Also take it, and every folder and file of it, off Home.
+    #[serde(default)]
+    #[ts(optional)]
+    pub unpin: Option<bool>,
 }
 
 /// Names one table of a collection.

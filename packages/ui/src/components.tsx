@@ -449,6 +449,16 @@ type Toast = { id: number; message: string } & ToastOptions;
 
 const ToastContext = createContext<(message: string, options?: ToastOptions) => void>(() => {});
 
+interface ToastShelf {
+  toasts: Toast[];
+  dismiss: (id: number) => void;
+  /** The outlets in open modal dialogs, the newest last; the lines show in it. */
+  outlets: string[];
+  open: (outlet: string) => () => void;
+}
+
+const ToastShelfContext = createContext<ToastShelf | null>(null);
+
 /** Says, briefly, that an action went through ("Removed notes."), or that
  * something arrived, with a button to it. It passes on its own and never
  * waits for an answer. */
@@ -456,40 +466,67 @@ export function useToast(): (message: string, options?: ToastOptions) => void {
   return useContext(ToastContext);
 }
 
+function ToastLines({ toasts, dismiss }: Pick<ToastShelf, "toasts" | "dismiss">) {
+  return (
+    <div className="oik-toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <p key={t.id} className={`oik-toast${t.action ? " oik-toast--action" : ""}`}>
+          <Icon name={t.icon ?? "check"} />
+          {t.message}
+          {t.action && (
+            <button
+              type="button"
+              className="oik-toast__action"
+              onClick={() => {
+                dismiss(t.id);
+                t.action!.onClick();
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [outlets, setOutlets] = useState<string[]>([]);
   const next = useRef(0);
+  const dismiss = useCallback((id: number) => setToasts((list) => list.filter((t) => t.id !== id)), []);
   const show = useCallback((message: string, options?: ToastOptions) => {
     const id = next.current++;
     setToasts((list) => [...list.slice(-2), { id, message, ...options }]);
     // One with a button stays long enough to reach it.
-    window.setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), options?.action ? 6000 : 3200);
+    window.setTimeout(() => dismiss(id), options?.action ? 6000 : 3200);
+  }, [dismiss]);
+  const open = useCallback((outlet: string) => {
+    setOutlets((list) => [...list, outlet]);
+    return () => setOutlets((list) => list.filter((x) => x !== outlet));
   }, []);
   return (
     <ToastContext.Provider value={show}>
-      {children}
-      <div className="oik-toasts" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <p key={t.id} className={`oik-toast${t.action ? " oik-toast--action" : ""}`}>
-            <Icon name={t.icon ?? "check"} />
-            {t.message}
-            {t.action && (
-              <button
-                type="button"
-                className="oik-toast__action"
-                onClick={() => {
-                  setToasts((list) => list.filter((x) => x.id !== t.id));
-                  t.action!.onClick();
-                }}
-              >
-                {t.action.label}
-              </button>
-            )}
-          </p>
-        ))}
-      </div>
+      <ToastShelfContext.Provider value={{ toasts, dismiss, outlets, open }}>
+        {children}
+        {outlets.length === 0 && <ToastLines toasts={toasts} dismiss={dismiss} />}
+      </ToastShelfContext.Provider>
     </ToastContext.Provider>
   );
+}
+
+/**
+ * Where the lines show while a modal dialog is open: the page under it can
+ * be neither seen nor reached, so a dialog puts this inside itself.
+ */
+export function ToastOutlet() {
+  const shelf = useContext(ToastShelfContext);
+  const id = useId();
+  const open = shelf?.open;
+  useLayoutEffect(() => open?.(id), [open, id]);
+  if (!shelf || shelf.outlets[shelf.outlets.length - 1] !== id) return null;
+  return <ToastLines toasts={shelf.toasts} dismiss={shelf.dismiss} />;
 }
 
 interface FieldProps {
@@ -1650,6 +1687,7 @@ export function Dialog({
       </header>
       {children && <div className="oik-dialog__body">{children}</div>}
       <footer className="oik-dialog__actions">{footer}</footer>
+      <ToastOutlet />
     </dialog>
   );
 }

@@ -9,6 +9,37 @@ import type { Strings } from "./en";
 import { overlay } from "./helpers";
 
 export const enGB: Strings = overlay(en, {
+  tags: {
+    favorite: "Favourite",
+    unfavorite: "Remove Favourite",
+    favoritesOnly: "Favourites only",
+  },
+  filters: {
+    title: "Saved filters",
+    badge: "Filter",
+    from: "From",
+    folder: (folder: string) => `Folder: ${folder}`,
+    tag: (tag: string) => `Tag: #${tag}`,
+    favorites: "Favourites",
+    saveAs: "Save as Collection…",
+    saveTitle: "Save as Collection",
+    edit: "Edit conditions",
+    nameLabel: "Collection name",
+    nameRule: "Use 1 to 64 characters, without control characters.",
+    modeLabel: "How the collection should follow this filter",
+    keepUpdated: "Keep Updated",
+    keepUpdatedBody: "The collection follows this filter as files change.",
+    onlyTheseFiles: "Only These Files",
+    onlyTheseFilesBody: "The collection keeps the files that match right now.",
+    fixedFilesBody:
+      "This collection keeps its existing files, unchanged. Changing the conditions here does not add or remove them.",
+    nothingCopied: (files: number) =>
+      `${files} ${files === 1 ? "file" : "files"}. Nothing is copied.`,
+    delete: "Delete filter",
+    deleteTitle: (name: string) => `Delete filter “${name}”?`,
+    deleteBody: "The files stay where they are.",
+    noFiles: "No files match this filter.",
+  },
   explorer: {
     color: "Colour",
     colorNote: "a colour for each value",
@@ -80,6 +111,7 @@ export const enGB: Strings = overlay(en, {
     acceptFailed: (from: string) => `Couldn't add it. Check that ${from}'s data centre is on, then try again.`,
   },
   activity: {
+    detailOrganizedFavorites: "Favourites changed.",
     setUp: (who: string) => `${who} set up this data centre`,
     detailSetUp:
       "You set up this data centre on this computer. What it keeps is in your data folder, as plain files and its own records.",
@@ -87,10 +119,19 @@ export const enGB: Strings = overlay(en, {
       "You said the recovery key is stored somewhere safe. With it, this data centre can be brought back on a new computer.",
     detailCopy: (who: string, what: string) => `${who}'s data centre fetched the newest copy of ${what}.`,
   },
+  assistants: {
+    organize: "Allow Organising",
+    organizeHint:
+      "An allowed agent may add and remove tags, mark favourites and save filters or files as collections; it never changes, moves or deletes a file.",
+  },
   settings: {
     recoveryBody:
       "It is your identity. With it, this data centre can be brought back on a new computer.",
     centerTitle: "Data Centre Details",
+    xmpTitle: "RAW XMP sidecars",
+    xmpWrite: "Write tags to XMP sidecars beside RAW files",
+    xmpHelp:
+      "Lightroom reads keywords from these sidecars. The RAW file never changes. Tags on other files stay in Oikome.",
   },
   dataBackup: {
     what: "Backups hold this data centre's data folder, encrypted with a key from its recovery key. Original files that collections view where they are, passwords and sign-ins are not included.",

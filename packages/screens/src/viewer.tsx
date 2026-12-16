@@ -19,8 +19,10 @@ import { bytes, dayAndTime } from "./format";
 import { itemPath } from "./item";
 import type { ItemNav } from "./item";
 import { inLanguage } from "./plugins";
-import { navigate } from "./router";
+import { Link, navigate } from "./router";
 import { strings } from "./strings";
+import { EditTagsDialog } from "./tag-dialogs";
+import { tagPath } from "./tags";
 
 const MarkdownView = lazy(() => import("./MarkdownView"));
 const SourceView = lazy(() => import("./SourceView"));
@@ -67,7 +69,7 @@ export function FileView({
   path: string;
   /** The file as the folder's page already knows it; a direct address reads it. */
   file?: FileItem;
-  facts: { cameFrom: ReactNode; cameFromPath?: (path: string) => ReactNode; keptOn: ReactNode; who: string };
+  facts: { cameFrom?: ReactNode; cameFromPath?: (path: string) => ReactNode; keptOn?: ReactNode; who?: string };
   placeLabel: string;
   /** Whether this computer can reveal the file in its file manager. */
   local: boolean;
@@ -89,12 +91,14 @@ export function FileView({
   const [linkError, setLinkError] = useState<string>();
   const linkRequest = useRef(0);
   const [editing, setEditing] = useState(false);
+  const [editingTags, setEditingTags] = useState(false);
   const [discard, setDiscard] = useState<"edit" | "close">();
   const dirty = useRef(false);
   const editingNow = useRef(false);
   editingNow.current = editing;
   const reveal = useAction();
   const copy = useAction();
+  const favorite = useAction();
   const pins = usePins();
   const detail = useLoad(
     () => client.readFile({ space, path }),
@@ -228,6 +232,16 @@ export function FileView({
     });
     if (done) setCopied(true);
   };
+  const toggleFavorite = async () => {
+    if (!file) return;
+    const done = await favorite.run(() =>
+      client.setFavorite({ space, paths: [file.path], favorite: !file.favorite }),
+    );
+    if (done !== undefined) {
+      detail.reload();
+      onChanged?.();
+    }
+  };
   const cameFrom = file ? (facts.cameFromPath?.(file.path) ?? facts.cameFrom) : facts.cameFrom;
   const factsList: [string, ReactNode][] = file
     ? [
@@ -236,26 +250,45 @@ export function FileView({
         ...(file.preview && previewName && !noPreview ? ([[s.previewLabel, s.previewBy(previewName)]] as [string, ReactNode][]) : []),
         [s.colSize, bytes(Number(file.size))],
         [s.colModified, changed],
-        [s.keptOn, facts.keptOn],
-        [s.whoCanSee, facts.who],
+        ...(facts.keptOn !== undefined ? ([[s.keptOn, facts.keptOn]] as [string, ReactNode][]) : []),
+        ...(facts.who ? ([[s.whoCanSee, facts.who]] as [string, ReactNode][]) : []),
         ...(file.content.source === "Notion"
           ? ([[strings.editing.edit, strings.editing.notionReadOnly]] as [string, ReactNode][])
           : []),
+        ...(cameFrom !== undefined
+          ? ([
+              [
+                s.cameFrom,
+                local && !capabilities.readOnly ? (
+                  <button
+                    type="button"
+                    className="oik-link screen-fileview__source"
+                    title={s.showInFinder(host.data?.platform ?? "")}
+                    disabled={reveal.busy}
+                    onClick={() => void reveal.run(() => client.showFolder({ space, path: file.path }))}
+                  >
+                    {cameFrom}
+                  </button>
+                ) : (
+                  cameFrom
+                ),
+              ],
+            ] as [string, ReactNode][])
+          : []),
         [
-          s.cameFrom,
-          local && !capabilities.readOnly ? (
-            <button
-              type="button"
-              className="oik-link screen-fileview__source"
-              title={s.showInFinder(host.data?.platform ?? "")}
-              disabled={reveal.busy}
-              onClick={() => void reveal.run(() => client.showFolder({ space, path: file.path }))}
-            >
-              {cameFrom}
-            </button>
-          ) : (
-            cameFrom
-          ),
+          strings.tags.title,
+          <span className="screen-tags screen-fileview__tags">
+            {file.tags.map((tag) => (
+              <Link key={tag} to={tagPath(tag)} className="oik-tag">
+                #{tag}
+              </Link>
+            ))}
+            {!capabilities.readOnly && (
+              <Button icon="plus" variant="quiet" onClick={() => setEditingTags(true)}>
+                {strings.tags.add}
+              </Button>
+            )}
+          </span>,
         ],
       ]
     : [];
@@ -324,6 +357,17 @@ export function FileView({
           {file && pins.item(space, file.path) && (
             <Menu label={strings.common.moreActions(file.name)} items={[pins.item(space, file.path)!]} />
           )}
+          {file && !capabilities.readOnly && (
+            <IconButton
+              className={file.favorite ? "screen-fileview__favorite screen-fileview__favorite--on" : "screen-fileview__favorite"}
+              icon="heart"
+              label={file.favorite ? strings.tags.unfavorite : strings.tags.favorite}
+              filled={file.favorite}
+              aria-pressed={file.favorite}
+              disabled={favorite.busy}
+              onClick={() => void toggleFavorite()}
+            />
+          )}
           <IconButton
             icon="info"
             label={s.info}
@@ -336,6 +380,7 @@ export function FileView({
         </div>
       </header>
 
+      {favorite.error && <ErrorText>{favorite.error}</ErrorText>}
       {info && file && (
         <dl id={infoId} className="screen-item__facts screen-fileview__facts">
           {factsList.map(([label, value]) => (
@@ -536,6 +581,18 @@ export function FileView({
             setEditing(false);
             setDiscard(undefined);
             if (close) onClose();
+          }}
+        />
+      )}
+
+      {editingTags && file && (
+        <EditTagsDialog
+          space={space}
+          files={[file]}
+          onClose={() => setEditingTags(false)}
+          onSaved={() => {
+            detail.reload();
+            onChanged?.();
           }}
         />
       )}

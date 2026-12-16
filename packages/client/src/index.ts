@@ -44,16 +44,31 @@ import type {
   Assistant,
   AssistantCollections,
   AssistantConnected,
+  AssistantOrganizing,
   AssistantRef,
   ConnectAssistant,
   InstallAssistant,
+  OrganizingUndone,
+  UndoAssistantOrganizing,
   Borrowed,
   BorrowedJobs,
   FileItem,
   FileListing,
   FileRef,
+  EditTags,
   ListFiles,
+  RenameTag,
+  SetFavorite,
+  TagName,
+  TagPage,
+  TagSummary,
   ViewInPlace,
+  XmpSidecars,
+  FilterPage,
+  FilterRef,
+  SaveFilter,
+  UpdateFilter,
+  SavedFilter,
   BorrowedJobsOf,
   BorrowedRef,
   Contact,
@@ -374,6 +389,27 @@ export interface NodeClient {
   refreshSpace(request: SpaceRef): Promise<SpaceSummary>;
   /** One folder of a collection viewed in place, from its index. */
   listFiles(request: ListFiles): Promise<FileListing>;
+  /** All of the owner's tags and their file and collection counts. */
+  listTags(): Promise<TagSummary[]>;
+  /** Everything carrying one tag, across collections. */
+  listTagFiles(request: TagName): Promise<TagPage>;
+  /** Add and remove tags on some files of one collection. */
+  editTags(request: EditTags): Promise<Empty>;
+  /** Mark files as favorites, or take that mark away. */
+  setFavorite(request: SetFavorite): Promise<Empty>;
+  /** Rename or merge a tag. */
+  renameTag(request: RenameTag): Promise<Empty>;
+  /** Remove a tag from every file. */
+  deleteTag(request: TagName): Promise<Empty>;
+  /** Whether tags are written to RAW files' Lightroom sidecars. */
+  xmpSidecars(): Promise<XmpSidecars>;
+  setXmpSidecars(request: XmpSidecars): Promise<XmpSidecars>;
+  /** Save a collection's current filter as its own collection. */
+  saveFilter(request: SaveFilter): Promise<SavedFilter>;
+  updateFilter(request: UpdateFilter): Promise<SavedFilter>;
+  listFilters(): Promise<SavedFilter[]>;
+  listFilterFiles(request: FilterRef): Promise<FilterPage>;
+  deleteFilter(request: FilterRef): Promise<Empty>;
   /** One file of a collection viewed in place, with all of a note's text. */
   readFile(request: FileRef): Promise<FileItem>;
   /** Save local Markdown or plain text to its source or a copy, with version checks. */
@@ -412,6 +448,9 @@ export interface NodeClient {
   connectAssistant(request: ConnectAssistant): Promise<AssistantConnected>;
   installAssistant(request: InstallAssistant): Promise<Empty>;
   setAssistantCollections(request: AssistantCollections): Promise<Assistant>;
+  /** Allow or stop an assistant organizing collections it may read. */
+  setAssistantOrganizing(request: AssistantOrganizing): Promise<Assistant>;
+  undoAssistantOrganizing(request: UndoAssistantOrganizing): Promise<OrganizingUndone>;
   endAssistantAccess(request: AssistantRef): Promise<Assistant>;
   removeAssistant(request: AssistantRef): Promise<Assistant[]>;
 }
@@ -1032,6 +1071,58 @@ export class HttpClient implements NodeClient {
     return this.#json("list_files", request);
   }
 
+  listTags(): Promise<TagSummary[]> {
+    return this.#json("list_tags", {});
+  }
+
+  listTagFiles(request: TagName): Promise<TagPage> {
+    return this.#json("list_tag_files", request);
+  }
+
+  editTags(request: EditTags): Promise<Empty> {
+    return this.#json("edit_tags", request);
+  }
+
+  setFavorite(request: SetFavorite): Promise<Empty> {
+    return this.#json("set_favorite", request);
+  }
+
+  renameTag(request: RenameTag): Promise<Empty> {
+    return this.#json("rename_tag", request);
+  }
+
+  deleteTag(request: TagName): Promise<Empty> {
+    return this.#json("delete_tag", request);
+  }
+
+  xmpSidecars(): Promise<XmpSidecars> {
+    return this.#json("xmp_sidecars", {});
+  }
+
+  setXmpSidecars(request: XmpSidecars): Promise<XmpSidecars> {
+    return this.#json("set_xmp_sidecars", request);
+  }
+
+  saveFilter(request: SaveFilter): Promise<SavedFilter> {
+    return this.#json("save_filter", request);
+  }
+
+  updateFilter(request: UpdateFilter): Promise<SavedFilter> {
+    return this.#json("update_filter", request);
+  }
+
+  listFilters(): Promise<SavedFilter[]> {
+    return this.#json("list_filters", {});
+  }
+
+  listFilterFiles(request: FilterRef): Promise<FilterPage> {
+    return this.#json("list_filter_files", request);
+  }
+
+  deleteFilter(request: FilterRef): Promise<Empty> {
+    return this.#json("delete_filter", request);
+  }
+
   readFile(request: FileRef): Promise<FileItem> {
     return this.#json("read_file", request);
   }
@@ -1127,6 +1218,14 @@ export class HttpClient implements NodeClient {
 
   setAssistantCollections(request: AssistantCollections): Promise<Assistant> {
     return this.#json("set_assistant_collections", request);
+  }
+
+  setAssistantOrganizing(request: AssistantOrganizing): Promise<Assistant> {
+    return this.#json("set_assistant_organizing", request);
+  }
+
+  undoAssistantOrganizing(request: UndoAssistantOrganizing): Promise<OrganizingUndone> {
+    return this.#json("undo_assistant_organizing", request);
   }
 
   endAssistantAccess(request: AssistantRef): Promise<Assistant> {

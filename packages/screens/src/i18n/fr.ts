@@ -61,6 +61,9 @@ export const fr: Strings = {
     removeFor: (name: string) => `Retirer ${name}`,
     canRead: (name: string) => `${name} peut lire`,
     canReadHint: "Les changements s’appliquent tout de suite. Une collection partagée avec vous ne peut pas être donnée à un agent.",
+    organize: "Autoriser à organiser",
+    organizeHint:
+      "Un agent autorisé peut ajouter et retirer des étiquettes, marquer des favoris et enregistrer des filtres ou des fichiers comme collections ; il ne modifie, ne déplace et ne supprime jamais un fichier.",
     nothingToChange: "Connectez un agent pour choisir ce qu’il peut lire.",
     noCollections: "Vous n’avez encore aucune collection à vous.",
     lately: (name: string) => `Ce ${que(name)} a lu récemment`,
@@ -843,6 +846,68 @@ export const fr: Strings = {
     next: "Suivant",
   },
 
+  tags: {
+    title: "Tags",
+    back: "Retour aux collections",
+    manage: "Gérer les tags",
+    noTags: "Aucun tag pour le moment. Ajoutez des tags à des fichiers dans une collection.",
+    counts: (files: number, collections: number) =>
+      `${files} ${files === 1 ? "fichier" : "fichiers"} · ${collections} ${collections === 1 ? "collection" : "collections"}`,
+    noFiles: (name: string) => `Aucun fichier ne porte « ${name} ».`,
+    rename: "Renommer",
+    renameTitle: (name: string) => `Renommer « ${name} »`,
+    renameName: "Nom du tag",
+    mergeNote: (name: string) =>
+      `Un tag nommé « ${name} » existe déjà. L’enregistrement fusionnera ce tag avec lui.`,
+    delete: "Supprimer",
+    deleteTitle: (name: string) => `Supprimer « ${name} » ?`,
+    deleteBody: (files: number) =>
+      files === 1
+        ? "Le fichier qui porte ce tag ne l’aura plus."
+        : `Les ${files} fichiers qui portent ce tag ne l’auront plus.`,
+    editTitle: (count: number) =>
+      count === 1 ? "Modifier les tags de 1 fichier" : `Modifier les tags de ${count} fichiers`,
+    addTag: "Ajouter un tag",
+    add: "Ajouter",
+    favorite: "Ajouter aux favoris",
+    unfavorite: "Retirer des favoris",
+    filter: "Filtrer",
+    filterTitle: "Filtrer les fichiers",
+    favoritesOnly: "Favoris uniquement",
+    clearFilters: "Effacer les filtres",
+    selectFile: (name: string) => `Sélectionner ${name}`,
+    selectAll: "Sélectionner tous les fichiers",
+    selectionActions: "Actions pour les fichiers sélectionnés",
+    clearSelection: "Effacer la sélection",
+  },
+
+  filters: {
+    title: "Filtres enregistrés",
+    badge: "Filtre",
+    from: "Depuis",
+    folder: (folder: string) => `Dossier : ${folder}`,
+    tag: (tag: string) => `Tag : #${tag}`,
+    favorites: "Favoris",
+    saveAs: "Enregistrer comme collection…",
+    saveTitle: "Enregistrer comme collection",
+    edit: "Modifier les conditions",
+    nameLabel: "Nom de la collection",
+    nameRule: "Utilisez 1 à 64 caractères, sans caractères de contrôle.",
+    modeLabel: "Comment la collection doit-elle suivre ce filtre ?",
+    keepUpdated: "Toujours à jour",
+    keepUpdatedBody: "La collection suit ce filtre à mesure que les fichiers changent.",
+    onlyTheseFiles: "Seulement ces fichiers",
+    onlyTheseFilesBody: "La collection conserve les fichiers qui correspondent maintenant.",
+    fixedFilesBody:
+      "Cette collection conserve ses fichiers existants, tels quels. Modifier les conditions ici n’ajoute ni ne retire de fichier.",
+    nothingCopied: (files: number) =>
+      `${files} ${files === 1 ? "fichier" : "fichiers"}. Rien n’est copié.`,
+    delete: "Supprimer le filtre",
+    deleteTitle: (name: string) => `Supprimer le filtre « ${name} » ?`,
+    deleteBody: "Les fichiers restent où ils sont.",
+    noFiles: "Aucun fichier ne correspond à ce filtre.",
+  },
+
   palette: {
     title: "Rechercher",
     open_: "Tout rechercher",
@@ -1594,6 +1659,17 @@ export const fr: Strings = {
     copied: (who: string, what: string) => `${has(who)} copié ${what}`,
     turnedAway: (who: string, what: string) => `${who} ${isYou(who) ? "vous êtes" : "s’est"} vu refuser ${what}`,
     failed: (who: string, what: string) => `${who} n’${isYou(who) ? "avez" : "a"} pas pu lire ${what}`,
+    organized: (who: string, what: string) => `${has(who)} organisé ${what}`,
+    detailOrganized: (who: string, what: string, files: number) =>
+      `${has(who)} modifié ${files === 1 ? "un fichier" : `${num(files)} fichiers`} dans ${what}.`,
+    detailOrganizedTags: "Étiquettes modifiées.",
+    detailOrganizedFavorites: "Favoris modifiés.",
+    detailOrganizedSaved: (name: string) => `Collection « ${name} » enregistrée.`,
+    detailOrganizedOnlyMarks: "Il ne modifie, ne déplace et ne supprime aucun fichier.",
+    undo: "Annuler",
+    undone: "Annulé",
+    undoResult: (changed: number, skipped: number) =>
+      `Annulé : ${changed === 1 ? "un fichier" : `${num(changed)} fichiers`} restauré${changed === 1 ? "" : "s"}${skipped > 0 ? `, ${num(skipped)} ignoré${skipped === 1 ? "" : "s"}` : ""}.`,
     times: (n: number) => `${num(n)} fois`,
     yourData: "vos données",
   },
@@ -1658,6 +1734,10 @@ export const fr: Strings = {
     languageTitle: "Langue",
     storageTitle: "Stockage",
     thisComputer: "Local",
+    xmpTitle: "Fichiers XMP annexes pour les RAW",
+    xmpWrite: "Écrire les tags dans des fichiers XMP annexes à côté des fichiers RAW",
+    xmpHelp:
+      "Lightroom lit les mots-clés dans ces fichiers annexes. Le fichier RAW n’est jamais modifié. Les tags des autres fichiers restent dans Oikome.",
     storageCount: (n: number) => `${num(n)} ${pl(n, { one: "collection", other: "collections" })}`,
     storageKind: { disk: "Local", webdav: "NAS", folder: "Dossier", drive: "Stockage cloud", s3: "RustFS", gdrive: "Google Drive", dropbox: "Dropbox" },
     encrypted: "Chiffré",

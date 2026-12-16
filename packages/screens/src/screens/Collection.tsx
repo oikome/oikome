@@ -6,7 +6,7 @@
 // shared with you says whom it is from, what you get and until when, and
 // can be left.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import {
   Avatar,
@@ -20,6 +20,7 @@ import {
   ErrorText,
   Icon,
   Menu,
+  Popover,
   Segmented,
   Select,
   Tag,
@@ -66,8 +67,13 @@ import { KnowledgeView } from "./Knowledge";
 import { AnalysisView } from "./Analysis";
 import { placeOf, storageLabel } from "./Collections";
 import { placePath } from "./Place";
+import { EditTagsDialog } from "../tag-dialogs";
+import { FavoriteMark, TagChips } from "../tags";
+import { SaveFilterDialog } from "../filter-dialogs";
+import { filterPath } from "../filters";
 
 const s = strings.collections;
+const tg = strings.tags;
 /** Rows a page reads: fewer of photos, which are large. */
 const PAGE_ROWS = 100;
 const PAGE_PHOTOS = 24;
@@ -898,6 +904,20 @@ function FolderContents({
   useEffect(() => setLimit(FOLDER_PAGE), [folder]);
   const [order, setOrder] = useOrder("folder", { key: "name", descending: false });
   const [layout, setLayout] = useLayout("folder");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [editingTags, setEditingTags] = useState(false);
+  const [savingFilter, setSavingFilter] = useState(false);
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [draftFavorite, setDraftFavorite] = useState(false);
+  const [draftTags, setDraftTags] = useState<string[]>([]);
+  const filterAnchor = useRef<HTMLSpanElement>(null);
+  const lastSelected = useRef<string | undefined>(undefined);
+  const rangeSelect = useRef(false);
+  const allTags = useLoad(() => client.listTags(), []);
+  const favorite = useAction();
+  const tagFilterKey = tagFilter.join("\u0000");
   const listing = useLoad(
     () =>
       client.listFiles({
@@ -906,10 +926,15 @@ function FolderContents({
         limit,
         sort: FILE_SORTS[order.key],
         descending: order.descending,
+        ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
+        ...(favoriteOnly ? { favorite: true } : {}),
       }),
-    [space.name, folder, limit, order.key, order.descending],
+    [space.name, folder, limit, order.key, order.descending, favoriteOnly, tagFilterKey],
   );
   const files = listing.data?.files ?? [];
+  const selectedFiles = useMemo(() => files.filter((file) => selected.has(file.path)), [files, selected]);
+  const allSelected = files.length > 0 && files.every((file) => selected.has(file.path));
+  const allFavorite = selectedFiles.length > 0 && selectedFiles.every((file) => file.favorite);
   // Every file opens over the page; a photo's item carries its thumbnail.
   const openable = useMemo(() => fileItems(client, space.name, files), [client, space.name, files]);
   const itemOf = new Map(openable.map((it) => [it.path, it]));
@@ -924,6 +949,121 @@ function FolderContents({
     ...folders.map((f) => ({ folder: f })),
     ...files.map((f) => ({ file: f, item: itemOf.get(f.path) })),
   ];
+  // A new folder, or a new page of files, never keeps a selection the
+  // listing no longer holds.
+  useEffect(() => {
+    setSelected(new Set());
+    lastSelected.current = undefined;
+  }, [folder, space.name]);
+  useEffect(() => {
+    const live = new Set(files.map((file) => file.path));
+    setSelected((current) => {
+      if ([...current].every((path) => live.has(path))) return current;
+      return new Set([...current].filter((path) => live.has(path)));
+    });
+  }, [files]);
+  // Shift marks a run of files. Escape clears the selection; the browser
+  // keeps its own Select All while someone is typing or a dialog is open.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      const typing =
+        target instanceof HTMLElement &&
+        target.closest("input, textarea, select, [contenteditable='true'], dialog[open], .oik-popover") !== null;
+      if (typing || document.querySelector("dialog[open], .pswp--open")) return;
+      if (event.key === "Escape" && selected.size > 0) {
+        event.preventDefault();
+        setSelected(new Set());
+        lastSelected.current = undefined;
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a" && files.length > 0) {
+        event.preventDefault();
+        setSelected(new Set(files.map((file) => file.path)));
+        lastSelected.current = undefined;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [files, selected.size]);
+  const clearSelection = () => {
+    setSelected(new Set());
+    lastSelected.current = undefined;
+  };
+  const clearOnBlank = (event: MouseEvent<HTMLDivElement>) => {
+    if (selected.size === 0) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (
+      target.closest(
+        "a, button, input, label, select, textarea, [contenteditable='true'], dialog, [role='dialog'], [role='menu'], [role='toolbar'], .oik-popover",
+      )
+    )
+      return;
+    clearSelection();
+  };
+  const toggleSelected = (path: string, checked: boolean, range: boolean) => {
+    const anchor = lastSelected.current;
+    lastSelected.current = path;
+    rangeSelect.current = false;
+    setSelected((current) => {
+      const next = new Set(current);
+      if (range && anchor) {
+        const paths = files.map((file) => file.path);
+        const from = paths.indexOf(anchor);
+        const to = paths.indexOf(path);
+        if (from >= 0 && to >= 0) {
+          for (let index = Math.min(from, to); index <= Math.max(from, to); index++) {
+            const part = paths[index]!;
+            if (checked) next.add(part);
+            else next.delete(part);
+          }
+          return next;
+        }
+      }
+      if (checked) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+  };
+  const activeFilters = (favoriteOnly ? 1 : 0) + tagFilter.length;
+  const filterTags = [...new Set([...(allTags.data ?? []).map((tag) => tag.name), ...tagFilter])].sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true }),
+  );
+  const openFilters = () => {
+    setDraftFavorite(favoriteOnly);
+    setDraftTags(tagFilter);
+    setFilterOpen(true);
+  };
+  const applyFilters = () => {
+    setFavoriteOnly(draftFavorite);
+    setTagFilter(draftTags);
+    setLimit(FOLDER_PAGE);
+    clearSelection();
+    setFilterOpen(false);
+  };
+  const clearFilters = () => {
+    setFavoriteOnly(false);
+    setTagFilter([]);
+    setDraftFavorite(false);
+    setDraftTags([]);
+    setLimit(FOLDER_PAGE);
+    clearSelection();
+  };
+  const markFavorite = async () => {
+    if (selectedFiles.length === 0) return;
+    const done = await favorite.run(() =>
+      client.setFavorite({
+        space: space.name,
+        paths: selectedFiles.map((file) => file.path),
+        favorite: !allFavorite,
+      }),
+    );
+    if (done !== undefined) {
+      clearSelection();
+      listing.reload();
+    }
+  };
   const linkOf = (it: Item) =>
     it.path ? itemPath({ collection: space.name, table: "files", key: [it.path] }) : undefined;
   const open = (it: Item | undefined, replace: boolean) => {
@@ -970,7 +1110,7 @@ function FolderContents({
   };
 
   return (
-    <div className="screen-contents">
+    <div className="screen-contents" onClick={clearOnBlank}>
       {offline && <Banner title={s.offlineTitle(placeLabel)} body={s.offlineBody} />}
       <div className="screen-toolbar screen-folder-bar">
         <span className="screen-folder-bar__tools">
@@ -995,9 +1135,82 @@ function FolderContents({
               { value: "list", label: s.layouts.list, icon: "rows" },
             ]}
           />
+          <span ref={filterAnchor}>
+            <Button icon="sliders" aria-expanded={filterOpen} onClick={openFilters}>
+              {activeFilters > 0 ? `${tg.filter} (${activeFilters})` : tg.filter}
+            </Button>
+          </span>
+          {activeFilters > 0 && (
+            <Button variant="quiet" onClick={clearFilters}>
+              {tg.clearFilters}
+            </Button>
+          )}
         </span>
+        {selected.size > 0 && (
+          <span className="screen-folder-bar__tools screen-selection-bar" role="toolbar" aria-label={tg.selectionActions}>
+            <span className="screen-muted">{s.selectedPaths(selected.size)}</span>
+            <Button icon="tag" onClick={() => setEditingTags(true)}>
+              {tg.title}
+            </Button>
+            <Button icon="heart" disabled={favorite.busy} onClick={() => void markFavorite()}>
+              {allFavorite ? tg.unfavorite : tg.favorite}
+            </Button>
+            <Button variant="quiet" onClick={clearSelection}>
+              {tg.clearSelection}
+            </Button>
+          </span>
+        )}
       </div>
+      {filterOpen && (
+        <Popover
+          anchor={() => filterAnchor.current}
+          label={tg.filterTitle}
+          onSubmit={applyFilters}
+          onClose={() => setFilterOpen(false)}
+          footer={
+            <>
+              <Button onClick={clearFilters}>{tg.clearFilters}</Button>
+              {activeFilters > 0 && listing.data && !listing.loading && (
+                <Button
+                  icon="plus"
+                  onClick={() => {
+                    setFilterOpen(false);
+                    setSavingFilter(true);
+                  }}
+                >
+                  {strings.filters.saveAs}
+                </Button>
+              )}
+              <Button variant="primary" type="submit">
+                {strings.common.done}
+              </Button>
+            </>
+          }
+        >
+          <div className="screen-tag-filter">
+            <Checkbox label={tg.favoritesOnly} checked={draftFavorite} onChange={setDraftFavorite} />
+            <span className="oik-label">{tg.title}</span>
+            {filterTags.length === 0 ? (
+              <p className="screen-help">{tg.noTags}</p>
+            ) : (
+              filterTags.map((name) => (
+                <Checkbox
+                  key={name}
+                  label={`#${name}`}
+                  checked={draftTags.includes(name)}
+                  onChange={(checked) =>
+                    setDraftTags((current) =>
+                      checked ? [...new Set([...current, name])] : current.filter((tag) => tag !== name),
+                    )
+                  }
+                />
+              ))
+            )}
+          </div>
+        </Popover>
+      )}
       {listing.error && <ErrorText>{listing.error}</ErrorText>}
+      {favorite.error && <ErrorText>{favorite.error}</ErrorText>}
       {!listing.data && !listing.error && <div className="screen-page-skeleton oik-skel" aria-hidden="true" />}
       {listing.data && entries.length > 0 && layout === "covers" && (
         <>
@@ -1014,7 +1227,10 @@ function FolderContents({
             </div>
           )}
           {files.length > 0 && (
-            <ul className="screen-ftiles" aria-label={s.files}>
+            <ul
+              className={selected.size > 0 ? "screen-ftiles screen-ftiles--selecting" : "screen-ftiles"}
+              aria-label={s.files}
+            >
               {entries.flatMap((entry) => {
                 if (!("file" in entry)) return [];
                 const name = entry.file.name;
@@ -1028,17 +1244,58 @@ function FolderContents({
                 const body = (
                   <>
                     {art}
-                    <span className="screen-ftile__name" translate="no" title={name}>
-                      {name}
+                    <span className="screen-ftile__heading">
+                      <span className="screen-ftile__name" translate="no" title={name}>
+                        {name}
+                      </span>
+                      <FavoriteMark favorite={entry.file.favorite} />
                     </span>
                     <span className="screen-ftile__meta">{metaOf(entry)}</span>
+                    <TagChips fit tags={entry.file.tags} />
                   </>
                 );
                 const href = entry.item ? linkOf(entry.item) : undefined;
                 return [
-                  <li key={entry.file.path}>
+                  <li
+                    key={entry.file.path}
+                    className={
+                      selected.has(entry.file.path)
+                        ? "screen-ftile-item screen-ftile-item--selected"
+                        : "screen-ftile-item"
+                    }
+                  >
+                    <span
+                      className="screen-ftile__select"
+                      onClickCapture={(event) => {
+                        rangeSelect.current = event.shiftKey;
+                      }}
+                    >
+                      <Checkbox
+                        label={<span className="oik-visually-hidden">{tg.selectFile(name)}</span>}
+                        checked={selected.has(entry.file.path)}
+                        onChange={(checked) =>
+                          toggleSelected(entry.file.path, checked, rangeSelect.current)
+                        }
+                      />
+                    </span>
                     {href && entry.item ? (
-                      <a className="screen-ftile" href={href} onClick={opener(entry.item)}>
+                      <a
+                        className="screen-ftile"
+                        href={href}
+                        onClick={(event) => {
+                          if (selected.size === 0) {
+                            if (entry.item) opener(entry.item)(event);
+                            return;
+                          }
+                          if (event.metaKey || event.ctrlKey || event.altKey || event.button !== 0) return;
+                          event.preventDefault();
+                          toggleSelected(
+                            entry.file.path,
+                            !selected.has(entry.file.path),
+                            event.shiftKey,
+                          );
+                        }}
+                      >
                         {body}
                       </a>
                     ) : (
@@ -1056,6 +1313,17 @@ function FolderContents({
           <table className="oik-table screen-rows-table" aria-label={s.files}>
             <thead>
               <tr>
+                <th scope="col" className="screen-select-cell">
+                  <Checkbox
+                    label={<span className="oik-visually-hidden">{tg.selectAll}</span>}
+                    checked={allSelected}
+                    indeterminate={selected.size > 0 && !allSelected}
+                    onChange={(checked) => {
+                      setSelected(checked ? new Set(files.map((file) => file.path)) : new Set());
+                      lastSelected.current = undefined;
+                    }}
+                  />
+                </th>
                 <SortHeader label={s.sorts.name} sortKey="name" order={order} onSort={setOrder} />
                 <SortHeader
                   label={s.sorts.kind}
@@ -1064,6 +1332,7 @@ function FolderContents({
                   onSort={setOrder}
                   className="screen-wide-only"
                 />
+                <th scope="col">{tg.title}</th>
                 <SortHeader label={s.sorts.size} sortKey="size" order={order} onSort={setOrder} className="oik-num" />
                 <SortHeader
                   label={s.colModified}
@@ -1078,16 +1347,35 @@ function FolderContents({
               {entries.map((entry) => {
                 const name = nameOf(entry);
                 const it = "file" in entry ? entry.item : undefined;
+                const file = "file" in entry ? entry.file : undefined;
                 const href = it ? linkOf(it) : undefined;
                 const go = "folder" in entry ? () => into(name) : it ? () => open(it, false) : undefined;
                 return (
                   <tr
                     key={"folder" in entry ? `d:${name}` : `f:${entry.file.path}`}
-                    className={go ? "screen-rows-table__row" : undefined}
+                    className={[
+                      go ? "screen-rows-table__row" : "",
+                      file && selected.has(file.path) ? "screen-rows-table__row--selected" : "",
+                    ].filter(Boolean).join(" ") || undefined}
                     onClick={(e) => {
-                      if (go && !(e.target as HTMLElement).closest("a, button")) go();
+                      if (go && !(e.target as HTMLElement).closest("a, button, input, label")) go();
                     }}
                   >
+                    <td className="screen-select-cell">
+                      {file && (
+                        <span
+                          onClickCapture={(event) => {
+                            rangeSelect.current = event.shiftKey;
+                          }}
+                        >
+                          <Checkbox
+                            label={<span className="oik-visually-hidden">{tg.selectFile(name)}</span>}
+                            checked={selected.has(file.path)}
+                            onChange={(checked) => toggleSelected(file.path, checked, rangeSelect.current)}
+                          />
+                        </span>
+                      )}
+                    </td>
                     <td>
                       <span className="screen-rows-table__name">
                         {it?.image ? (
@@ -1106,10 +1394,14 @@ function FolderContents({
                         ) : (
                           <span translate="no">{name}</span>
                         )}
+                        {file && <FavoriteMark favorite={file.favorite} />}
                       </span>
                     </td>
                     <td className="screen-wide-only">
                       {"folder" in entry ? s.folderKind : fileKindLabel(entry.file.name, entry.file.kind, entry.file.content.mediaType, entry.file.content.format)}
+                    </td>
+                    <td>
+                      <TagChips tags={file?.tags ?? []} />
                     </td>
                     <td className="oik-num oik-table__one-line">{metaOf(entry)}</td>
                     <td className="screen-wide-only oik-table__one-line">{changedOf(entry)}</td>
@@ -1128,6 +1420,31 @@ function FolderContents({
             {s.showMore}
           </Button>
         </div>
+      )}
+      {editingTags && selectedFiles.length > 0 && (
+        <EditTagsDialog
+          space={space.name}
+          files={selectedFiles}
+          onClose={() => setEditingTags(false)}
+          onSaved={() => {
+            listing.reload();
+            allTags.reload();
+          }}
+        />
+      )}
+      {savingFilter && listing.data && (
+        <SaveFilterDialog
+          source={space.name}
+          folder={folder}
+          tags={tagFilter}
+          favorite={favoriteOnly}
+          count={Number(listing.data.total)}
+          onClose={() => setSavingFilter(false)}
+          onSaved={(saved) => {
+            setSavingFilter(false);
+            navigate(filterPath(saved.name));
+          }}
+        />
       )}
       {opened && (
         <FileView

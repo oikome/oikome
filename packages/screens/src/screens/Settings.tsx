@@ -358,6 +358,40 @@ function SaveConfirmations() {
   );
 }
 
+/** Whether tags are also written beside RAW files for Lightroom. */
+function XmpSidecars() {
+  const client = useClient();
+  const loaded = useLoad(() => client.xmpSidecars(), []);
+  const change = useAction();
+  const [enabled, setEnabled] = useState<boolean>();
+  const current = enabled ?? loaded.data?.enabled;
+  return (
+    <Group title={s.xmpTitle} footnote={s.xmpHelp}>
+      {loaded.error && <Row title={loaded.error} muted />}
+      {current !== undefined && (
+        <Row
+          overline={s.thisComputer}
+          title={<span className="screen-row-prose">{s.xmpWrite}</span>}
+          trailing={
+            <Switch
+              label={s.xmpWrite}
+              checked={current}
+              disabled={change.busy}
+              onChange={(next) => {
+                void change.run(async () => {
+                  const saved = await client.setXmpSidecars({ enabled: next });
+                  setEnabled(saved.enabled);
+                });
+              }}
+            />
+          }
+        />
+      )}
+      {change.error && <Row title={change.error} muted />}
+    </Group>
+  );
+}
+
 const REACH_LOOK: Record<Network["reachable"], StatusKind> = {
   direct: "ok",
   through_contact: "ok",
@@ -489,6 +523,7 @@ export function Settings({
           {isDesktop() && <DesktopSettings />}
           <Appearance />
           <SaveConfirmations />
+          <XmpSidecars />
           <Group title={s.centerTitle}>
             {editing ? (
               <GroupPanel>

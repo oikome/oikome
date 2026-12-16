@@ -7919,6 +7919,8 @@ dependencies = [
  "oikome-vfs",
  "qrcode",
  "reqwest 0.12.28",
+ "roxmltree",
+ "rusqlite",
  "rustix 1.1.5",
  "serde",
  "serde_json",

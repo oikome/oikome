@@ -1729,6 +1729,26 @@
   display: block;
   margin: 0 0 var(--space-3);
 }
+.screen-section__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.screen-section__head .screen-section__title {
+  margin: 0;
+}
+.screen-tag-cover .screen-cover__art,
+.screen-filter-cover .screen-cover__art {
+  background: var(--sunk);
+}
+.screen-tag-cover .screen-cover__art .oik-icon,
+.screen-filter-cover .screen-cover__art .oik-icon {
+  width: 46px;
+  height: 46px;
+  color: var(--ink3);
+}
 .screen-tag-inline {
   margin-left: var(--space-2);
   vertical-align: 1px;
@@ -1782,6 +1802,11 @@
 /* ----- AI Assistants ----- */
 
 .screen-assistant-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.screen-assistant-switches {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -3609,6 +3634,12 @@ a.screen-list__row:hover .screen-list__thumb {
   padding: 10px 12px;
   background: var(--raised);
 }
+/* The hover checkbox sits over the art's corner; keep a fixed inner strip
+   beside it so note and table text start clear of the box without moving. */
+.screen-ftile-item .screen-ftile__art--paper,
+.screen-ftile-item .screen-ftile__art--rows {
+  padding-left: 28px;
+}
 .screen-ftile__text {
   display: -webkit-box;
   overflow: hidden;
@@ -3634,6 +3665,15 @@ a.screen-list__row:hover .screen-list__thumb {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.screen-ftile__heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.screen-ftile__heading > .screen-ftile__name {
+  min-width: 0;
 }
 .screen-ftile__meta {
   color: var(--ink3);
@@ -3997,6 +4037,131 @@ a.screen-list__row:hover .screen-list__thumb {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.screen-file-tags {
+  gap: 4px;
+  min-width: 0;
+}
+.screen-file-tags--fit {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.screen-file-tags__more {
+  cursor: help;
+}
+.screen-file-tags__more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+.screen-favorite {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--ink3);
+}
+.screen-favorite .oik-icon {
+  width: 14px;
+  height: 14px;
+}
+.screen-favorite--on {
+  color: var(--signal);
+}
+.screen-favorite--on .oik-icon {
+  fill: currentColor;
+}
+.screen-ftile-item {
+  position: relative;
+  min-width: 0;
+}
+.screen-ftile-item--selected .screen-ftile__art {
+  outline: 1px solid var(--ink);
+  outline-offset: -1px;
+}
+.screen-ftile__select {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  left: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms var(--ease);
+}
+.screen-ftile__select .oik-checkbox {
+  gap: 0;
+  padding: 4px;
+}
+.screen-ftile__select .oik-checkbox input {
+  width: 16px;
+  height: 16px;
+  border-width: 1px;
+  border-color: var(--stroke-hover);
+  border-radius: 4px;
+  background-color: var(--raised);
+}
+.screen-ftile__select .oik-checkbox input:checked,
+.screen-ftile__select .oik-checkbox input:indeterminate {
+  background-color: var(--ink);
+}
+.screen-ftile-item:hover .screen-ftile__select,
+.screen-ftile-item:focus-within .screen-ftile__select,
+.screen-ftiles--selecting .screen-ftile__select {
+  opacity: 1;
+  pointer-events: auto;
+}
+.screen-select-cell {
+  width: 1%;
+  white-space: nowrap;
+}
+.screen-rows-table__row--selected {
+  background: var(--hover);
+}
+.screen-tag-edit-list {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 320px;
+  margin-top: var(--space-4);
+  overflow: auto;
+}
+.screen-tag-manage {
+  display: grid;
+  gap: var(--space-2);
+}
+.screen-tag-manage__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.screen-tag-manage__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.screen-tag-manage__count {
+  display: block;
+  color: var(--ink3);
+  font: var(--text-meta);
+  font-weight: 400;
+}
+.screen-tag-filter {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 220px;
+}
+.screen-fileview__tags {
+  align-items: center;
+}
+.screen-fileview__tags .oik-tag {
+  text-decoration: none;
+}
+.screen-fileview__favorite--on {
+  color: var(--signal);
+}
+.screen-fileview__favorite--on .oik-icon {
+  fill: currentColor;
 }
 .screen-note .screen-tags {
   margin-top: var(--space-3);

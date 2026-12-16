@@ -58,17 +58,19 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use oikome_api::{
     AcceptInvite, AddInPlaceFiles, AddInPlaceFolder, AnalysisTableRef, AnalyzeDataset, Api,
-    ApiError, AssistantCollections, AssistantRef, BackupPlaceRef, BackupSettings, BorrowedJobsOf,
-    BorrowedRef, BuildAnalysis, Caller, ConnectAssistant, ContactInput, ConvertSource,
-    CountReadsByOthers, DailyTotalsOf, DefaultStorage, DevicePairingRef, DidRef, Empty, ErrorCode,
-    FolderRef, HomeCards, ImportFiles, InstallAssistant, InstallPlugin, InviteCode, InviteRef,
-    ListAccess, ListInvites, ListShares, NewDevicePairing, NewNotionSource, NewPublicShare,
-    NewSource, NewSpace, NewStorage, NodeName, NotionSearch, PauseSource, PluginCollections,
-    PluginFolder, PluginRead, PluginRef, PublicAuthRequest, PublicAuthVerification, PublicFileRef,
-    PublicQuery, PublicShareRef, ReadFileRows, ReadRow, ReadRows, RestoreBackup, Rows, RunSql,
-    Search, SetAnalysisField, SetAnalysisType, SetLending, SetPluginNetwork, SetSourceEvery,
-    ShareRef, ShareSpace, SourceRef, SpaceRef, SqlResult, StorageRef, UpdateNotionSource,
-    UseBorrowed, PLUGIN_SDK,
+    ApiError, AssistantCollections, AssistantOrganizing, AssistantRef, BackupPlaceRef,
+    BackupSettings, BorrowedJobsOf, BorrowedRef, BuildAnalysis, Caller, ConnectAssistant,
+    ContactInput, ConvertSource, CountReadsByOthers, DailyTotalsOf, DefaultStorage,
+    DevicePairingRef, DidRef, EditTags, Empty, ErrorCode, FilterRef, FolderRef, HomeCards,
+    ImportFiles, InstallAssistant, InstallPlugin, InviteCode, InviteRef, ListAccess, ListInvites,
+    ListShares, NewDevicePairing, NewNotionSource, NewPublicShare, NewSource, NewSpace, NewStorage,
+    NodeName, NotionSearch, PauseSource, PluginCollections, PluginFolder, PluginRead, PluginRef,
+    PublicAuthRequest, PublicAuthVerification, PublicFileRef, PublicQuery, PublicShareRef,
+    ReadFileRows, ReadRow, ReadRows, RenameTag, RestoreBackup, Rows, RunSql, SaveFilter, Search,
+    SetAnalysisField, SetAnalysisType, SetFavorite, SetLending, SetPluginNetwork, SetSourceEvery,
+    ShareRef, ShareSpace, SourceRef, SpaceRef, SqlResult, StorageRef, TagName,
+    UndoAssistantOrganizing, UpdateFilter, UpdateNotionSource, UseBorrowed, XmpSidecars,
+    PLUGIN_SDK,
 };
 use oikome_api::{
     AnalysisChart, AnalysisValues, AnalysisViewRef, RemoveAnalysisView, SaveAnalysisView,
@@ -467,6 +469,19 @@ impl WebState {
             "add_in_place_folder" => json_op!(add_in_place_folder, AddInPlaceFolder),
             "refresh_space" => json_op!(refresh_space, SpaceRef),
             "list_files" => json_op!(list_files, ListFiles),
+            "list_tags" => json_op!(list_tags, Empty),
+            "list_tag_files" => json_op!(list_tag_files, TagName),
+            "edit_tags" => json_op!(edit_tags, EditTags),
+            "set_favorite" => json_op!(set_favorite, SetFavorite),
+            "rename_tag" => json_op!(rename_tag, RenameTag),
+            "delete_tag" => json_op!(delete_tag, TagName),
+            "xmp_sidecars" => json_op!(xmp_sidecars, Empty),
+            "set_xmp_sidecars" => json_op!(set_xmp_sidecars, XmpSidecars),
+            "save_filter" => json_op!(save_filter, SaveFilter),
+            "list_filters" => json_op!(list_filters, Empty),
+            "list_filter_files" => json_op!(list_filter_files, FilterRef),
+            "delete_filter" => json_op!(delete_filter, FilterRef),
+            "update_filter" => json_op!(update_filter, UpdateFilter),
             "read_file" => json_op!(read_file, FileRef),
             "save_text_file" => json_op!(save_text_file, SaveTextFile),
             "list_save_confirmations" => json_op!(list_save_confirmations, Empty),
@@ -612,6 +627,12 @@ impl WebState {
             "install_assistant" => json_op!(install_assistant, InstallAssistant),
             "set_assistant_collections" => {
                 json_op!(set_assistant_collections, AssistantCollections)
+            }
+            "set_assistant_organizing" => {
+                json_op!(set_assistant_organizing, AssistantOrganizing)
+            }
+            "undo_assistant_organizing" => {
+                json_op!(undo_assistant_organizing, UndoAssistantOrganizing)
             }
             "end_assistant_access" => json_op!(end_assistant_access, AssistantRef),
             "remove_assistant" => json_op!(remove_assistant, AssistantRef),
@@ -1000,18 +1021,29 @@ fn content_type(path: &Path) -> &'static str {
 /// links are resolved. A path without an extension is one of the app's own
 /// routes and gets `index.html`.
 fn app_file(root: &Path, path: &str) -> Option<PathBuf> {
-    if path.contains(['%', '\\', '\0']) {
+    let path = if path.contains('%') {
+        percent_decoded(path)?
+    } else {
+        path.to_string()
+    };
+    if path.contains(['\\', '\0']) {
         return None;
     }
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     if segments.iter().any(|s| s.starts_with('.')) {
         return None;
     }
-    let file = match segments.last() {
-        Some(last) if last.contains('.') => {
-            segments.iter().fold(root.to_path_buf(), |p, s| p.join(s))
+    // Tag and saved-filter names are display names: an encoded one may
+    // contain a dot or a slash and still be an app route, not a file.
+    let file = if path.starts_with("/collections/") {
+        root.join("index.html")
+    } else {
+        match segments.last() {
+            Some(last) if last.contains('.') => {
+                segments.iter().fold(root.to_path_buf(), |p, s| p.join(s))
+            }
+            _ => root.join("index.html"),
         }
-        _ => root.join("index.html"),
     };
     let file = oikome_core::paths::canonical(file).ok()?;
     (file.starts_with(root) && file.is_file()).then_some(file)
@@ -1251,10 +1283,19 @@ mod tests {
             app_file(&root, "/assets/app-1a2b.js").unwrap(),
             root.join("assets/app-1a2b.js")
         );
+        assert_eq!(
+            app_file(&root, "/collections/filters/photo-library%20%C2%B7%20cover").unwrap(),
+            root.join("index.html")
+        );
+        assert_eq!(
+            app_file(&root, "/collections/tags/v1.2").unwrap(),
+            root.join("index.html")
+        );
         for bad in [
             "/../secret.txt",
             "/assets/../../secret.txt",
             "/%2e%2e/secret.txt",
+            "/collections/%2e%2e/assets/app-1a2b.js",
             "/.hidden.txt",
             "/assets\\..\\x.js",
             "/missing.js",

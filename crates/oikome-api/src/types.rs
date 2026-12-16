@@ -317,6 +317,10 @@ pub struct ListFiles {
     pub sort: Option<FileSort>,
     /// The other way round.
     pub descending: Option<bool>,
+    /// Only files carrying every one of these tags.
+    pub tags: Option<Vec<String>>,
+    /// Only favorited files when true.
+    pub favorite: Option<bool>,
 }
 
 /// What a folder's files are put in order by.
@@ -447,6 +451,9 @@ pub struct FileItem {
     /// asked for as the file's preview.
     pub preview: Option<String>,
     pub content: FileContent,
+    /// The file's tags, sorted by name. Some come from a note or a sidecar.
+    pub tags: Vec<String>,
+    pub favorite: bool,
 }
 
 /// One file of a collection viewed in place.
@@ -455,6 +462,134 @@ pub struct FileItem {
 pub struct FileRef {
     pub space: String,
     pub path: String,
+}
+
+/// `save_filter`: save a collection's current filter as its own collection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct SaveFilter {
+    pub name: String,
+    pub source: String,
+    pub folder: Option<String>,
+    pub tags: Vec<String>,
+    pub favorite: bool,
+    pub kind: Option<FileKind>,
+    /// True: Keep Updated. False: Only These Files.
+    pub updated: bool,
+    /// The files for Only These Files; the current matches when left out.
+    #[serde(default)]
+    pub paths: Option<Vec<String>>,
+}
+
+/// `update_filter`: change the conditions of a saved filter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateFilter {
+    pub name: String,
+    pub tags: Vec<String>,
+    pub favorite: bool,
+    pub kind: Option<FileKind>,
+    /// True: Keep Updated. False: Only These Files.
+    pub updated: bool,
+}
+
+/// A saved filter collection, as the collections page lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFilter {
+    pub name: String,
+    pub source: String,
+    pub folder: Option<String>,
+    pub tags: Vec<String>,
+    pub favorite: bool,
+    pub kind: Option<FileKind>,
+    pub updated: bool,
+    /// Files that match now (Keep Updated) or were fixed at save (Only These Files).
+    pub files: u64,
+    #[ts(type = "number")]
+    pub created_at_ms: u64,
+}
+
+/// `delete_filter`, `list_filter_files`: the saved filter's name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterRef {
+    pub name: String,
+}
+
+/// `list_filter_files`: a saved filter and the files it holds now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterPage {
+    pub filter: SavedFilter,
+    pub files: Vec<TaggedFile>,
+}
+
+/// One tag, and how many files and collections carry it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TagSummary {
+    pub name: String,
+    pub files: u64,
+    pub collections: u64,
+}
+
+/// `edit_tags`: add and remove tags on some files of one collection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EditTags {
+    pub space: String,
+    pub paths: Vec<String>,
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+}
+
+/// `set_favorite`: mark files as favorites, or take that mark away.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SetFavorite {
+    pub space: String,
+    pub paths: Vec<String>,
+    pub favorite: bool,
+}
+
+/// A tag's name; `delete_tag` and `list_tag_files` name one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TagName {
+    pub name: String,
+}
+
+/// `rename_tag`: rename a tag, or merge it into an existing one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameTag {
+    pub from: String,
+    pub to: String,
+}
+
+/// `xmp_sidecars`: whether tags are written to RAW files' Lightroom sidecars.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct XmpSidecars {
+    pub enabled: bool,
+}
+
+/// A file on a tag's page, with the collection it is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TaggedFile {
+    pub space: String,
+    pub file: FileItem,
+}
+
+/// `list_tag_files`: the tag and every file carrying it, across collections.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TagPage {
+    pub tag: TagSummary,
+    pub files: Vec<TaggedFile>,
 }
 
 /// `save_to`: one deliberate, fixed copy of a collection or selected files.
@@ -3711,6 +3846,8 @@ pub struct Assistant {
     pub client: Option<String>,
     /// The collections it may read; none once its access ended.
     pub collections: Vec<String>,
+    /// The collections it may organize (tags, favorites, saved collections).
+    pub organizing: Vec<String>,
     pub connected_at_ms: u64,
     /// When it last reached this data center; `null` until it first does.
     pub last_used_ms: Option<u64>,
@@ -3759,6 +3896,15 @@ pub struct InstallAssistant {
 pub struct AssistantCollections {
     pub id: String,
     pub collections: Vec<String>,
+}
+
+/// `set_assistant_organizing`: the collections a connected assistant may
+/// organize now; each must be one it may read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantOrganizing {
+    pub id: String,
+    pub organizing: Vec<String>,
 }
 
 /// `end_assistant_access`, `remove_assistant`: an assistant, by id.
@@ -4037,6 +4183,41 @@ pub struct AccessItem {
     pub count: u64,
     /// What it asked for, where that says more: an assistant's search words.
     pub detail: Option<String>,
+    /// What an assistant organized in this minute's batch, for its line.
+    pub organizing: Option<OrganizingSummary>,
+}
+
+/// What one assistant organizing batch did: its files, whether tags or
+/// favorites changed, the collections it saved, and whether it was undone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizingSummary {
+    pub files: u64,
+    pub tags: bool,
+    pub favorites: bool,
+    pub filters: Vec<String>,
+    pub undone: bool,
+}
+
+/// `undo_assistant_organizing`: the Activity line of one batch: who, where
+/// and when it was, its minute deciding the batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoAssistantOrganizing {
+    pub did: String,
+    pub space: String,
+    #[ts(type = "number")]
+    pub at_ms: u64,
+}
+
+/// What undoing an assistant organizing batch changed and skipped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizingUndone {
+    pub files_changed: u64,
+    pub files_skipped: u64,
+    pub filters_removed: u64,
+    pub filters_skipped: u64,
 }
 
 /// Where one original of a collection is in being prepared as knowledge.

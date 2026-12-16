@@ -19,6 +19,7 @@ import { columnLabel } from "./format";
 import { itemPath } from "./item";
 import { navigate, plainClick } from "./router";
 import { strings } from "./strings";
+import { tagPath } from "./tags";
 import { applyTheme } from "./theme";
 
 const s = strings.palette;
@@ -169,6 +170,7 @@ export function Palette({ onClose, scope }: { onClose: () => void; scope?: strin
   const capabilities = useCapabilities();
   const spaces = useLoad(() => client.listSpaces(), []);
   const contacts = useLoad(() => client.listContacts(), []);
+  const tags = useLoad(() => client.listTags(), []);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [found, setFound] = useState<Found>();
@@ -210,6 +212,16 @@ export function Palette({ onClose, scope }: { onClose: () => void; scope?: strin
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [];
     if (scope) return out;
+    for (const tag of tags.data ?? []) {
+      out.push({
+        key: `t:${tag.name}`,
+        group: strings.tags.title,
+        icon: "tag",
+        title: tag.name,
+        meta: strings.tags.counts(tag.files, tag.collections),
+        run: go(tagPath(tag.name)),
+      });
+    }
     for (const space of spaces.data ?? []) {
       out.push({
         key: `c:${space.name}`,
@@ -259,7 +271,7 @@ export function Palette({ onClose, scope }: { onClose: () => void; scope?: strin
       );
     }
     return out;
-  }, [scope, spaces.data, contacts.data, capabilities.readOnly]);
+  }, [scope, spaces.data, contacts.data, tags.data, capabilities.readOnly]);
 
   // What the collections hold, grouped by what each reads as.
   const hits = useMemo<Entry[]>(() => {
@@ -295,9 +307,17 @@ export function Palette({ onClose, scope }: { onClose: () => void; scope?: strin
 
   const lower = q.toLowerCase();
   const named = q
-    ? entries.filter((e) => `${e.title} ${e.meta ?? ""} ${e.words ?? ""}`.toLowerCase().includes(lower))
-    : entries.filter((e) => e.group !== s.people);
+    ? entries.filter((e) =>
+        (e.group === strings.tags.title ? e.title : `${e.title} ${e.meta ?? ""} ${e.words ?? ""}`)
+          .toLowerCase()
+          .includes(lower),
+      )
+    : entries.filter((e) => e.group !== s.people && e.group !== strings.tags.title);
   const groups = [
+    {
+      group: strings.tags.title,
+      items: q ? named.filter((e) => e.group === strings.tags.title) : [],
+    },
     ...[s.notes, s.photos, s.rows].map((group) => ({
       group,
       items: q ? hits.filter((e) => e.group === group).slice(0, PER_GROUP) : [],
@@ -409,7 +429,7 @@ export function Palette({ onClose, scope }: { onClose: () => void; scope?: strin
                   <span className="screen-palette__text">
                     <span
                       className={content ? "screen-palette__title screen-palette__title--excerpt" : "screen-palette__title"}
-                      translate={entry.group === s.collections ? "no" : undefined}
+                      translate={entry.group === s.collections || entry.group === strings.tags.title ? "no" : undefined}
                     >
                       {content ? withMarks(entry.title, entry.marks!) : marked(entry.title, q)}
                     </span>

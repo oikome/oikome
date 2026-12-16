@@ -1612,7 +1612,15 @@ sort?: FileSort,
 /**
  * The other way round.
  */
-descending?: boolean, };
+descending?: boolean,
+/**
+ * Only files carrying every one of these tags.
+ */
+tags?: Array<string>,
+/**
+ * Only favorited files when true.
+ */
+favorite?: boolean, };
 
 /**
  * A folder of a collection viewed in place: the folders in it, and a page
@@ -1735,12 +1743,97 @@ thumbnail: boolean,
  * for a file Oikome does not show itself: its picture and thumbnail are
  * asked for as the file's preview.
  */
-preview: string | null, content: FileContent, };
+preview: string | null, content: FileContent,
+/**
+ * The file's tags, sorted by name. Some come from a note or a sidecar.
+ */
+tags: Array<string>, favorite: boolean, };
 
 /**
  * One file of a collection viewed in place.
  */
 export type FileRef = { space: string, path: string, };
+
+/**
+ * One tag, and how many files and collections carry it.
+ */
+export type TagSummary = { name: string, files: number, collections: number, };
+
+/**
+ * `edit_tags`: add and remove tags on some files of one collection.
+ */
+export type EditTags = { space: string, paths: Array<string>, add: Array<string>, remove: Array<string>, };
+
+/**
+ * `set_favorite`: mark files as favorites, or take that mark away.
+ */
+export type SetFavorite = { space: string, paths: Array<string>, favorite: boolean, };
+
+/**
+ * A tag's name; `delete_tag` and `list_tag_files` name one.
+ */
+export type TagName = { name: string, };
+
+/**
+ * `rename_tag`: rename a tag, or merge it into an existing one.
+ */
+export type RenameTag = { from: string, to: string, };
+
+/**
+ * A file on a tag's page, with the collection it is in.
+ */
+export type TaggedFile = { space: string, file: FileItem, };
+
+/**
+ * `list_tag_files`: the tag and every file carrying it, across collections.
+ */
+export type TagPage = { tag: TagSummary, files: Array<TaggedFile>, };
+
+/**
+ * `xmp_sidecars`: whether tags are written to RAW files' Lightroom sidecars.
+ */
+export type XmpSidecars = { enabled: boolean, };
+
+/**
+ * `save_filter`: save a collection's current filter as its own collection.
+ */
+export type SaveFilter = { name: string, source: string, folder?: string, tags: Array<string>, favorite: boolean, kind?: FileKind,
+/**
+ * True: Keep Updated. False: Only These Files.
+ */
+updated: boolean,
+/**
+ * The files for Only These Files; the current matches when left out.
+ */
+paths?: Array<string>, };
+
+/**
+ * `update_filter`: change the conditions of a saved filter.
+ */
+export type UpdateFilter = { name: string, tags: Array<string>, favorite: boolean, kind: FileKind | null,
+/**
+ * True: Keep Updated. False: Only These Files.
+ */
+updated: boolean, };
+
+/**
+ * A saved filter collection, as the collections page lists it.
+ */
+export type SavedFilter = { name: string, source: string, folder: string | null, tags: Array<string>, favorite: boolean, kind: FileKind | null, updated: boolean,
+/**
+ * Files that match now (Keep Updated) or were fixed at save (Only These Files).
+ */
+files: number, createdAtMs: number, };
+
+/**
+ * `delete_filter`, `list_filter_files`: the saved filter's name.
+ */
+export type FilterRef = { name: string, };
+
+/**
+ * `list_filter_files`: a saved filter and the files it holds now.
+ */
+export type FilterPage = { filter: SavedFilter, files: Array<TaggedFile>, };
 
 /**
  * `save_to`: one deliberate, fixed copy of a collection or selected files.
@@ -3186,7 +3279,11 @@ plugin?: string, client?: string,
 /**
  * The collections it may read; none once its access ended.
  */
-collections: Array<string>, connectedAtMs: number,
+collections: Array<string>,
+/**
+ * The collections it may organize (tags, favorites, saved collections).
+ */
+organizing: Array<string>, connectedAtMs: number,
 /**
  * When it last reached this data center; `null` until it first does.
  */
@@ -3218,6 +3315,12 @@ export type InstallAssistant = { id: string, token: string, url: string, replace
  * `set_assistant_collections`: what a connected assistant may read now.
  */
 export type AssistantCollections = { id: string, collections: Array<string>, };
+
+/**
+ * `set_assistant_organizing`: the collections a connected assistant may
+ * organize now; each must be one it may read.
+ */
+export type AssistantOrganizing = { id: string, organizing: Array<string>, };
 
 /**
  * `end_assistant_access`, `remove_assistant`: an assistant, by id.
@@ -3494,7 +3597,28 @@ count: number,
 /**
  * What it asked for, where that says more: an assistant's search words.
  */
-detail: string | null, };
+detail: string | null,
+/**
+ * What an assistant organized in this minute's batch, for its line.
+ */
+organizing: OrganizingSummary | null, };
+
+/**
+ * What one assistant organizing batch did: its files, whether tags or
+ * favorites changed, the collections it saved, and whether it was undone.
+ */
+export type OrganizingSummary = { files: number, tags: boolean, favorites: boolean, filters: Array<string>, undone: boolean, };
+
+/**
+ * `undo_assistant_organizing`: the Activity line of one batch: who, where
+ * and when it was, its minute deciding the batch.
+ */
+export type UndoAssistantOrganizing = { did: string, space: string, atMs: number, };
+
+/**
+ * What undoing an assistant organizing batch changed and skipped.
+ */
+export type OrganizingUndone = { filesChanged: number, filesSkipped: number, filtersRemoved: number, filtersSkipped: number, };
 
 /**
  * A phone or tablet paired with this data center.

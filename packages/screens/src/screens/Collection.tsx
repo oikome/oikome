@@ -990,6 +990,18 @@ function FolderContents({
     setSelected(new Set());
     lastSelected.current = undefined;
   };
+  const clearOnBlank = (event: MouseEvent<HTMLDivElement>) => {
+    if (selected.size === 0) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (
+      target.closest(
+        "a, button, input, label, select, textarea, [contenteditable='true'], dialog, [role='dialog'], [role='menu'], [role='toolbar'], .oik-popover",
+      )
+    )
+      return;
+    clearSelection();
+  };
   const toggleSelected = (path: string, checked: boolean, range: boolean) => {
     const anchor = lastSelected.current;
     lastSelected.current = path;
@@ -1098,7 +1110,7 @@ function FolderContents({
   };
 
   return (
-    <div className="screen-contents">
+    <div className="screen-contents" onClick={clearOnBlank}>
       {offline && <Banner title={s.offlineTitle(placeLabel)} body={s.offlineBody} />}
       <div className="screen-toolbar screen-folder-bar">
         <span className="screen-folder-bar__tools">

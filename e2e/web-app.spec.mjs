@@ -890,7 +890,8 @@ test("selecting a card turns the whole card into a larger selection target", asy
   await expect(page.locator("li.screen-ftile-item--selected")).toHaveCount(2);
   await second.click();
   await expect(page.locator("li.screen-ftile-item--selected")).toHaveCount(1);
-  await page.getByRole("button", { name: "Clear selection", exact: true }).click();
+  await page.locator(".screen-contents").dispatchEvent("click");
+  await expect(page.locator("li.screen-ftile-item--selected")).toHaveCount(0);
 });
 
 test("a photo opens large and the arrow keys move through every file; a note opens in full with its tags", async () => {

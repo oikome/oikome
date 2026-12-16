@@ -1244,7 +1244,14 @@ function FolderContents({
                 );
                 const href = entry.item ? linkOf(entry.item) : undefined;
                 return [
-                  <li key={entry.file.path} className="screen-ftile-item">
+                  <li
+                    key={entry.file.path}
+                    className={
+                      selected.has(entry.file.path)
+                        ? "screen-ftile-item screen-ftile-item--selected"
+                        : "screen-ftile-item"
+                    }
+                  >
                     <span
                       className="screen-ftile__select"
                       onClickCapture={(event) => {
@@ -1260,7 +1267,23 @@ function FolderContents({
                       />
                     </span>
                     {href && entry.item ? (
-                      <a className="screen-ftile" href={href} onClick={opener(entry.item)}>
+                      <a
+                        className="screen-ftile"
+                        href={href}
+                        onClick={(event) => {
+                          if (selected.size === 0) {
+                            if (entry.item) opener(entry.item)(event);
+                            return;
+                          }
+                          if (event.metaKey || event.ctrlKey || event.altKey || event.button !== 0) return;
+                          event.preventDefault();
+                          toggleSelected(
+                            entry.file.path,
+                            !selected.has(entry.file.path),
+                            event.shiftKey,
+                          );
+                        }}
+                      >
                         {body}
                       </a>
                     ) : (

@@ -871,6 +871,28 @@ test("a file card keeps its tags on one line and names the rest behind +N", asyn
   }
 });
 
+test("selecting a card turns the whole card into a larger selection target", async () => {
+  await page.goto(`${base}/collections/getting-started`);
+  const first = page.locator("a.screen-ftile", { hasText: "1 Welcome.md" });
+  const second = page.locator("a.screen-ftile", { hasText: "2 Your files.md" });
+  await first.hover();
+  const box = await page.locator(".screen-ftile-item").first().locator(".oik-checkbox").boundingBox();
+  expect(box.width).toBeGreaterThanOrEqual(24);
+  await page.getByRole("checkbox", { name: "Select 1 Welcome.md", exact: true }).check();
+  await expect(page.locator("li.screen-ftile-item--selected")).toHaveCount(1);
+
+  // After selection starts, clicking anywhere on a card toggles it instead of
+  // opening the file, so the checkbox is no longer the only target.
+  await second.click();
+  await expect(page.getByRole("toolbar", { name: "Actions for selected files" })).toContainText(
+    "2 files selected",
+  );
+  await expect(page.locator("li.screen-ftile-item--selected")).toHaveCount(2);
+  await second.click();
+  await expect(page.locator("li.screen-ftile-item--selected")).toHaveCount(1);
+  await page.getByRole("button", { name: "Clear selection", exact: true }).click();
+});
+
 test("a photo opens large and the arrow keys move through every file; a note opens in full with its tags", async () => {
   await page.goto(`${base}/collections/photo-library?folder=Landscape`);
   const links = page.locator("a.screen-ftile");

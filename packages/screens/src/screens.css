@@ -3638,7 +3638,7 @@ a.screen-list__row:hover .screen-list__thumb {
    beside it so note and table text start clear of the box without moving. */
 .screen-ftile-item .screen-ftile__art--paper,
 .screen-ftile-item .screen-ftile__art--rows {
-  padding-left: 26px;
+  padding-left: 28px;
 }
 .screen-ftile__text {
   display: -webkit-box;
@@ -4073,17 +4073,25 @@ a.screen-list__row:hover .screen-list__thumb {
   position: relative;
   min-width: 0;
 }
+.screen-ftile-item--selected .screen-ftile__art {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
 .screen-ftile__select {
   position: absolute;
   z-index: 1;
-  top: 8px;
-  left: 8px;
+  top: 4px;
+  left: 4px;
   padding: 0;
   border: 0;
   background: transparent;
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms var(--ease);
+}
+.screen-ftile__select .oik-checkbox {
+  gap: 0;
+  padding: 4px;
 }
 .screen-ftile__select .oik-checkbox input {
   width: 16px;

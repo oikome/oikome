@@ -134,6 +134,25 @@ async fn organizing_line(n: &Node, calls: u64) -> AccessItem {
     panic!("Activity never had an organizing line with {calls} calls");
 }
 
+/// The denied organizing line, once the access log has flushed it.
+async fn denied_organizing_line(n: &Node) -> AccessItem {
+    for _ in 0..400 {
+        let items = n
+            .api
+            .list_access(&OWNER, ListAccess::default())
+            .await
+            .unwrap();
+        if let Some(line) = items
+            .into_iter()
+            .find(|i| i.method == "assistant_organize" && i.outcome == AccessOutcome::Denied)
+        {
+            return line;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("Activity never had a denied organizing line");
+}
+
 fn tags_on(page: &FileListing, path: &str) -> (Vec<String>, bool) {
     let file = page.files.iter().find(|f| f.path == path).unwrap();
     let mut tags = file.tags.clone();
@@ -163,14 +182,7 @@ async fn an_assistant_organizes_only_where_the_owner_allows_and_undo_restores_it
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::PermissionDenied);
     // The refusal is one Activity line of its own.
-    let denied = n
-        .api
-        .list_access(&OWNER, ListAccess::default())
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|i| i.method == "assistant_organize")
-        .expect("a denied line");
+    let denied = denied_organizing_line(&n).await;
     assert_eq!(denied.outcome, AccessOutcome::Denied);
     assert_eq!(denied.who, AccessWho::Assistant);
 

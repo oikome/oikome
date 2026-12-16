@@ -119,14 +119,16 @@ export function FilterPage({ name }: { name: string }) {
                     image={file.thumbnail ? client.fileUrl("thumb", { space, path: file.path }) : undefined}
                     source={client.fileUrl("original", { space, path: file.path })}
                   />
-                  <span className="screen-ftile__name" translate="no" title={file.name}>
-                    {file.name}
-                  </span>
-                  <span className="screen-ftile__meta screen-ftile__markers">
-                    <span translate="no" title={space}>{space}</span>
+                  <span className="screen-ftile__heading">
+                    <span className="screen-ftile__name" translate="no" title={file.name}>
+                      {file.name}
+                    </span>
                     <FavoriteMark favorite={file.favorite} />
                   </span>
-                  <TagChips tags={file.tags} />
+                  <span className="screen-ftile__meta" translate="no" title={space}>
+                    {space}
+                  </span>
+                  <TagChips fit tags={file.tags} />
                 </a>
               </li>
             );

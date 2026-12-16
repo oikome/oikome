@@ -3666,6 +3666,15 @@ a.screen-list__row:hover .screen-list__thumb {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.screen-ftile__heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.screen-ftile__heading > .screen-ftile__name {
+  min-width: 0;
+}
 .screen-ftile__meta {
   color: var(--ink3);
   font: var(--text-meta);
@@ -4033,11 +4042,16 @@ a.screen-list__row:hover .screen-list__thumb {
   gap: 4px;
   min-width: 0;
 }
-.screen-ftile__markers {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+.screen-file-tags--fit {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.screen-file-tags__more {
+  cursor: help;
+}
+.screen-file-tags__more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
 }
 .screen-favorite {
   display: inline-flex;

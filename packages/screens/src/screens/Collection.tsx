@@ -1232,14 +1232,14 @@ function FolderContents({
                 const body = (
                   <>
                     {art}
-                    <span className="screen-ftile__name" translate="no" title={name}>
-                      {name}
-                    </span>
-                    <span className="screen-ftile__meta screen-ftile__markers">
-                      <span>{metaOf(entry)}</span>
+                    <span className="screen-ftile__heading">
+                      <span className="screen-ftile__name" translate="no" title={name}>
+                        {name}
+                      </span>
                       <FavoriteMark favorite={entry.file.favorite} />
                     </span>
-                    <TagChips tags={entry.file.tags} />
+                    <span className="screen-ftile__meta">{metaOf(entry)}</span>
+                    <TagChips fit tags={entry.file.tags} />
                   </>
                 );
                 const href = entry.item ? linkOf(entry.item) : undefined;

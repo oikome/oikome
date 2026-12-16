@@ -842,6 +842,35 @@ test("files carry tags and favorites, gather on tag pages, and filters use both"
   await expect(page.locator("a.screen-cover", { hasText: "#Trip" })).toHaveCount(0);
 });
 
+test("a file card keeps its tags on one line and names the rest behind +N", async () => {
+  const name = "5 Share with people and agents.md";
+  const tags = ["agents", "how-to", "privacy", "sharing"];
+  await api("edit_tags", { space: "getting-started", paths: [name], add: tags, remove: [] });
+  await api("set_favorite", { space: "getting-started", paths: [name], favorite: true });
+  await page.goto(`${base}/collections/getting-started`);
+  const card = page.locator("a.screen-ftile", { hasText: name });
+  const row = card.locator(".screen-file-tags--fit");
+  try {
+    const more = row.locator(".screen-file-tags__more");
+    await expect(more).toBeVisible();
+    const extra = Number((await more.innerText()).slice(1));
+    expect(extra).toBeGreaterThan(0);
+    expect((await more.getAttribute("title")).split(" ")).toHaveLength(extra);
+
+    const tops = await row
+      .locator(".oik-tag")
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
+
+    // A favorite sits with the file name, not at the end of the size line.
+    await expect(card.locator(".screen-ftile__heading .screen-favorite--on")).toBeVisible();
+    await expect(card.locator(".screen-ftile__meta .screen-favorite--on")).toHaveCount(0);
+  } finally {
+    await api("set_favorite", { space: "getting-started", paths: [name], favorite: false });
+    await api("edit_tags", { space: "getting-started", paths: [name], add: [], remove: tags });
+  }
+});
+
 test("a photo opens large and the arrow keys move through every file; a note opens in full with its tags", async () => {
   await page.goto(`${base}/collections/photo-library?folder=Landscape`);
   const links = page.locator("a.screen-ftile");

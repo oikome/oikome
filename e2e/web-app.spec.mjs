@@ -364,6 +364,7 @@ test("Settings writes RAW XMP sidecars by default and saves the choice", async (
   await expect.poll(async () => (await api("xmp_sidecars")).enabled).toBe(false);
   await toggle.click();
   await expect(toggle).toBeChecked();
+  await page.goto(`${base}/`);
 });
 
 test("the examples open as photos, notes and tables; a collection of one's own", async () => {

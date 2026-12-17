@@ -16,7 +16,7 @@
 //! collections through the assistant calls, Activity, and Undo.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use iceberg::io::FileIO;
 use oikome_api::*;
@@ -114,43 +114,51 @@ async fn connect(n: &Node) -> (String, String, Caller) {
     (connected.assistant.id, did, me)
 }
 
-/// The allowed organizing line once it has `calls` calls.
-async fn organizing_line(n: &Node, calls: u64) -> AccessItem {
-    for _ in 0..400 {
+/// The first Activity line that `matches`, once the access log has written
+/// it.
+async fn activity_line(n: &Node, what: &str, matches: impl Fn(&AccessItem) -> bool) -> AccessItem {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
         let items = n
             .api
             .list_access(&OWNER, ListAccess::default())
             .await
             .unwrap();
-        if let Some(line) = items.into_iter().find(|i| {
-            i.method == "assistant_organize"
-                && i.outcome == AccessOutcome::Allowed
-                && i.count >= calls
-        }) {
+        if let Some(line) = items.into_iter().find(&matches) {
             return line;
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(Instant::now() < deadline, "Activity never had {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("Activity never had an organizing line with {calls} calls");
+}
+
+/// The allowed organizing line once it has `calls` calls.
+async fn organizing_line(n: &Node, calls: u64) -> AccessItem {
+    activity_line(n, &format!("an organizing line with {calls} calls"), |i| {
+        i.method == "assistant_organize" && i.outcome == AccessOutcome::Allowed && i.count >= calls
+    })
+    .await
 }
 
 /// The denied organizing line, once the access log has flushed it.
 async fn denied_organizing_line(n: &Node) -> AccessItem {
-    for _ in 0..400 {
-        let items = n
-            .api
-            .list_access(&OWNER, ListAccess::default())
-            .await
-            .unwrap();
-        if let Some(line) = items
-            .into_iter()
-            .find(|i| i.method == "assistant_organize" && i.outcome == AccessOutcome::Denied)
-        {
-            return line;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    activity_line(n, "a denied organizing line", |i| {
+        i.method == "assistant_organize" && i.outcome == AccessOutcome::Denied
+    })
+    .await
+}
+
+/// Wait for the next minute when this one has under ten seconds left, so
+/// the calls that follow fall in one minute.
+async fn room_in_this_minute() {
+    let into = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        % 60_000;
+    if into > 50_000 {
+        tokio::time::sleep(Duration::from_millis((60_000 - into) as u64 + 100)).await;
     }
-    panic!("Activity never had a denied organizing line");
 }
 
 fn tags_on(page: &FileListing, path: &str) -> (Vec<String>, bool) {
@@ -224,6 +232,7 @@ async fn an_assistant_organizes_only_where_the_owner_allows_and_undo_restores_it
     assert_eq!(allowed.collections, vec![space.clone()]);
 
     // Tags and a favorite in the same minute are one Activity line.
+    room_in_this_minute().await;
     n.api
         .assistant_tag_files(
             &me,

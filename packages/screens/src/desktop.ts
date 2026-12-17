@@ -50,3 +50,18 @@ export async function setDesktopLaunchAtLogin(enabled: boolean) {
 export async function installDesktopCommandLine() {
   await core()!.invoke("install_command_line");
 }
+
+
+/** A new Needs attention issue the desktop may show as a system notification. */
+export type DesktopStatusNotice = { id: string; title: string; detail: string };
+
+/**
+ * Ask the desktop to show new Needs attention issues. Returns the ids it
+ * actually showed: while its window is in front it shows none. The web
+ * page never asks the browser for notification permission.
+ */
+export async function notifyDesktopStatus(notices: DesktopStatusNotice[]): Promise<string[]> {
+  const core = window.__TAURI__?.core;
+  if (!core || !isDesktop() || notices.length === 0) return [];
+  return core.invoke<string[]>("notify_status", { notices });
+}

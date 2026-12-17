@@ -52,6 +52,8 @@ fn bindings() -> String {
         Empty,
         NodeInfo,
         NodeName,
+        StatusIgnore,
+        StatusIgnoreRef,
         HomeCard,
         HomeChart,
         HomeCards,

@@ -14,6 +14,10 @@ import { collectionTitle } from "./covers";
 import { onApple } from "./desktop";
 import { folderOf, folderPath } from "./item";
 import { CapabilitiesProvider, ClientProvider, useClient, useLoad } from "./data";
+import type { Loaded } from "./data";
+import { StatusBell, StatusScreen } from "./screens/Status";
+import { EMPTY_STATUS, loadStatus, notifyNewAttention } from "./status";
+import type { StatusData } from "./status";
 import { usedOfTotal } from "./format";
 import { Palette } from "./palette";
 import { BackLink, Marquee } from "./parts";
@@ -94,6 +98,7 @@ const TABS = ["/", "/collections", "/sharing"];
 
 /** The section a path belongs to: Home only for "/" itself. */
 function sectionOf(path: string): NavItem | undefined {
+  if (path === "/status") return { to: "/status", label: strings.status.title, icon: "bell" };
   return [...NAV(), ...FOOT()].find((item) =>
     item.to === "/" ? path === "/" : path === item.to || path.startsWith(`${item.to}/`),
   );
@@ -102,6 +107,7 @@ function sectionOf(path: string): NavItem | undefined {
 function Root({ phone }: { phone?: PhonePlatform }) {
   const client = useClient();
   const { path, query } = useLocation();
+  const status = useLoad(() => (phone ? Promise.resolve(EMPTY_STATUS) : loadStatus(client)), [path, phone]);
   const node = useLoad(async () => {
     const [info, spaces] = await Promise.all([client.nodeInfo(), client.listSpaces()]);
     return { info, firstRun: !phone && !info.name && !info.recoveryKeySaved && spaces.length === 0 };
@@ -114,6 +120,15 @@ function Root({ phone }: { phone?: PhonePlatform }) {
     setInfo(node.data.info);
     setOnboarding((current) => current ?? node.data?.firstRun);
   }, [node.data]);
+  useEffect(() => {
+    if (phone) return;
+    const timer = window.setInterval(status.reload, 30_000);
+    return () => window.clearInterval(timer);
+  }, [phone, status.reload]);
+  useEffect(() => {
+    if (phone || !status.data) return;
+    void notifyNewAttention(status.data.issues);
+  }, [phone, status.data]);
 
   if (node.error && phone) return <PhoneUnreachable error={node.error} onRetry={node.reload} />;
   if (node.error) {
@@ -210,6 +225,8 @@ function Root({ phone }: { phone?: PhonePlatform }) {
     screen = <PluginGroup key={pluginGroup} group={pluginGroup} />;
   } else if (path === "/activity") {
     screen = <Activity />;
+  } else if (path === "/status") {
+    screen = <StatusScreen loaded={status} />;
   } else if (path === "/settings") {
     screen = (
       <Settings
@@ -249,7 +266,7 @@ function Root({ phone }: { phone?: PhonePlatform }) {
             ? strings.sharing.contacts
             : undefined;
   return (
-    <Shell info={info} current={section?.to} path={path} sub={sub} folder={folderOf(query)} phone={phone}>
+    <Shell info={info} current={section?.to} path={path} sub={sub} folder={folderOf(query)} phone={phone} status={status}>
       {screen}
     </Shell>
   );
@@ -444,6 +461,7 @@ function Shell({
   folder,
   children,
   phone,
+  status,
 }: {
   info: NodeInfo;
   current?: string;
@@ -454,6 +472,7 @@ function Shell({
   folder: string;
   children: ReactNode;
   phone?: PhonePlatform;
+  status: Loaded<StatusData>;
 }) {
   const client = useClient();
   const name = info.name || strings.defaultName;
@@ -461,7 +480,7 @@ function Shell({
   const navigation = phone
     ? [...NAV().filter((item) => item.to === "/" || item.to === "/collections"), { to: "/this-phone", label: strings.mobile.thisPhone, icon: "computer" as IconName }]
     : [...NAV(), ...FOOT()];
-  const sectionLabel = navigation.find((item) => item.to === current)?.label;
+  const sectionLabel = path === "/status" ? strings.status.title : navigation.find((item) => item.to === current)?.label;
   const spaces = useLoad(() => client.listSpaces(), [path]);
   const sources = useLoad(() => client.listSources(), [path]);
   // Invites contacts delivered, on Sharing; a phone shows none.
@@ -515,9 +534,9 @@ function Shell({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   useEffect(() => {
-    const label = [...NAV(), ...FOOT()].find((item) => item.to === current)?.label;
+    const label = path === "/status" ? strings.status.title : [...NAV(), ...FOOT()].find((item) => item.to === current)?.label;
     document.title = label ? `${label} · ${strings.brand}` : strings.brand;
-  }, [current]);
+  }, [current, path]);
 
   return (
     <div className={`screen-shell${phone ? " screen-shell--phone" : ""}`}>
@@ -633,6 +652,7 @@ function Shell({
             )}
           </nav>
           {!phone && <NetworkStatus className="screen-network--top" />}
+          {!phone && <StatusBell loaded={status} />}
           <button
             type="button"
             className="oik-icon-button screen-top__search"

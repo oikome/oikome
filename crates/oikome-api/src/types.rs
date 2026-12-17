@@ -156,6 +156,22 @@ pub struct NodeName {
     pub name: String,
 }
 
+/// `list_status_ignores`, `ignore_status`: an issue the owner hid until the
+/// condition it reports changes. `fingerprint` is that condition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusIgnore {
+    pub id: String,
+    pub fingerprint: String,
+}
+
+/// `unignore_status`: the issue to put back in the Status list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusIgnoreRef {
+    pub id: String,
+}
+
 /// The node's recovery key, as 14 groups of 4 characters. Whoever has it
 /// can act as this node: show it only to the owner, never store it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

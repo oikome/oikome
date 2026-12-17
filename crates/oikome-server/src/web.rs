@@ -88,6 +88,7 @@ use oikome_api::{
 use oikome_api::{
     KnowledgeChunksRequest, ModelRef, RetrievalTest, SetKnowledgeChunk, SetKnowledgeModel,
 };
+use oikome_api::{StatusIgnore, StatusIgnoreRef};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use subtle::ConstantTimeEq;
@@ -451,6 +452,9 @@ impl WebState {
             "list_devices" => json_op!(list_devices, Empty),
             "remove_device" => json_op!(remove_device, DidRef),
             "rename_node" => json_op!(rename_node, NodeName),
+            "list_status_ignores" => json_op!(list_status_ignores, Empty),
+            "ignore_status" => json_op!(ignore_status, StatusIgnore),
+            "unignore_status" => json_op!(unignore_status, StatusIgnoreRef),
             "set_home_cards" => json_op!(set_home_cards, HomeCards),
             "pin_to_home" => json_op!(pin_to_home, PinRef),
             "unpin_from_home" => json_op!(unpin_from_home, PinRef),

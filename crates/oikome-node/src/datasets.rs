@@ -141,9 +141,9 @@ pub struct DatasetRead {
     pub files: Vec<String>,
 }
 
-/// Reads worked out lately, by dataset and what it looked like then: a
-/// statement binds its tables first, and a dataset needn't be worked out
-/// again until it changes.
+/// Reads worked out lately, by the data center's cache of the dataset, the
+/// dataset's folder and what it looked like then: a statement binds its
+/// tables first, and a dataset needn't be worked out again until it changes.
 fn reads() -> &'static Mutex<HashMap<String, DatasetRead>> {
     static READS: OnceLock<Mutex<HashMap<String, DatasetRead>>> = OnceLock::new();
     READS.get_or_init(Default::default)
@@ -187,7 +187,7 @@ pub async fn read(
     match place.local_file(path) {
         Some(dir) => {
             let mark = local_mark(&dir, kind)?;
-            let key = format!("{}\0{}\0{mark}", location.id, path);
+            let key = format!("{}\0{}\0{mark}", cache.display(), dir.display());
             if let Some(read) = reads().lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
                 return Ok(read.clone());
             }
@@ -204,7 +204,7 @@ pub async fn read(
             Ok(read)
         }
         None => {
-            let key = format!("{}\0{}\0{size}\0{modified_ms}", location.id, path);
+            let key = format!("{}\0{size}\0{modified_ms}", cache.display());
             if let Some(read) = reads().lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
                 if source_exists(&read.source) {
                     return Ok(read.clone());

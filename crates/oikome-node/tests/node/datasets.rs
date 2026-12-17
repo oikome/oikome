@@ -344,6 +344,29 @@ async fn a_dataset_read_many_times_at_once_gives_each_its_rows() {
     }
 }
 
+/// Two data centers in one program, each with a collection of the same
+/// name holding the same dataset at the same path, read their own copies.
+#[tokio::test(flavor = "multi_thread")]
+async fn data_centers_with_collections_of_one_name_read_their_own_datasets() {
+    let (a, b) = (node(), node());
+    a.write_datasets().await;
+    let folders = [owner_folder(), owner_folder()];
+    for (n, folder) in [(&a, &folders[0]), (&b, &folders[1])] {
+        copy_dir(&a.items(), &folder.path().join("lab/items"));
+        n.sql(&format!(
+            "CREATE SPACE home WITH PLACE = 'local', PATH = '{}'",
+            folder.path().display()
+        ))
+        .await;
+    }
+    assert_eq!(a.count("home.items").await, 2);
+    a.sql("INSERT INTO notes.items VALUES (3, 'c', [1, 1])")
+        .await;
+    copy_dir(&a.items(), &folders[0].path().join("lab/items"));
+    assert_eq!(a.count("home.items").await, 3);
+    assert_eq!(b.count("home.items").await, 2);
+}
+
 fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {

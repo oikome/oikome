@@ -1086,10 +1086,11 @@ impl Api {
     }
 
     fn xmp_sidecars_enabled(&self) -> Result<bool, ApiError> {
-        Ok(self.settings()?.xmp_sidecars.unwrap_or(true))
+        Ok(self.settings()?.xmp_sidecars)
     }
 
-    /// Whether tags are written to RAW files' Lightroom sidecars.
+    /// Whether tags are written to the Lightroom sidecars of RAW files in
+    /// folders on this computer.
     pub async fn xmp_sidecars(
         &self,
         caller: &Caller,
@@ -1109,7 +1110,7 @@ impl Api {
         req: crate::XmpSidecars,
     ) -> Result<crate::XmpSidecars, ApiError> {
         caller.require_owner()?;
-        self.update_settings(|settings| settings.xmp_sidecars = Some(req.enabled))?;
+        self.update_settings(|settings| settings.xmp_sidecars = req.enabled)?;
         if req.enabled {
             for space in self.list_spaces(caller, Empty {}).await? {
                 if space.in_place.is_none() {

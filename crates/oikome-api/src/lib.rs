@@ -141,9 +141,10 @@ struct NodeSettings {
     /// The setting up of this data center is in Activity.
     #[serde(default)]
     setup_logged: bool,
-    /// Whether tags go into RAW XMP sidecars. None means yes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    xmp_sidecars: Option<bool>,
+    /// Whether tags go into the XMP sidecars of RAW files in folders on
+    /// this computer. Off until the owner turns it on.
+    #[serde(default)]
+    xmp_sidecars: bool,
     /// Collections saved from filters (Keep Updated or Only These Files).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) saved_filters: Vec<filters::StoredFilter>,

@@ -1790,7 +1790,8 @@ export type TaggedFile = { space: string, file: FileItem, };
 export type TagPage = { tag: TagSummary, files: Array<TaggedFile>, };
 
 /**
- * `xmp_sidecars`: whether tags are written to RAW files' Lightroom sidecars.
+ * `xmp_sidecars`: whether tags are written to the Lightroom sidecars of
+ * RAW files in folders on this computer; off until the owner turns it on.
  */
 export type XmpSidecars = { enabled: boolean, };
 

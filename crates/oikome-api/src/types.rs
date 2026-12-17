@@ -569,7 +569,8 @@ pub struct RenameTag {
     pub to: String,
 }
 
-/// `xmp_sidecars`: whether tags are written to RAW files' Lightroom sidecars.
+/// `xmp_sidecars`: whether tags are written to the Lightroom sidecars of
+/// RAW files in folders on this computer; off until the owner turns it on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct XmpSidecars {

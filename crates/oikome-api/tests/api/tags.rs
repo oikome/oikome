@@ -304,7 +304,10 @@ async fn raw_keywords_are_lightrooms_sidecar() {
     assert_eq!(listing.files.len(), 1);
     assert!(listing.files[0].tags.is_empty());
 
+    // Sidecars are off until the owner turns them on: the tag stays in
+    // Oikome and nothing is written beside the RAW file.
     let raw = "Day 1/IMG_0001.CR3";
+    assert!(!n.api.xmp_sidecars(&OWNER, Empty {}).await.unwrap().enabled);
     n.api
         .edit_tags(
             &OWNER,
@@ -318,6 +321,15 @@ async fn raw_keywords_are_lightrooms_sidecar() {
         .await
         .unwrap();
     let sidecar = raw_dir.join("IMG_0001.xmp");
+    assert!(!sidecar.exists());
+    let listed = n.api.list_files(&OWNER, page(Some("Day 1"))).await.unwrap();
+    assert_eq!(listed.files[0].tags, vec!["travel"]);
+
+    // Turning them on writes the tags already there.
+    n.api
+        .set_xmp_sidecars(&OWNER, XmpSidecars { enabled: true })
+        .await
+        .unwrap();
     assert!(sidecar.is_file());
     assert!(!raw_dir.join("IMG_0001.CR3.xmp").exists());
     let xml = std::fs::read_to_string(&sidecar).unwrap();

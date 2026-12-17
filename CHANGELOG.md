@@ -14,6 +14,7 @@ Oikome has not been released yet. Everything below is in the `main` branch.
 - Data sources: File Import and RustFS are part of Oikome; Notion pages and databases sync as ordinary files, and flomo exports are read, through plugins.
 - Analysis: analysis tables from CSV, TSV, Parquet, JSON Lines and Excel files, and from Iceberg tables and Lance datasets found in a collection; charts with filters, drill-down and comparisons over time, published to Home.
 - Home: collections, folders and files pinned as cards that show what they hold now, from their own menus or Add a Card.
+- Organizing: tags and favourites on any file, and filters saved as collections that keep updated or keep only the files they have; AI assistants you allow may organize a collection's tags, favourites and saved filters, with Undo. Tags on RAW files can go to Lightroom's XMP sidecars once you turn that on.
 - Search and AI: full-text search, and semantic search with a model that runs on your computer; AI assistants read the collections you grant them, over MCP.
 - Sharing: contacts and contact groups, invites delivered to a contact's data center, shares you can take back at any time, public shares, lending your computer to contacts, and reaching home from another network without a relay.
 - Backups: scheduled, incremental and encrypted, to up to four places.

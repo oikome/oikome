@@ -351,19 +351,20 @@ test("first run: name the data center and save its recovery key", async () => {
   await expect(page.locator(".screen-node__name")).toHaveText("Home");
 });
 
-test("Settings writes RAW XMP sidecars by default and saves the choice", async () => {
+test("Settings leaves RAW XMP sidecars off until turned on and saves the choice", async () => {
   await page.goto(`${base}/settings`);
   const sidecars = page.getByRole("region", { name: "RAW XMP sidecars" });
   await expect(sidecars).toContainText("Tags on other files stay in Oikome.");
   const toggle = sidecars.getByRole("switch", {
     name: "Write tags to XMP sidecars beside RAW files",
   });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
   await expect(toggle).toBeChecked();
+  await expect.poll(async () => (await api("xmp_sidecars")).enabled).toBe(true);
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await expect.poll(async () => (await api("xmp_sidecars")).enabled).toBe(false);
-  await toggle.click();
-  await expect(toggle).toBeChecked();
   await page.goto(`${base}/`);
 });
 

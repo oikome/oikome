@@ -210,7 +210,10 @@ echo "ok   node-b can't reach node-a without a contact that helps"
 echo "== 3. router-a turns UPnP on: node-a's port is opened, node-b reads through it"
 "${COMPOSE[@]}" exec -d router-a sh -c 'nat-router upnp >/tmp/miniupnpd.log 2>&1'
 wait_for "node-a's router opened its port" 120 is_reachable node-a direct
-check_contains "router-a maps the port to node-a" "192.168.10.10:4001" \
+# The router's iptables prints miniupnpd's DNAT without its destination
+# ("[unsupported revision]"); that it reaches node-a is the read below,
+# with node-c not helping.
+check_contains "router-a forwards the port" "--dport 4001 -j DNAT" \
     "$("${COMPOSE[@]}" exec -T router-a iptables -t nat -S MINIUPNPD)"
 # A new invite carries the address the router opened.
 INVITE=$(share node-a blog "$DID_B")

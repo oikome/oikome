@@ -11,6 +11,7 @@ export type IconName =
   | "archive"
   | "audio"
   | "back"
+  | "bell"
   | "check"
   | "chevron"
   | "close"
@@ -160,6 +161,12 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   back: <path d="M15 5l-7 7 7 7" />,
+  bell: (
+    <>
+      <path d="M18 8.5a6 6 0 1 0-12 0c0 6-2.5 6.5-2.5 6.5h17S18 14.5 18 8.5Z" />
+      <path d="M10 19a2.2 2.2 0 0 0 4 0" />
+    </>
+  ),
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   chevron: <path d="M9 5l7 7-7 7" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,

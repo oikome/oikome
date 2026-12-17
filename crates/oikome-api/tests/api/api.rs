@@ -11015,3 +11015,106 @@ async fn removing_a_collection_can_take_its_pins_off_home() {
     let spaces: Vec<String> = pinned(&info).into_iter().map(|pin| pin.0).collect();
     assert_eq!(spaces, ["getting-started", "brand-deals"]);
 }
+
+#[tokio::test]
+async fn status_ignores_are_owner_only_and_keep_one_condition_per_issue() {
+    let n = node();
+    assert!(n
+        .api
+        .list_status_ignores(&OWNER, Empty {})
+        .await
+        .unwrap()
+        .is_empty());
+
+    let first = StatusIgnore {
+        id: "source:brand-deals".into(),
+        fingerprint: "failed:1".into(),
+    };
+    let after_first = n.api.ignore_status(&OWNER, first.clone()).await.unwrap();
+    assert_eq!(after_first, vec![first]);
+    let changed = StatusIgnore {
+        id: "source:brand-deals".into(),
+        fingerprint: "failed:2".into(),
+    };
+    let after_changed = n.api.ignore_status(&OWNER, changed.clone()).await.unwrap();
+    assert_eq!(after_changed, vec![changed]);
+    assert!(n
+        .api
+        .ignore_status(
+            &OWNER,
+            StatusIgnore {
+                id: " ".into(),
+                fingerprint: "x".into()
+            }
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        n.api
+            .list_status_ignores(&OWNER, Empty {})
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let other = StatusIgnore {
+        id: "storage:this-computer".into(),
+        fingerprint: "watch".into(),
+    };
+    n.api.ignore_status(&OWNER, other.clone()).await.unwrap();
+    let left = n
+        .api
+        .unignore_status(
+            &OWNER,
+            StatusIgnoreRef {
+                id: "source:brand-deals".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(left, vec![other]);
+    assert!(
+        n.api
+            .unignore_status(&OWNER, StatusIgnoreRef { id: "nope".into() })
+            .await
+            .unwrap()
+            .len()
+            == 1
+    );
+
+    let phone = Caller::OwnerDevice {
+        did: did(5),
+        token_id: "phone".into(),
+    };
+    assert_eq!(
+        n.api
+            .list_status_ignores(&phone, Empty {})
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::PermissionDenied
+    );
+    assert_eq!(
+        n.api
+            .ignore_status(
+                &phone,
+                StatusIgnore {
+                    id: "x".into(),
+                    fingerprint: "y".into()
+                }
+            )
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::PermissionDenied
+    );
+    assert_eq!(
+        n.api
+            .unignore_status(&phone, StatusIgnoreRef { id: "x".into() })
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::PermissionDenied
+    );
+}

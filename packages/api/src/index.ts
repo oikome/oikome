@@ -102,6 +102,17 @@ export type NodeName = {
 name: string, };
 
 /**
+ * `list_status_ignores`, `ignore_status`: an issue the owner hid until the
+ * condition it reports changes. `fingerprint` is that condition.
+ */
+export type StatusIgnore = { id: string, fingerprint: string, };
+
+/**
+ * `unignore_status`: the issue to put back in the Status list.
+ */
+export type StatusIgnoreRef = { id: string, };
+
+/**
  * A card on Home: the apps' own id for it (such as `recent` or
  * `totals:spending`, `chart:<id>` for a chart, `pin:<id>` for something
  * pinned) and how many of Home's twelve columns it spans; without a width,

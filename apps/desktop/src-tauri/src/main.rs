@@ -512,6 +512,44 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StatusNotice {
+    id: String,
+    title: String,
+    detail: String,
+}
+
+/// A new Needs attention issue from the web app's Status feed. The window
+/// is in front only to answer for itself; when it is away, show the system
+/// notification and report which issues it showed. An issue is sent only
+/// once until its fingerprint changes: the screen remembers what was shown.
+#[tauri::command]
+fn notify_status(app: AppHandle, notices: Vec<StatusNotice>) -> Vec<String> {
+    let in_front = app.get_webview_window(WINDOW).is_some_and(|window| {
+        window.is_visible().unwrap_or(false)
+            && window.is_focused().unwrap_or(false)
+            && !window.is_minimized().unwrap_or(false)
+    });
+    if in_front {
+        return Vec::new();
+    }
+    let mut shown = Vec::new();
+    for notice in notices {
+        match app
+            .notification()
+            .builder()
+            .title(notice.title)
+            .body(notice.detail)
+            .show()
+        {
+            Ok(()) => shown.push(notice.id),
+            Err(error) => eprintln!("could not show a status notification: {error}"),
+        }
+    }
+    shown
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let background = std::env::args().any(|arg| arg == BACKGROUND);
     let quit = std::env::args().any(|arg| arg == QUIT);
@@ -520,7 +558,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             settings::info,
             settings::set_background,
             settings::set_launch_at_login,
-            settings::install_command_line
+            settings::install_command_line,
+            notify_status
         ])
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|arg| arg == QUIT) {

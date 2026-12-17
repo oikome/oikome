@@ -102,6 +102,8 @@ import type {
   PublicShareRef,
   NodeInfo,
   NodeName,
+  StatusIgnore,
+  StatusIgnoreRef,
   Plugin,
   PluginCollections,
   PluginFolder,
@@ -215,6 +217,9 @@ export interface NodeClient {
   listDevices(): Promise<Device[]>;
   removeDevice(request: DidRef): Promise<Empty>;
   renameNode(request: NodeName): Promise<NodeInfo>;
+  listStatusIgnores(): Promise<StatusIgnore[]>;
+  ignoreStatus(request: StatusIgnore): Promise<StatusIgnore[]>;
+  unignoreStatus(request: StatusIgnoreRef): Promise<StatusIgnore[]>;
   recoveryKey(): Promise<RecoveryKey>;
   confirmRecoveryKey(): Promise<NodeInfo>;
   listSpaces(): Promise<SpaceSummary[]>;
@@ -572,6 +577,18 @@ export class HttpClient implements NodeClient {
 
   renameNode(request: NodeName): Promise<NodeInfo> {
     return this.#json("rename_node", request);
+  }
+
+  listStatusIgnores(): Promise<StatusIgnore[]> {
+    return this.#json("list_status_ignores", {});
+  }
+
+  ignoreStatus(request: StatusIgnore): Promise<StatusIgnore[]> {
+    return this.#json("ignore_status", request);
+  }
+
+  unignoreStatus(request: StatusIgnoreRef): Promise<StatusIgnore[]> {
+    return this.#json("unignore_status", request);
   }
 
   recoveryKey(): Promise<RecoveryKey> {

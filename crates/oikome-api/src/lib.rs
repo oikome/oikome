@@ -145,6 +145,9 @@ struct NodeSettings {
     /// this computer. Off until the owner turns it on.
     #[serde(default)]
     xmp_sidecars: bool,
+    /// Status issues the owner hid until their condition changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    status_ignores: Vec<StatusIgnore>,
     /// Collections saved from filters (Keep Updated or Only These Files).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) saved_filters: Vec<filters::StoredFilter>,
@@ -643,6 +646,56 @@ impl Api {
             home_cards: settings.home_cards.clone(),
             flight_url: if owner { self.flight_url.clone() } else { None },
         })
+    }
+
+    /// The issues the owner hid from Status until their condition changes.
+    pub async fn list_status_ignores(
+        &self,
+        caller: &Caller,
+        _: Empty,
+    ) -> Result<Vec<StatusIgnore>, ApiError> {
+        caller.require_owner()?;
+        Ok(self.settings()?.status_ignores)
+    }
+
+    /// Hide one Status issue until the condition its fingerprint names changes.
+    pub async fn ignore_status(
+        &self,
+        caller: &Caller,
+        req: StatusIgnore,
+    ) -> Result<Vec<StatusIgnore>, ApiError> {
+        caller.require_owner()?;
+        let id = req.id.trim();
+        if id.is_empty()
+            || id.chars().count() > 160
+            || req.fingerprint.is_empty()
+            || req.fingerprint.len() > 4096
+        {
+            return Err(ApiError::invalid(
+                "a Status issue has an id and a condition",
+            ));
+        }
+        self.update_settings(|settings| {
+            settings.status_ignores.retain(|entry| entry.id != id);
+            settings.status_ignores.push(StatusIgnore {
+                id: id.to_string(),
+                fingerprint: req.fingerprint,
+            });
+        })?;
+        Ok(self.settings()?.status_ignores)
+    }
+
+    /// Put an ignored Status issue back in the list.
+    pub async fn unignore_status(
+        &self,
+        caller: &Caller,
+        req: StatusIgnoreRef,
+    ) -> Result<Vec<StatusIgnore>, ApiError> {
+        caller.require_owner()?;
+        self.update_settings(|settings| {
+            settings.status_ignores.retain(|entry| entry.id != req.id)
+        })?;
+        Ok(self.settings()?.status_ignores)
     }
 
     /// Give the data center a name.

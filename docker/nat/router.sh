@@ -20,7 +20,7 @@ listening_ip=$lan
 enable_upnp=yes
 enable_natpmp=yes
 secure_mode=yes
-system_uuid=3d3cec3a-8cf0-11e0-98ee-001a6bd2d07b
+uuid=3d3cec3a-8cf0-11e0-98ee-001a6bd2d07b
 allow 1024-65535 ${HOME_NET}0/24 1024-65535
 deny 0-65535 0.0.0.0/0 0-65535
 CONF

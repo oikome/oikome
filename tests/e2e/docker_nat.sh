@@ -202,6 +202,9 @@ echo "== 2. node-c stops helping: node-b, started again, can't reach node-a"
 api node-c set_network '{"helpContacts":false}' >/dev/null
 "${COMPOSE[@]}" restart node-b >/dev/null
 wait_for "node-b is up again" 120 logs_contain node-b "serving the web API"
+# Its web sessions went with the old process: the next call logs in again
+# with the link the new one wrote.
+"${COMPOSE[@]}" exec -T node-b rm -f /tmp/oikome-session
 if sql node-b "SELECT count(*) FROM blog.posts" >/dev/null 2>&1; then
     fail "node-b read node-a's blog with node-c not helping"
 fi

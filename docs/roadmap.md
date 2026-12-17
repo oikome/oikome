@@ -187,7 +187,7 @@ From the Notion data source on, stages are not numbered ahead: a stage is named,
 | Done | Pinned collections, folders and files on Home: a card each, pinned from its own menu or Add a Card, showing what it holds now and saying so when it can't; the examples pin getting-started first | |
 | Done | Tags, favourites and filters saved as collections; agents organising within limits (PR 66; steps 1–3) | #59 |
 | P1 | Table semantics, then tables as knowledge (K3) | |
-| P1 | docker-e2e passing whole. Hole punching between two routers passes since #64; the part after it, a router opening the node's port by UPnP, never ran, because the test router's miniupnpd refused its configuration (`system_uuid` instead of `uuid`, corrected after PR 66). Done once a whole run passes | |
+| P1 | docker-e2e passing whole. Hole punching between two routers passes since #64; the part after it, a router opening the node's port by UPnP, never ran, because the test router's miniupnpd refused its configuration (`system_uuid` instead of `uuid`); with that corrected after PR 66, the node opened its port and then stopped, building the opened address wrongly (corrected too). Done once a whole run passes | |
 | P2 | Dark mode: the app follows the system's light or dark appearance, as Settings in the PRD describes; the desktop, web and phone apps are light only so far | |
 | P2 | Big screen, a plugin | #41 |
 | P2 | Publishing as a plugin capability, with writing in Oikome | #43 |

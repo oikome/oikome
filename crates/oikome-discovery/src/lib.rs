@@ -354,6 +354,18 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// The address peers reach through the port the router opened at
+/// `external`: TCP, or QUIC over UDP.
+fn opened_address(external: std::net::SocketAddrV4, protocol: MappingProtocol) -> Multiaddr {
+    let address = Multiaddr::empty().with(Protocol::Ip4(*external.ip()));
+    match protocol {
+        MappingProtocol::Tcp => address.with(Protocol::Tcp(external.port())),
+        MappingProtocol::Udp => address
+            .with(Protocol::Udp(external.port()))
+            .with(Protocol::QuicV1),
+    }
+}
+
 /// `listen` on the port kept from last time, when it asks for any port.
 fn with_kept_port(listen: &Multiaddr, kept: Option<u16>) -> Option<Multiaddr> {
     let kept = kept?;
@@ -1380,22 +1392,7 @@ impl State {
             ] {
                 if let Some(Mapped::Open { external }) = mapped {
                     if addr::is_public(IpAddr::V4(*external.ip())) {
-                        let suffix = match protocol {
-                            MappingProtocol::Tcp => "tcp",
-                            MappingProtocol::Udp => "udp",
-                        };
-                        let address: Multiaddr = format!(
-                            "/ip4/{}/{suffix}/{}/{}",
-                            external.ip(),
-                            external.port(),
-                            match protocol {
-                                MappingProtocol::Tcp => "",
-                                MappingProtocol::Udp => "/quic-v1",
-                            }
-                        )
-                        .parse()
-                        .expect("a mapped multiaddr");
-                        opened_addrs.insert(address);
+                        opened_addrs.insert(opened_address(*external, protocol));
                     }
                 }
             }
@@ -1671,5 +1668,20 @@ mod tests {
         );
         assert_eq!(with_kept_port(&fixed, Some(52000)), None);
         assert_eq!(with_kept_port(&any, None), None);
+    }
+
+    #[test]
+    fn a_port_the_router_opened_is_given_as_an_address() {
+        let external = "11.11.0.2:4001".parse().unwrap();
+        assert_eq!(
+            opened_address(external, MappingProtocol::Tcp),
+            "/ip4/11.11.0.2/tcp/4001".parse::<Multiaddr>().unwrap()
+        );
+        assert_eq!(
+            opened_address(external, MappingProtocol::Udp),
+            "/ip4/11.11.0.2/udp/4001/quic-v1"
+                .parse::<Multiaddr>()
+                .unwrap()
+        );
     }
 }

@@ -1633,6 +1633,9 @@ export const zhHans: Strings = {
     turnedAwayOutside: (who: string) => `${lead(who)}试图从你的网络外连接，被拒绝了`,
     detailOutside:
       "只有联系人能从你的网络外连接这台电脑。这次连接不是来自联系人，所以在它请求任何内容之前就被拒绝了。",
+    turnedAwayAgent: (who: string) => `${lead(who)}试图以 Agent 身份连接，被拒绝了`,
+    detailAgentKey: (n: number) =>
+      `有 Agent 试图通过 MCP 连接${n > 1 ? ` ${num(n)} 次` : ""}，但没有带密钥、带的密钥从未发放过，或是已结束访问的 Agent 的密钥，所以${n > 1 ? "每次请求都" : "请求"}在读取任何内容之前就被拒绝了。`,
     taskFailed: (who: string) => `${lead(who)}在这台电脑上的任务没有完成`,
     workedOut: (who: string, what: string, lender: string) =>
       `${lead(who)}在 ${lender} 的电脑上计算了 ${what} 的每日合计`,

@@ -1680,6 +1680,9 @@ export const ko: Strings = {
     turnedAwayOutside: (who: string) => `${iGa(who)} 네트워크 밖에서 연결하려다 거부됨`,
     detailOutside:
       "네트워크 밖에서는 연락처만 이 컴퓨터에 연결할 수 있어요. 연락처가 아니어서 무언가를 요청하기도 전에 거부됐어요.",
+    turnedAwayAgent: (who: string) => `${iGa(who)} 에이전트로 연결하려다 거부됨`,
+    detailAgentKey: (n: number) =>
+      `에이전트가 MCP로${n > 1 ? ` ${num(n)}번` : ""} 연결하려 했지만 키가 없거나, 발급된 적 없는 키이거나, 접근이 종료된 에이전트의 키여서 ${n > 1 ? "모든 요청이" : "요청이"} 무언가를 읽기 전에 거부됐어요.`,
     taskFailed: (who: string) => `${who}의 작업이 이 컴퓨터에서 끝나지 못함`,
     workedOut: (who: string, what: string, lender: string) =>
       `${iGa(who)} ${lender} 님의 컴퓨터에서 ${what}의 일별 합계를 계산함`,

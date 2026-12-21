@@ -34,6 +34,11 @@ export function who(item: AccessItem): string {
   }
 }
 
+/** An agent turned away at the door: its key is no connected agent's. */
+function refusedAgent(item: AccessItem): boolean {
+  return item.method === "assistant_authenticate";
+}
+
 function lends(item: AccessItem): boolean {
   return item.method === "do_exchange:oikome.compute" || item.method === "do_action:oikome.compute_methods";
 }
@@ -62,7 +67,7 @@ function Deed({ item }: { item: AccessItem }) {
 function through(item: AccessItem): string {
   if (item.who === "you") return s.viaThisComputer;
   if (item.who === "plugin") return s.viaPlugin;
-  if (item.who === "assistant") return s.viaAssistant;
+  if (item.who === "assistant" || refusedAgent(item)) return s.viaAssistant;
   // Compute lines carry their grant's id too: lending first.
   if (lends(item)) return s.viaLending;
   if (item.shareId) return s.viaShare;
@@ -81,6 +86,7 @@ export function sentence(item: AccessItem): string {
   const what = item.spaces.length > 0 ? listNames(item.spaces) : s.yourData;
   // Turned away at the door: not a contact, from outside the network (3.12).
   if (item.method === "connect") return s.turnedAwayOutside(name);
+  if (refusedAgent(item)) return s.turnedAwayAgent(name);
   if (item.method === "owner_setup") return s.setUp(name);
   if (item.method === "owner_examples") return s.addedExamples(name, what);
   if (item.method === "owner_key") return s.savedKey(name);
@@ -172,6 +178,8 @@ function detail(item: AccessItem): { body: string; go?: { to: string; label: str
       break;
     case "connect":
       return { body: s.detailOutside, go: { to: "/settings", label: s.goSettings } };
+    case "assistant_authenticate":
+      return { body: s.detailAgentKey(item.count), go: { to: "/assistants", label: s.goAssistants } };
     case "do_action:oikome.deliver_invite":
       return {
         body: item.outcome === "allowed" ? s.detailInvite(name) : s.detailInviteRefused(name),
@@ -208,8 +216,9 @@ function organizedDetail(item: AccessItem): string {
 
 type Filter = "all" | "people" | "assistants" | "plugins" | "you";
 
-/** The filter a line shows under (the owner's own phone under You); a computer with no name here only under Everyone. */
+/** The filter a line shows under (the owner's own phone under You, an agent turned away at the door under Agents); a computer with no name here only under Everyone. */
 function kindOf(item: AccessItem): Filter | undefined {
+  if (refusedAgent(item)) return "assistants";
   return (
     {
       you: "you",

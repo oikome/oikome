@@ -57,6 +57,8 @@ const SEARCH_METHOD: &str = "assistant_search";
 const READ_METHOD: &str = "assistant_read";
 const CHART_METHOD: &str = "assistant_chart";
 const SAVE_CHART_METHOD: &str = "assistant_save_chart";
+/// An agent turned away at the door, its key no connected agent's.
+const AUTHENTICATE_METHOD: &str = "assistant_authenticate";
 /// One line a minute for everything an assistant organizes in a collection.
 pub(crate) const ORGANIZE_METHOD: &str = "assistant_organize";
 /// How often its last use is written down.
@@ -382,16 +384,38 @@ impl Api {
         self.list_assistants(caller, Empty {}).await
     }
 
-    /// The caller an assistant's token stands for, or `None` for a token
-    /// of no assistant or of one whose access ended. Notes when it was used.
-    pub fn assistant_by_token(&self, token: &str) -> Option<Caller> {
-        let hash = blake3::hash(token.as_bytes());
-        let found = self
-            .stored_assistants()
-            .ok()?
-            .into_iter()
-            .filter(Stored::active)
-            .find(|a| token_matches(&hash, &a.token_hash))?;
+    /// The caller an assistant's token stands for, or `None` for no token,
+    /// a token of no assistant or of one whose access ended, which is a
+    /// refusal in Activity. Notes when it was used.
+    pub fn assistant_by_token(&self, token: Option<&str>) -> Option<Caller> {
+        let found = token.and_then(|token| {
+            let hash = blake3::hash(token.as_bytes());
+            self.stored_assistants()
+                .ok()?
+                .into_iter()
+                .filter(Stored::active)
+                .find(|a| token_matches(&hash, &a.token_hash))
+        });
+        let Some(found) = found else {
+            self.record(AccessEntry {
+                at_ms: now_ms(),
+                caller: None,
+                method: AUTHENTICATE_METHOD.to_string(),
+                spaces: Vec::new(),
+                token_id: None,
+                outcome: Outcome::Denied,
+                reason: Some(
+                    match token {
+                        None => "no key",
+                        Some(_) => "not the key of a connected agent",
+                    }
+                    .to_string(),
+                ),
+                detail: None,
+                merge: true,
+            });
+            return None;
+        };
         let now = now_ms();
         if found
             .last_used_ms

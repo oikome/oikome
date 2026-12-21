@@ -1655,6 +1655,9 @@ export const ja: Strings = {
     turnedAwayOutside: (who: string) => `${who} がネットワークの外から接続しようとし、拒否されました`,
     detailOutside:
       "ネットワークの外からこのコンピュータに接続できるのは連絡先だけです。これは連絡先ではなかったため、何かを求める前に拒否されました。",
+    turnedAwayAgent: (who: string) => `${who} がエージェントとして接続しようとし、拒否されました`,
+    detailAgentKey: (n: number) =>
+      `エージェントが MCP で${n > 1 ? ` ${num(n)} 回` : ""}接続しようとしましたが、キーがない、発行されていないキー、またはアクセスを終了したエージェントのキーだったため、${n > 1 ? "すべての要求が" : "要求は"}何かを読み取る前に拒否されました。`,
     taskFailed: (who: string) => `${who} のタスクはこのコンピュータで完了しませんでした`,
     workedOut: (who: string, what: string, lender: string) =>
       `${who} が ${lender} のコンピュータで ${what} の日別合計を集計しました`,

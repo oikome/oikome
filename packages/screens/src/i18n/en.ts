@@ -1709,6 +1709,9 @@ export const en = {
     turnedAwayOutside: (who: string) => `${who} tried to connect from outside your network and was turned away`,
     detailOutside:
       "Only contacts can connect to this computer from outside your network. This wasn't one, so it was turned away before it could ask for anything.",
+    turnedAwayAgent: (who: string) => `${who} tried to connect as an agent and was turned away`,
+    detailAgentKey: (n: number) =>
+      `An agent tried to connect over MCP${n > 1 ? ` ${n} times` : ""} with no key, a key that was never given, or the key of an agent whose access was ended. ${n > 1 ? "Every request was" : "It was"} turned away before it could read anything.`,
     taskFailed: (who: string) => `${who}'s task on this computer didn't finish`,
     workedOut: (who: string, what: string, lender: string) =>
       `${who} worked out ${what}'s daily totals on ${lender}'s computer`,

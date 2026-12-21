@@ -1474,6 +1474,8 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   await page.getByRole("radio", { name: "Agents" }).click();
   await expect(page.getByText("searched getting-started for “welcome”").first()).toBeVisible();
   await expect(page.getByText("was turned away from photo-library").first()).toBeVisible();
+  // The requests with no key or someone else's, turned away at the door.
+  await expect(page.getByText("tried to connect as an agent and was turned away").first()).toBeVisible();
 
   // Its access ended: the very next request is refused; removed, it's gone.
   await page.goto(`${base}/assistants`);

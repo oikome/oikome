@@ -65,11 +65,12 @@ use oikome_network::protocol::{
     digest, encode_stream, is_file_hash, is_identifier, is_table_name, parse_schema_payload,
     schema_payload, FetchFileRequest, ListTablesRequest, ListTablesResponse, QueryTicket,
     SnapshotRequest, SnapshotResponse, ACTION_COMPUTE_METHODS, ACTION_DELIVER_INVITE,
-    ACTION_DEVICE, ACTION_FETCH_FILE, ACTION_LIST_TABLES, ACTION_PAIR_DEVICE, ACTION_SNAPSHOT,
-    FILE_CHUNK_BYTES, HEADER_AUTH, HEADER_UCAN, MAX_SQL_BYTES, METHOD_COMPUTE,
-    METHOD_COMPUTE_METHODS, METHOD_DELIVER_INVITE, METHOD_DEVICE, METHOD_DO_GET, METHOD_FETCH_FILE,
-    METHOD_GET_SCHEMA, METHOD_LIST_TABLES, METHOD_PAIR_DEVICE, METHOD_PUBLIC_CHALLENGE,
-    METHOD_PUBLIC_QUERY, METHOD_PUBLIC_VERIFY, METHOD_SNAPSHOT,
+    ACTION_DEVICE, ACTION_FETCH_FILE, ACTION_GET_SKILL, ACTION_LIST_SKILLS, ACTION_LIST_TABLES,
+    ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, FILE_CHUNK_BYTES, HEADER_AUTH, HEADER_UCAN, MAX_SQL_BYTES,
+    METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_DELIVER_INVITE, METHOD_DEVICE, METHOD_DO_GET,
+    METHOD_FETCH_FILE, METHOD_GET_SCHEMA, METHOD_GET_SKILL, METHOD_LIST_SKILLS, METHOD_LIST_TABLES,
+    METHOD_PAIR_DEVICE, METHOD_PUBLIC_CHALLENGE, METHOD_PUBLIC_QUERY, METHOD_PUBLIC_VERIFY,
+    METHOD_SNAPSHOT,
 };
 use oikome_node::access_log::entry_now;
 use oikome_node::snapshot::table_snapshot;
@@ -87,6 +88,7 @@ use crate::replay::{ReplayError, ReplayGuard};
 mod compute;
 mod device;
 mod invite;
+mod skills;
 
 const DENIED: &str = "permission denied";
 const MAX_ACTION_BODY_BYTES: usize = 4096;
@@ -952,6 +954,18 @@ impl FlightService for OikomeFlightService {
                 self.audit(entry, &result);
                 single_result(result?)
             }
+            ACTION_LIST_SKILLS => {
+                let mut entry = entry_now(METHOD_LIST_SKILLS);
+                let result = self.list_skills(&mut entry, request).await;
+                self.audit(entry, &result);
+                single_result(result?)
+            }
+            ACTION_GET_SKILL => {
+                let mut entry = entry_now(METHOD_GET_SKILL);
+                let result = self.get_skill(&mut entry, request).await;
+                self.audit(entry, &result);
+                result?
+            }
             ACTION_LIST_TABLES => {
                 let mut entry = entry_now(METHOD_LIST_TABLES);
                 let result = self.list_tables(&mut entry, request).await;
@@ -1004,6 +1018,14 @@ impl FlightService for OikomeFlightService {
             action(
                 ACTION_DELIVER_INVITE,
                 "Hand a contact an invite made for it",
+            ),
+            action(
+                ACTION_LIST_SKILLS,
+                "Skills the owner shows the calling contact",
+            ),
+            action(
+                ACTION_GET_SKILL,
+                "One skill the owner shows the calling contact, files and all",
             ),
             action(
                 ACTION_LIST_TABLES,

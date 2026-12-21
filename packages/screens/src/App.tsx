@@ -29,6 +29,7 @@ import type { PhonePlatform } from "./mobile";
 import { Link, navigate, previousPage, useLocation } from "./router";
 import { Activity } from "./screens/Activity";
 import { Assistants } from "./screens/Assistants";
+import { SkillDetail, Skills, SKILLS_PATH } from "./screens/Skills";
 import { Plugins } from "./screens/Plugins";
 import { GROUP_KEYS, groupTitle, PluginGroup } from "./screens/PluginBrowse";
 import { useWaitingUpdates } from "./catalog";
@@ -79,7 +80,15 @@ interface NavItem {
   to: string;
   label: string;
   icon: IconName;
+  /** Pages under this one, shown when it is open; it has no page of its own. */
+  children?: NavItem[];
 }
+
+/** A page, with the group it is listed under in the sidebar. */
+type Page = NavItem & { group?: NavItem };
+
+const AGENTS_PATH = "/agents";
+const MCP_PATH = "/agents/mcp";
 
 // Functions, so their labels are those of the language in use.
 const NAV = (): NavItem[] => [
@@ -87,7 +96,15 @@ const NAV = (): NavItem[] => [
   { to: "/collections", label: strings.nav.collections, icon: "collection" },
   { to: "/sources", label: strings.nav.sources, icon: "download" },
   { to: "/sharing", label: strings.nav.sharing, icon: "person-plus" },
-  { to: "/assistants", label: strings.nav.assistants, icon: "ai" },
+  {
+    to: AGENTS_PATH,
+    label: strings.nav.agents,
+    icon: "ai",
+    children: [
+      { to: MCP_PATH, label: strings.nav.mcp, icon: "ai" },
+      { to: SKILLS_PATH, label: strings.nav.skills, icon: "ai" },
+    ],
+  },
   { to: "/plugins", label: strings.nav.plugins, icon: "plugin" },
   { to: "/activity", label: strings.nav.activity, icon: "activity" },
 ];
@@ -96,10 +113,15 @@ const FOOT = (): NavItem[] => [{ to: "/settings", label: strings.nav.settings, i
 /** On a phone, the pages at the bottom of the screen; the rest are under More. */
 const TABS = ["/", "/collections", "/sharing"];
 
+/** Every page the sidebar lists, those in a group in its place. */
+function pages(items: NavItem[] = [...NAV(), ...FOOT()]): Page[] {
+  return items.flatMap((item) => (item.children ? item.children.map((child) => ({ ...child, group: item })) : [item]));
+}
+
 /** The section a path belongs to: Home only for "/" itself. */
-function sectionOf(path: string): NavItem | undefined {
+function sectionOf(path: string): Page | undefined {
   if (path === "/status") return { to: "/status", label: strings.status.title, icon: "bell" };
-  return [...NAV(), ...FOOT()].find((item) =>
+  return pages().find((item) =>
     item.to === "/" ? path === "/" : path === item.to || path.startsWith(`${item.to}/`),
   );
 }
@@ -217,8 +239,15 @@ function Root({ phone }: { phone?: PhonePlatform }) {
   } else if (path.startsWith("/places/")) {
     const name = decodeSafe(path.slice("/places/".length));
     screen = <PlaceDetail key={name} name={name} />;
-  } else if (path === "/assistants") {
+  } else if (path === AGENTS_PATH) {
+    screen = <Redirect to={MCP_PATH} />;
+  } else if (path === MCP_PATH) {
     screen = <Assistants startConnecting={query.get("connect") === "1"} />;
+  } else if (path === SKILLS_PATH) {
+    screen = <Skills tab={query.get("tab") === "contacts" ? "contacts" : "yours"} startAdding={query.get("add") === "1"} />;
+  } else if (path.startsWith(`${SKILLS_PATH}/`)) {
+    const name = decodeSafe(path.slice(SKILLS_PATH.length + 1));
+    screen = <SkillDetail key={name} name={name} />;
   } else if (path === "/plugins") {
     screen = <Plugins tab={query.get("tab") === "browse" ? "browse" : "installed"} />;
   } else if (pluginGroup) {
@@ -260,6 +289,8 @@ function Root({ phone }: { phone?: PhonePlatform }) {
       ? decodeSafe(path.slice("/sources/".length))
       : path.startsWith("/places/")
         ? decodeSafe(path.slice("/places/".length))
+        : path.startsWith(`${SKILLS_PATH}/`)
+        ? decodeSafe(path.slice(SKILLS_PATH.length + 1))
         : path === INVITES_PATH
           ? strings.sharing.invitesLabel
           : path === CONTACTS_PATH
@@ -270,6 +301,12 @@ function Root({ phone }: { phone?: PhonePlatform }) {
       {screen}
     </Shell>
   );
+}
+
+/** Goes on to another address, in place of this one. */
+function Redirect({ to }: { to: string }) {
+  useEffect(() => navigate(to, { replace: true }), [to]);
+  return null;
 }
 
 function decodeSafe(text: string): string {
@@ -390,6 +427,7 @@ function NavList({
   return (
     <ul className="screen-nav">
       {items.map((item) => {
+        if (item.children) return <NavGroup key={item.to} item={item} current={current} />;
         const alert = alerts[item.to];
         return (
           <li key={item.to}>
@@ -416,13 +454,76 @@ function NavList({
   );
 }
 
+/** Whether this browser keeps a group of the sidebar open. */
+function rememberedOpen(group: string): boolean | undefined {
+  try {
+    const kept = localStorage.getItem(`oikome.nav.${group}`);
+    return kept === null ? undefined : kept === "open";
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A group of pages in the sidebar (Agents: MCP and Skills), opened and
+ * closed in place and remembered by this browser; it opens by itself on
+ * one of its pages. Closed there, the group stands for the page.
+ */
+function NavGroup({ item, current }: { item: NavItem; current?: string }) {
+  const key = item.to.replace(/^\//, "");
+  const within = item.children?.some((child) => child.to === current) ?? false;
+  const [open, setOpen] = useState(() => rememberedOpen(key) ?? within);
+  const listId = `nav-${key}`;
+  useEffect(() => {
+    if (within) setOpen(true);
+  }, [within]);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(`oikome.nav.${key}`, next ? "open" : "closed");
+    } catch {
+      // Not remembered in a private window: it still opens and closes.
+    }
+  };
+  return (
+    <li>
+      <button
+        type="button"
+        className="screen-nav__item screen-nav__group"
+        aria-expanded={open}
+        aria-controls={listId}
+        data-current={!open && within ? "true" : undefined}
+        onClick={toggle}
+      >
+        <Icon name={item.icon} />
+        {item.label}
+        <span className={open ? "screen-nav__disclosure screen-nav__disclosure--open" : "screen-nav__disclosure"} aria-hidden="true">
+          <Icon name="chevron" />
+        </span>
+      </button>
+      {open && (
+        <ul id={listId} className="screen-nav screen-nav__children">
+          {item.children?.map((child) => (
+            <li key={child.to}>
+              <Link to={child.to} className="screen-nav__item screen-nav__child" current={child.to === current}>
+                {child.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 /** A phone's pages, at the bottom within reach of a thumb: Home,
  * Collections and Sharing, and More for the others. Hidden on wider
  * screens, where the sidebar lists every page. */
 function TabBar({ current, collections, phone }: { current?: string; collections?: number; phone?: PhonePlatform }) {
-  const all = phone
+  const all: Page[] = phone
     ? [...NAV().filter((item) => item.to === "/" || item.to === "/collections"), { to: "/this-phone", label: strings.mobile.thisPhone, icon: "computer" as IconName }]
-    : [...NAV(), ...FOOT()];
+    : pages();
   const tabs = all.filter((item) => TABS.includes(item.to));
   const rest = all.filter((item) => !TABS.includes(item.to));
   const inMore = rest.some((item) => item.to === current);
@@ -443,7 +544,8 @@ function TabBar({ current, collections, phone }: { current?: string; collections
           trigger={{ icon: "more", text: strings.nav.more }}
           items={rest.map((item) => ({
             label: item.label,
-            icon: item.icon,
+            icon: item.group ? undefined : item.icon,
+            section: item.group?.label,
             checked: item.to === current ? true : undefined,
             onSelect: () => navigate(item.to),
           }))}
@@ -480,7 +582,8 @@ function Shell({
   const navigation = phone
     ? [...NAV().filter((item) => item.to === "/" || item.to === "/collections"), { to: "/this-phone", label: strings.mobile.thisPhone, icon: "computer" as IconName }]
     : [...NAV(), ...FOOT()];
-  const sectionLabel = path === "/status" ? strings.status.title : navigation.find((item) => item.to === current)?.label;
+  const section = path === "/status" ? undefined : pages(navigation).find((item) => item.to === current);
+  const sectionLabel = path === "/status" ? strings.status.title : section?.label;
   const spaces = useLoad(() => client.listSpaces(), [path]);
   const sources = useLoad(() => client.listSources(), [path]);
   // Invites contacts delivered, on Sharing; a phone shows none.
@@ -534,7 +637,7 @@ function Shell({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   useEffect(() => {
-    const label = path === "/status" ? strings.status.title : [...NAV(), ...FOOT()].find((item) => item.to === current)?.label;
+    const label = path === "/status" ? strings.status.title : pages().find((item) => item.to === current)?.label;
     document.title = label ? `${label} · ${strings.brand}` : strings.brand;
   }, [current, path]);
 
@@ -598,6 +701,12 @@ function Shell({
             <span className="screen-crumb__root" translate="no">
               {host}
             </span>
+            {section?.group && (
+              <>
+                <span className="screen-crumb__sep" aria-hidden="true">/</span>
+                <span className="screen-crumb__group">{section.group.label}</span>
+              </>
+            )}
             {sectionLabel && current !== "/" && (
               <>
                 <span className="screen-crumb__sep" aria-hidden="true">/</span>

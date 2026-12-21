@@ -54,7 +54,7 @@ const MAX_NAME_CHARS: usize = 64;
 /// Every method an assistant calls starts so; Activity knows it by it.
 pub(crate) const METHOD_PREFIX: &str = "assistant_";
 const SEARCH_METHOD: &str = "assistant_search";
-const READ_METHOD: &str = "assistant_read";
+pub(crate) const READ_METHOD: &str = "assistant_read";
 const CHART_METHOD: &str = "assistant_chart";
 const SAVE_CHART_METHOD: &str = "assistant_save_chart";
 /// An agent turned away at the door, its key no connected agent's.
@@ -67,17 +67,17 @@ const MAX_READ_BYTES: usize = 32 << 20;
 
 /// A connected assistant, as kept in `.oikome/assistants.json` (0600).
 #[derive(Clone, Serialize, Deserialize)]
-struct Stored {
+pub(crate) struct Stored {
     id: String,
     /// The principal it reads as.
-    did: String,
-    name: String,
+    pub(crate) did: String,
+    pub(crate) name: String,
     app: AssistantApp,
     #[serde(default)]
     plugin: Option<String>,
     #[serde(default)]
     client: Option<String>,
-    collections: Vec<String>,
+    pub(crate) collections: Vec<String>,
     /// Collections it may organize; each one it reads.
     #[serde(default)]
     organizing: Vec<String>,
@@ -688,9 +688,9 @@ impl Api {
         found
     }
 
-    /// The skills the calling assistant may use: Oikome's own, then those of
-    /// its collections prepared for AI (or one of them). A skill with a
-    /// problem is left out.
+    /// The skills the calling assistant may use: Oikome's own, the owner's
+    /// Skills turned on for agents, then those of its collections prepared
+    /// for AI (or one collection's). A skill with a problem is left out.
     pub async fn assistant_list_skills(
         &self,
         caller: &Caller,
@@ -712,6 +712,11 @@ impl Api {
         let mut found = Vec::new();
         if req.collection.is_none() {
             found.push(crate::knowledge::skill_info(None, skills::oikome_skill()));
+            found.extend(
+                self.offered_skills()
+                    .iter()
+                    .map(|(folder, record)| Api::owner_skill_info(folder, record)),
+            );
         }
         let mut listed = Vec::new();
         for name in &names {
@@ -743,7 +748,8 @@ impl Api {
     }
 
     /// A file of a skill for the calling assistant: its `SKILL.md`, or
-    /// another file it lists, as text with its SHA-256. Oikome never runs it.
+    /// another file it lists, with its SHA-256; text when it is UTF-8 text,
+    /// else base64. Oikome never runs it.
     pub async fn assistant_get_skill(
         &self,
         caller: &Caller,
@@ -751,31 +757,33 @@ impl Api {
     ) -> Result<SkillContent, ApiError> {
         self.refresh()?;
         let me = self.assistant_of(caller)?;
+        let path = req
+            .file
+            .clone()
+            .unwrap_or_else(|| skills::SKILL_FILE.to_string());
         let Some(collection) = req.collection.clone() else {
-            if req.name != skills::OIKOME_SKILL_NAME
-                || req.file.as_deref().is_some_and(|f| f != skills::SKILL_FILE)
-            {
+            if req.name != skills::OIKOME_SKILL_NAME {
+                return self
+                    .assistant_owner_skill_file(caller, &req.name, &path)
+                    .await;
+            }
+            if path != skills::SKILL_FILE {
                 return Err(ApiError::not_found(format!(
-                    "there is no skill {}",
+                    "skill {} has no file {path}",
                     req.name
                 )));
             }
             let t = skills::oikome_skill_text();
-            return Ok(SkillContent {
-                collection: None,
-                name: req.name,
-                path: t.path,
-                sha256: t.sha256,
-                text: t.text,
-            });
+            return Ok(crate::agent_skills::content_of(
+                None,
+                &req.name,
+                &t.path,
+                t.text.into_bytes(),
+            ));
         };
         validate_space_name(&collection)?;
         let read = AccessEntry {
-            detail: Some(format!(
-                "{}/{}",
-                req.name,
-                req.file.as_deref().unwrap_or(skills::SKILL_FILE)
-            )),
+            detail: Some(format!("{}/{path}", req.name)),
             ..entry(&me, READ_METHOD, vec![collection.clone()])
         };
         if !me.collections.contains(&collection) {
@@ -788,21 +796,20 @@ impl Api {
         }
         match self
             .session(None)
-            .read_skill(&collection, &req.name, req.file.as_deref())
+            .read_skill_bytes(&collection, &req.name, &path, 1 << 20)
             .await
         {
-            Ok(t) => {
+            Ok(bytes) => {
                 self.record(AccessEntry {
                     merge: true,
                     ..read
                 });
-                Ok(SkillContent {
-                    collection: Some(collection),
-                    name: req.name,
-                    path: t.path,
-                    sha256: t.sha256,
-                    text: t.text,
-                })
+                Ok(crate::agent_skills::content_of(
+                    Some(collection),
+                    &req.name,
+                    &path,
+                    bytes,
+                ))
             }
             Err(e) => {
                 let e = ApiError::from(e);
@@ -1138,7 +1145,7 @@ impl Api {
     }
 
     /// The connected assistant `caller` is; anyone else is refused.
-    fn assistant_of(&self, caller: &Caller) -> Result<Stored, ApiError> {
+    pub(crate) fn assistant_of(&self, caller: &Caller) -> Result<Stored, ApiError> {
         let refused = || ApiError::permission_denied("only a connected agent may ask this");
         let Caller::Principal { did } = caller else {
             return Err(refused());
@@ -1161,7 +1168,7 @@ impl Api {
         )
     }
 
-    fn record(&self, entry: AccessEntry) {
+    pub(crate) fn record(&self, entry: AccessEntry) {
         if let Some(log) = &self.access_log {
             log.record(entry);
         }
@@ -1223,7 +1230,7 @@ impl Api {
 }
 
 /// A line of Activity for what `assistant` asked, allowed unless changed.
-fn entry(assistant: &Stored, method: &str, spaces: Vec<String>) -> AccessEntry {
+pub(crate) fn entry(assistant: &Stored, method: &str, spaces: Vec<String>) -> AccessEntry {
     AccessEntry {
         at_ms: now_ms(),
         caller: Some(assistant.did.clone()),

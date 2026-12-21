@@ -40,6 +40,23 @@ import type {
   EmbeddingModel,
   ModelRef,
   SkillInfo,
+  ContactSkillRef,
+  ContactSkills,
+  ContactSkillsQuery,
+  GetContactSkill,
+  NewSkill,
+  OwnSkill,
+  OwnSkillDetail,
+  SaveSkillMd,
+  SetSkillDownload,
+  SetSkillEnabled,
+  ShareSkill,
+  ShowSkills,
+  SkillName,
+  SkillPreview,
+  SkillSourcePath,
+  SkillSourcePreview,
+  SkillTicket,
   ApiError,
   Assistant,
   AssistantCollections,
@@ -329,6 +346,26 @@ export interface NodeClient {
   readRow(request: ReadRow): Promise<RowsResult>;
   search(request: Search): Promise<SearchResults>;
   runSql(request: RunSql): Promise<SqlResult>;
+  /** Agents › Skills: the owner's skills in Skills/, by name. */
+  listOwnSkills(): Promise<OwnSkill[]>;
+  ownSkillDetail(request: SkillName): Promise<OwnSkillDetail>;
+  createSkill(request: NewSkill): Promise<OwnSkill>;
+  inspectSkillSource(request: SkillSourcePath): Promise<SkillSourcePreview>;
+  addSkillFrom(request: SkillSourcePath): Promise<OwnSkill>;
+  saveSkillMd(request: SaveSkillMd): Promise<OwnSkillDetail>;
+  setSkillEnabled(request: SetSkillEnabled): Promise<OwnSkill>;
+  shareSkill(request: ShareSkill): Promise<OwnSkill>;
+  setSkillDownload(request: SetSkillDownload): Promise<OwnSkill>;
+  checkSkillDownload(request: SkillName): Promise<OwnSkill>;
+  deleteSkill(request: SkillName): Promise<Empty>;
+  showSkillsFolder(request: ShowSkills): Promise<Empty>;
+  /** A one-time link to a ZIP of the skill; `skillZipUrl` makes it an address. */
+  skillDownloadLink(request: SkillName): Promise<SkillTicket>;
+  skillZipUrl(ticket: SkillTicket): string;
+  /** The skills contacts show the owner; with `refresh`, every contact is asked first. */
+  contactSkills(request: ContactSkillsQuery): Promise<ContactSkills>;
+  previewContactSkill(request: ContactSkillRef): Promise<SkillPreview>;
+  getContactSkill(request: GetContactSkill): Promise<OwnSkill>;
   listContacts(): Promise<Contact[]>;
   addContact(request: ContactInput): Promise<Contact>;
   renameContact(request: ContactInput): Promise<Contact>;
@@ -885,6 +922,74 @@ export class HttpClient implements NodeClient {
       return { kind: "rows", ...(await this.#rows(response)) };
     }
     return { kind: "done", ...((await response.json()) as SqlDone) };
+  }
+
+  listOwnSkills(): Promise<OwnSkill[]> {
+    return this.#json("list_own_skills", {});
+  }
+
+  ownSkillDetail(request: SkillName): Promise<OwnSkillDetail> {
+    return this.#json("own_skill_detail", request);
+  }
+
+  createSkill(request: NewSkill): Promise<OwnSkill> {
+    return this.#json("create_skill", request);
+  }
+
+  inspectSkillSource(request: SkillSourcePath): Promise<SkillSourcePreview> {
+    return this.#json("inspect_skill_source", request);
+  }
+
+  addSkillFrom(request: SkillSourcePath): Promise<OwnSkill> {
+    return this.#json("add_skill_from", request);
+  }
+
+  saveSkillMd(request: SaveSkillMd): Promise<OwnSkillDetail> {
+    return this.#json("save_skill_md", request);
+  }
+
+  setSkillEnabled(request: SetSkillEnabled): Promise<OwnSkill> {
+    return this.#json("set_skill_enabled", request);
+  }
+
+  shareSkill(request: ShareSkill): Promise<OwnSkill> {
+    return this.#json("share_skill", request);
+  }
+
+  setSkillDownload(request: SetSkillDownload): Promise<OwnSkill> {
+    return this.#json("set_skill_download", request);
+  }
+
+  checkSkillDownload(request: SkillName): Promise<OwnSkill> {
+    return this.#json("check_skill_download", request);
+  }
+
+  deleteSkill(request: SkillName): Promise<Empty> {
+    return this.#json("delete_skill", request);
+  }
+
+  showSkillsFolder(request: ShowSkills): Promise<Empty> {
+    return this.#json("show_skills_folder", request);
+  }
+
+  skillDownloadLink(request: SkillName): Promise<SkillTicket> {
+    return this.#json("skill_download_link", request);
+  }
+
+  skillZipUrl(ticket: SkillTicket): string {
+    return `${this.#base}${ticket.path}`;
+  }
+
+  contactSkills(request: ContactSkillsQuery): Promise<ContactSkills> {
+    return this.#json("contact_skills", request);
+  }
+
+  previewContactSkill(request: ContactSkillRef): Promise<SkillPreview> {
+    return this.#json("preview_contact_skill", request);
+  }
+
+  getContactSkill(request: GetContactSkill): Promise<OwnSkill> {
+    return this.#json("get_contact_skill", request);
   }
 
   listContacts(): Promise<Contact[]> {

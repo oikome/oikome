@@ -937,7 +937,7 @@ pub fn apply_pending_restore(root: &Path) -> Result<bool, ApiError> {
         let path = entry.path();
         let ours = name == ".oikome"
             || tops.contains(&name)
-            || matches!(name.as_str(), "Imports" | "Examples" | "tmp")
+            || matches!(name.as_str(), "Imports" | "Examples" | "Skills" | "tmp")
             || path.join(".namespace.properties").is_file();
         if !ours {
             continue;

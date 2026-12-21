@@ -30,6 +30,7 @@ mod acl;
 mod bind;
 pub mod capability;
 pub mod compute;
+mod contact_skills;
 pub mod datasets;
 mod ddl;
 mod dml;

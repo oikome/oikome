@@ -1,7 +1,7 @@
 // Copyright 2025 The Oikome Authors
 // SPDX-License-Identifier: Apache-2.0
 //
-// MCP Access: the clients the owner connected over MCP, what each can
+// Agents › MCP: the clients the owner connected over MCP, what each can
 // read (switched on and off in place), and what it searched and read
 // lately, from Activity. Connecting one takes three steps: the app, what it
 // can read, and the command (or address and header) to paste, with its key
@@ -236,7 +236,7 @@ export function Assistants({ startConnecting = false }: { startConnecting?: bool
           onClose={() => {
             setConnecting(false);
             assistants.reload();
-            if (startConnecting) navigate("/assistants", { replace: true });
+            if (startConnecting) navigate("/agents/mcp", { replace: true });
           }}
           onConnected={(a) => {
             setPicked(a.id);

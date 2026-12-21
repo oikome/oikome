@@ -27,6 +27,7 @@ mod discovery;
 mod invites;
 mod lance_subscription;
 mod runtime;
+mod skills;
 mod subscription;
 mod transport;
 mod two_nodes;

@@ -73,6 +73,10 @@ const MAX_CALLS: u32 = 120;
 const CALL_WINDOW: Duration = Duration::from_secs(60);
 /// A picture in a row read is sent as an image up to this size.
 const MAX_IMAGE_BYTES: usize = 4 << 20;
+/// The MCP Skills extension's identifier.
+const SKILLS_EXTENSION: &str = "io.modelcontextprotocol/skills";
+/// How long a skills listing or a skill file may be kept.
+const SKILLS_TTL_MS: u64 = 300_000;
 
 const INSTRUCTIONS: &str = "Oikome is the owner's personal data center on this computer. \
 You may read only the collections the owner gave you. Call list_collections to see them, \
@@ -80,7 +84,8 @@ search to find rows and passages of documents by their words, read_row to open a
 and read to open a passage with what is around it, or lines of its document. \
 When you answer from a passage, name its document and lines. \
 describe_table gives the type, format, columns and column types you may read in a table. \
-list_skills and get_skill give skills: instructions for tasks, Oikome's own first; \
+list_skills and get_skill give skills: instructions for tasks, Oikome's own first, then the owner's; \
+download_skill gives a whole skill as a ZIP to install where your client keeps skills; \
 a skill's scripts are files to read, not run here. \
 For totals and trends, list_charts gives the analysis tables of your collections and their columns; \
 chart computes a chart you describe (dimensions, metrics, filters), never SQL; \
@@ -97,6 +102,7 @@ const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
+const INTERNAL_ERROR: i64 = -32603;
 const HEADER_MISMATCH: i64 = -32020;
 const UNSUPPORTED_VERSION: i64 = -32022;
 /// Not authenticated (an implementation-defined server error).
@@ -232,7 +238,7 @@ async fn serve(api: &Api, calls: &Calls, headers: &HeaderMap, body: Body) -> Rep
             StatusCode::UNAUTHORIZED,
             None,
             UNAUTHORIZED,
-            "this agent isn't connected to Oikome: connect it again on the MCP Access page",
+            "this agent isn't connected to Oikome: connect it again on the MCP page",
             None,
         );
     };
@@ -295,6 +301,10 @@ async fn serve(api: &Api, calls: &Calls, headers: &HeaderMap, body: Body) -> Rep
         Ok(era) => era,
         Err(reply) => return reply.with_id(id),
     };
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("127.0.0.1");
     match name {
         "initialize" => initialize(id, &params),
         "server/discover" => Reply::result(
@@ -302,7 +312,7 @@ async fn serve(api: &Api, calls: &Calls, headers: &HeaderMap, body: Body) -> Rep
             era,
             json!({
                 "supportedVersions": supported(),
-                "capabilities": { "tools": {} },
+                "capabilities": capabilities(),
                 "_meta": { "io.modelcontextprotocol/serverInfo": server_info() },
                 "instructions": INSTRUCTIONS,
             }),
@@ -315,7 +325,7 @@ async fn serve(api: &Api, calls: &Calls, headers: &HeaderMap, body: Body) -> Rep
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            match call(api, &caller, name, arguments).await {
+            match call(api, &caller, host, name, arguments).await {
                 Some(result) => Reply::result(id, era, result),
                 None => Reply::error(
                     StatusCode::OK,
@@ -324,6 +334,61 @@ async fn serve(api: &Api, calls: &Calls, headers: &HeaderMap, body: Body) -> Rep
                     &format!("there is no tool named {}", clip(name)),
                     None,
                 ),
+            }
+        }
+        "resources/list" => match api
+            .assistant_list_skills(&caller, ListSkills { collection: None })
+            .await
+        {
+            Ok(skills) => Reply::result(
+                id,
+                era,
+                cacheable(json!({ "resources": skill_resources(&skills) })),
+            ),
+            Err(e) => skill_error(id, e),
+        },
+        "resources/templates/list" => {
+            Reply::result(id, era, cacheable(json!({ "resourceTemplates": [] })))
+        }
+        "resources/read" => {
+            let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
+            match api.assistant_read_skill_uri(&caller, uri).await {
+                Ok(file) => {
+                    let mut content = json!({ "uri": file.uri, "mimeType": file.mime_type });
+                    match (file.text, file.base64) {
+                        (Some(text), _) => content["text"] = json!(text),
+                        (None, Some(blob)) => content["blob"] = json!(blob),
+                        (None, None) => content["text"] = json!(""),
+                    }
+                    Reply::result(id, era, cacheable(json!({ "contents": [content] })))
+                }
+                Err(e) => skill_error(id, e),
+            }
+        }
+        "skills/list" => match api.assistant_skill_entries(&caller).await {
+            Ok(skills) => Reply::result(
+                id,
+                era,
+                cacheable(json!({ "skills": skills.iter().map(skill_entry).collect::<Vec<_>>() })),
+            ),
+            Err(e) => skill_error(id, e),
+        },
+        "skills/get" => {
+            let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
+            match api.assistant_skill_entries(&caller).await {
+                Ok(skills) => match skills.iter().find(|s| s.uri == uri) {
+                    Some(skill) => {
+                        Reply::result(id, era, cacheable(json!({ "skill": skill_entry(skill) })))
+                    }
+                    None => Reply::error(
+                        StatusCode::OK,
+                        Some(id),
+                        INVALID_PARAMS,
+                        &format!("No skill is served at {}", clip(uri)),
+                        None,
+                    ),
+                },
+                Err(e) => skill_error(id, e),
             }
         }
         _ => Reply::error(
@@ -455,11 +520,80 @@ fn initialize(id: &Value, params: &Value) -> Reply {
         Era::Legacy,
         json!({
             "protocolVersion": version,
-            "capabilities": { "tools": { "listChanged": false } },
+            "capabilities": capabilities(),
             "serverInfo": server_info(),
             "instructions": INSTRUCTIONS,
         }),
     )
+}
+
+/// What this server offers: tools, skill files as resources, and the
+/// MCP Skills extension (`skills/list`, `skills/get`).
+fn capabilities() -> Value {
+    json!({
+        "tools": { "listChanged": false },
+        "resources": { "subscribe": false, "listChanged": false },
+        "extensions": { SKILLS_EXTENSION: {} },
+    })
+}
+
+/// A listing or read: how long it may be kept, by this agent only.
+fn cacheable(mut result: Value) -> Value {
+    result["ttlMs"] = json!(SKILLS_TTL_MS);
+    result["cacheScope"] = json!("private");
+    result
+}
+
+/// Every file of every skill, as MCP resources.
+fn skill_resources(skills: &[oikome_api::SkillInfo]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for skill in skills {
+        for file in &skill.files {
+            let uri = match skill.source {
+                oikome_api::SkillSource::Owner => {
+                    oikome_api::owner_skill_uri(&skill.name, &file.path)
+                }
+                _ => oikome_api::other_skill_uri(
+                    skill.collection.as_deref(),
+                    &skill.name,
+                    &file.path,
+                ),
+            };
+            let main = file.path == "SKILL.md";
+            let mut resource = json!({
+                "uri": uri,
+                "name": if main { skill.name.clone() } else { format!("{}/{}", skill.name, file.path) },
+                "mimeType": oikome_api::skill_mime_of(&file.path),
+                "size": file.size,
+            });
+            if main {
+                resource["description"] = json!(skill.description);
+            }
+            out.push(resource);
+        }
+    }
+    out
+}
+
+/// A skill entry as the MCP Skills extension writes it.
+fn skill_entry(skill: &oikome_api::McpSkill) -> Value {
+    json!({
+        "uri": skill.uri,
+        "frontmatter": skill.frontmatter,
+        "resources": match &skill.resources {
+            Some(files) => json!(files),
+            None => json!("dynamic"),
+        },
+    })
+}
+
+/// A failure of a skills method as a JSON-RPC error.
+fn skill_error(id: &Value, e: ApiError) -> Reply {
+    let code = match e.code {
+        ErrorCode::NotFound | ErrorCode::Invalid | ErrorCode::PermissionDenied => INVALID_PARAMS,
+        _ => INTERNAL_ERROR,
+    };
+    Reply::error(StatusCode::OK, Some(id), code, &e.message, None)
 }
 
 /// The tools an assistant has: reading only.
@@ -544,7 +678,7 @@ fn tools() -> Value {
         {
             "name": "list_skills",
             "title": "List skills",
-            "description": "Skills you may use: Oikome's own (how to answer from this data center and cite it), then folders with SKILL.md in your collections prepared for AI. Each has its collection, name, description and files with SHA-256 digests. Read one with get_skill when its description fits the task.",
+            "description": "Skills you may use: Oikome's own (how to answer from this data center and cite it), the owner's own skills (source owner), then folders with SKILL.md in your collections prepared for AI (source collection). Each has its collection, name, description, URI and files with SHA-256 digests. Read one with get_skill when its description fits the task, or install it with download_skill.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -603,7 +737,7 @@ fn tools() -> Value {
         {
             "name": "get_skill",
             "title": "Get a skill",
-            "description": "A skill's SKILL.md (its instructions), or another of its files by path, as text with its SHA-256. Leave collection out for Oikome's own skill. Scripts are returned as files; nothing is run.",
+            "description": "A skill's SKILL.md (its instructions), or another of its files by path (up to 1 MB), with its size and SHA-256: text when it is UTF-8, else base64. Leave collection out for Oikome's own skill and the owner's skills. Scripts are returned as files; nothing is run.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -615,6 +749,21 @@ fn tools() -> Value {
                 "additionalProperties": false
             },
             "annotations": read_only,
+        },
+        {
+            "name": "download_skill",
+            "title": "Download a skill",
+            "description": "A link to a ZIP of a whole skill, for installing it where your client keeps skills. The ZIP holds one folder named after the skill, with SKILL.md and its files. Fetch it on this computer within 10 minutes; it works once (for example: curl -fsS -o skill.zip '<url>'). Unzip it into your skills folder: ~/.agents/skills for Codex, Gemini CLI, Kimi Code, OpenCode and Cursor, ~/.claude/skills for Claude Code, ~/.copilot/skills for GitHub Copilot. Leave collection out for Oikome's own skill and the owner's skills. Install only what the owner asked for; nothing is run.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "collection": { "type": "string" },
+                    "name": { "type": "string" }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
         },
         {
             "name": "tag_files",
@@ -909,9 +1058,23 @@ struct SaveCollectionArgs {
     paths: Option<Vec<String>>,
 }
 
-/// Run tool `name` as `caller`: its result, a failure the model can act on
-/// as an error result, or `None` for a tool there isn't.
-async fn call(api: &Api, caller: &Caller, name: &str, arguments: Value) -> Option<Value> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DownloadSkillArgs {
+    collection: Option<String>,
+    name: String,
+}
+
+/// Run tool `name` as `caller`, reached at `host`: its result, a failure
+/// the model can act on as an error result, or `None` for a tool there
+/// isn't.
+async fn call(
+    api: &Api,
+    caller: &Caller,
+    host: &str,
+    name: &str,
+    arguments: Value,
+) -> Option<Value> {
     let done = match name {
         "list_collections" => match args::<NoArgs>(arguments) {
             Ok(NoArgs {}) => match api
@@ -1018,6 +1181,28 @@ async fn call(api: &Api, caller: &Caller, name: &str, arguments: Value) -> Optio
                 )
                 .await
                 .map(|skill| structured(json!(skill))),
+            Err(e) => Err(e),
+        },
+        "download_skill" => match args::<DownloadSkillArgs>(arguments) {
+            Ok(a) => api
+                .assistant_download_skill(
+                    caller,
+                    GetSkill {
+                        collection: a.collection,
+                        name: a.name,
+                        file: None,
+                    },
+                )
+                .await
+                .map(|ticket| {
+                    structured(json!({
+                        "url": format!("http://{host}{}", ticket.path),
+                        "name": ticket.name,
+                        "files": ticket.files,
+                        "bytes": ticket.bytes,
+                        "expiresAtMs": ticket.expires_at_ms,
+                    }))
+                }),
             Err(e) => Err(e),
         },
         "list_charts" => match args::<ListSkillsArgs>(arguments) {
@@ -1340,7 +1525,12 @@ mod tests {
             "2025-06-18"
         );
         let reply = initialize(&id, &json!({ "protocolVersion": "2099-01-01" }));
-        assert_eq!(reply.body.unwrap()["result"]["protocolVersion"], LEGACY[0]);
+        let body = reply.body.unwrap();
+        assert_eq!(body["result"]["protocolVersion"], LEGACY[0]);
+        // Skill files as resources, and the MCP Skills extension.
+        let offered = &body["result"]["capabilities"];
+        assert!(offered["resources"].is_object());
+        assert!(offered["extensions"][SKILLS_EXTENSION].is_object());
     }
 
     #[test]
@@ -1364,6 +1554,7 @@ mod tests {
                 "chart",
                 "save_chart",
                 "get_skill",
+                "download_skill",
                 "tag_files",
                 "set_favorite",
                 "save_collection"

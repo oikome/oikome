@@ -202,6 +202,10 @@ zip (zip; reading flomo exports and official plugin packages)
   https://github.com/zip-rs/zip2  -  MIT License
   Copyright (c) 2014 Mathijs van de Nes
 
+yaml-rust2 (yaml-rust2; reading the front matter of skills' SKILL.md)
+  https://github.com/Ethiraric/yaml-rust2  -  MIT License or Apache License 2.0
+  Copyright (c) 2015 Chen Yuheng
+
 ureq (ureq; downloading Oikome's own plugins from the plugin repository's
   release while building, unmodified and only at compile time)
   https://github.com/algesten/ureq  -  MIT License or Apache License 2.0

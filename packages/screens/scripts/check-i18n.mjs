@@ -25,6 +25,7 @@ const SAME = new Set([
   "Kimi Code",
   "Codex",
   "MCP",
+  "SKILL.md",
   "NAS",
   "Ink",
   "Bold",

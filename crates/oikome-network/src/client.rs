@@ -37,11 +37,13 @@ use tonic::Code;
 
 use crate::protocol::{
     decode_device_reply, digest, ComputeMethod, ComputeRequest, DeliverInviteRequest, DeviceCall,
-    DeviceFailure, DeviceReply, FetchFileRequest, SnapshotRequest, SnapshotResponse,
-    ACTION_COMPUTE_METHODS, ACTION_DELIVER_INVITE, ACTION_DEVICE, ACTION_FETCH_FILE,
+    DeviceFailure, DeviceReply, FetchFileRequest, GetSkillRequest, GotSkill, ListSkillsRequest,
+    ListSkillsResponse, SharedSkill, SnapshotRequest, SnapshotResponse, ACTION_COMPUTE_METHODS,
+    ACTION_DELIVER_INVITE, ACTION_DEVICE, ACTION_FETCH_FILE, ACTION_GET_SKILL, ACTION_LIST_SKILLS,
     ACTION_PAIR_DEVICE, ACTION_SNAPSHOT, DEVICE_PROTOCOL_VERSION, HEADER_AUTH, HEADER_UCAN,
     METHOD_COMPUTE, METHOD_COMPUTE_METHODS, METHOD_DELIVER_INVITE, METHOD_DEVICE,
-    METHOD_FETCH_FILE, METHOD_PAIR_DEVICE, METHOD_SNAPSHOT, REASON_INVITES_FULL,
+    METHOD_FETCH_FILE, METHOD_GET_SKILL, METHOD_LIST_SKILLS, METHOD_PAIR_DEVICE, METHOD_SNAPSHOT,
+    REASON_INVITES_FULL,
 };
 use crate::route::{PeerDialer, PeerRoute, RouteConnector, CONNECT_TIMEOUT, DIAL_TIMEOUT};
 use crate::tls::{install_crypto_provider, DidCertVerifier};
@@ -438,6 +440,88 @@ impl PeerClient {
             }
             Err(other) => Err(flight_to_engine(other)),
         }
+    }
+
+    /// The skills the peer's owner shows this node's owner, telling it which
+    /// of them this node got before (`got`).
+    pub async fn list_skills(&self, got: Vec<GotSkill>) -> Result<Vec<SharedSkill>, EngineError> {
+        let body = serde_json::to_vec(&ListSkillsRequest { got })
+            .map_err(|e| EngineError::Remote(e.to_string()))?;
+        let mut results = self
+            .action(METHOD_LIST_SKILLS, ACTION_LIST_SKILLS, body)
+            .await?;
+        let first = results
+            .try_next()
+            .await?
+            .ok_or_else(|| EngineError::Remote("empty list_skills response".to_string()))?;
+        serde_json::from_slice::<ListSkillsResponse>(&first)
+            .map(|r| r.skills)
+            .map_err(|e| EngineError::Remote(format!("list_skills response: {e}")))
+    }
+
+    /// One skill the peer's owner shows this node's owner: its listing, then
+    /// each of its files' bytes in the listing's order, at most `max_bytes`
+    /// in all. The caller checks them against the listing.
+    pub async fn get_skill(
+        &self,
+        name: &str,
+        max_bytes: u64,
+    ) -> Result<(SharedSkill, Vec<Vec<u8>>), EngineError> {
+        let body = serde_json::to_vec(&GetSkillRequest {
+            name: name.to_string(),
+        })
+        .map_err(|e| EngineError::Remote(e.to_string()))?;
+        let mut results = self
+            .action(METHOD_GET_SKILL, ACTION_GET_SKILL, body)
+            .await?;
+        let first = results
+            .try_next()
+            .await?
+            .ok_or_else(|| EngineError::Remote("empty get_skill response".to_string()))?;
+        let skill: SharedSkill = serde_json::from_slice(&first)
+            .map_err(|e| EngineError::Remote(format!("get_skill response: {e}")))?;
+        let total: u64 = skill.files.iter().map(|f| f.size).sum();
+        if total > max_bytes {
+            return Err(EngineError::Remote(format!(
+                "the skill is {total} bytes, more than {max_bytes}"
+            )));
+        }
+        let mut files = Vec::with_capacity(skill.files.len());
+        let mut sizes = skill.files.iter().map(|f| f.size);
+        let mut want = sizes.next();
+        let mut current = Vec::new();
+        // An empty file sends no chunk: it is complete before any arrives.
+        while want == Some(0) {
+            files.push(Vec::new());
+            want = sizes.next();
+        }
+        while let Some(chunk) = results.try_next().await? {
+            let Some(size) = want else {
+                return Err(EngineError::Remote(
+                    "get_skill sent more than its files".into(),
+                ));
+            };
+            current.extend_from_slice(&chunk);
+            if current.len() as u64 > size {
+                return Err(EngineError::Remote(
+                    "get_skill file larger than listed".into(),
+                ));
+            }
+            if current.len() as u64 == size {
+                files.push(std::mem::take(&mut current));
+                want = sizes.next();
+                while want == Some(0) {
+                    files.push(Vec::new());
+                    want = sizes.next();
+                }
+            }
+        }
+        if want.is_some() {
+            return Err(EngineError::Remote(
+                "get_skill ended before its files".into(),
+            ));
+        }
+        Ok((skill, files))
     }
 
     /// Stream one data file of a snapshot. The caller checks size and hash.

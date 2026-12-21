@@ -42,7 +42,7 @@ Two of the charts, Followers and Revenue by month, are on Home. **Publish to Hom
 Give an agent, such as Claude Code, Codex or Kimi Code, the collections you choose, and ask it questions in plain words. It reads only the collections you give it.
 
 1. Open **brand-deals**, switch the view to **Index**, and click **Build Index**. Keep **Full-Text Search**. The first time, the dialog asks for an official DuckDB extension of about 60 MB: click **Install Extension**. Then click **Build Index**. The agent can now search the notes and the media kit, and quote them.
-2. In the sidebar, click **MCP Access**, then **Connect MCP Client**.
+2. In the sidebar, open **Agents**, click **MCP**, then **Connect MCP Client**.
 3. Choose your app, for example **Claude Code**, and click **Next**.
 4. Tick **brand-deals** and **tiktok-analytics**, and click **Next: Connect**.
 5. For Claude Code, copy the command shown and run it in a terminal. For Codex or Kimi Code, click **Connect Codex** or **Connect Kimi Code**.
@@ -50,7 +50,7 @@ Give an agent, such as Claude Code, Codex or Kimi Code, the collections you choo
 
 ![Choosing what an agent can read](images/welcome-mcp.png)
 
-The agent answers from the deals, the rates in the checklist and the revenue rows. Each read shows up in **Activity**, and you can take its access back at any time on the MCP Access page.
+The agent answers from the deals, the rates in the checklist and the revenue rows. Each read shows up in **Activity**, and you can take its access back at any time on the MCP page.
 
 ### 3. Open any file without copying it
 

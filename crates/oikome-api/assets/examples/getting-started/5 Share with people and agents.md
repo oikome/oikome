@@ -14,7 +14,7 @@ Oikome works with agents that run on this computer and speak MCP, a standard way
 
 ### Connect an agent
 
-1. In the sidebar, click **MCP Access**, then **Connect MCP Client**.
+1. In the sidebar, open **Agents**, click **MCP**, then **Connect MCP Client**.
 2. Choose the app and click **Next**.
 3. Tick the collections it may read, and click **Next: Connect**. An agent sees nothing until you choose.
 4. Connect the app:
@@ -22,7 +22,7 @@ Oikome works with agents that run on this computer and speak MCP, a standard way
    - **Codex** or **Kimi Code**: click **Connect Codex** or **Connect Kimi Code**, and Oikome sets it up. To do it yourself, click **Set up manually**.
 5. Start a new session in the app. The dialog says the agent is connected once it first reaches Oikome. Click **Done**.
 
-![MCP Access with an agent connected](images/share-mcp.png)
+![The MCP page with an agent connected](images/share-mcp.png)
 
 Then ask it about your data. With **brand-deals** and **tiktok-analytics**, for example:
 
@@ -45,9 +45,19 @@ An agent finds more in notes, text files and PDFs when the collection has an ind
 
 The Index view then shows each file and its passages. Use **Retrieval Test** to search them the way an agent would. Building an index changes nothing in your files, and nothing in Oikome's own search.
 
+### Give it your skills
+
+A skill is a folder with a SKILL.md file: instructions for a task, and any files they need. Agents that support skills, such as Claude Code, Codex and Kimi Code, use one when its task comes up.
+
+1. In the sidebar, open **Agents**, click **Skills**, then **Add Skill**.
+2. Choose **New Skill**, enter a **Name** and a **Description** that says when an agent should use it, and click **Create Skill**. To add a skill you already have, choose **Upload** and pick its folder or ZIP.
+3. Click **Edit SKILL.md**, write the instructions and click **Save**.
+
+A skill that is turned on is offered to every agent you connected, and the agent can install it where it keeps its skills. Click **Share…** to let contacts see it and get a copy; a copy they got stays with them. Skills your contacts share with you are under **From Contacts**. Oikome never runs a skill's scripts.
+
 ### Change or end its access
 
-The MCP Access page lists each agent, what it reads and when it was last used. Below it, a switch for each collection changes what the agent may read, at once.
+The MCP page lists each agent, what it reads and when it was last used. Below it, a switch for each collection changes what the agent may read, at once.
 
 To end an agent's access, click **Edit**, then **End Access**, and confirm. Its key stops working at once. Its past reads stay in Activity.
 
@@ -101,7 +111,7 @@ Click **Activity** in the sidebar to see every time someone or something read yo
 ![Activity](images/share-activity.png)
 
 - The buttons at the top keep only **People**, **Agents**, **Plugins** or **You**. **Everyone** shows them all.
-- Click a line for more about it, and a button to the page where you can change it, such as MCP Access or Sharing.
+- Click a line for more about it, and a button to the page where you can change it, such as MCP or Sharing.
 
 Activity is kept only on this computer, for 90 days. Home shows the latest lines under **Recent Activity**, and how many reads others made in the last 7 days.
 

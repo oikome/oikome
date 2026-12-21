@@ -167,7 +167,7 @@ From the Notion data source on, stages are not numbered ahead: a stage is named,
 | 36 | Comparisons over time drawn as BI tools draw them |
 | #44 | A Notion data source |
 
-## Priorities (2026-12-01, updated 2026-12-08)
+## Priorities (2026-12-01, updated 2026-12-21)
 
 | Priority | Stage | Issue |
 |---|---|---|
@@ -189,19 +189,21 @@ From the Notion data source on, stages are not numbered ahead: a stage is named,
 | Done | docker-e2e passing whole (PR 67): two homes behind Linux NAT routers meet at a contact and connect directly (#64); then a router opens the node's port by UPnP and the other home reads through it. It had never got that far: the test router's miniupnpd refused its configuration, the node stopped on building the address its router opened, and the test's own checks were corrected | |
 | Done | Status overview and reminders (PR 68): a bell in the desktop app's top bar opens Status, which says first how many things need attention, then lists Needs attention, To watch and one line for each area (storage, sources, backup, network, plugins, devices); an issue can be ignored until it changes; the desktop app notifies of a new Needs attention issue while its window is not in front. Left for later: the notice on the affected page, the app-update source and a direct check that storage can be reached | |
 | Done | Agents: MCP and Skills under one Agents group in the sidebar. Skills keeps the owner's skills apart from collections, each turned on for the owner's agents and shared with chosen contacts or groups, with an optional download address checked against the listed files; contacts' skills are got and updated node to node. Any MCP client gets the skills that are on: tools (`download_skill` gives a one-time ZIP link), MCP resources and the MCP Skills extension. CLI stays designed, not built | |
+| Next | Tidying the screens on the computer (the web and desktop apps), first round: what each page shows, by how often it is used and whether it applies; explanations folded away, nothing shown that doesn't apply, and search that finds settings and actions. The plan and a before-and-after comparison go to the owner first | |
+| Next | The phone app's own screens, following iOS with Oikome's look, for the pages it has now (read-only Home, collections, files, search, devices); PRD principle 5. An app plan goes to the owner first; before Android | |
 | P1 | Table semantics, then tables as knowledge (K3) | |
 | P2 | Dark mode: the app follows the system's light or dark appearance, as Settings in the PRD describes; the desktop, web and phone apps are light only so far | |
-| P2 | Big screen, a plugin | #41 |
+| Next | Big screen, a plugin, after the two above; its open questions go to the owner with what other big-screen products do | #41 |
 | P2 | Publishing as a plugin capability, with writing in Oikome | #43 |
 | P2 | Payments (M5); teams | |
 | P2 | Querying other databases by protocol; Notion through OAuth for team workspaces; the browser node's own repository; RAW preview leftovers | |
 
 Issues are opened only for stages decided but not started that have decisions or open questions to keep; stages about to start go straight to their PRD.
 
-- **Order, decided 2026-12-08; updated 2026-12-17.** Pictures in notes; a few display fixes; share invites delivered directly (#37); contact groups (#38); plugin management; pinned collections and files on Home; tags, favourites and filters saved as collections (#59, added 2026-12-09, done in PR 66); docker-e2e passing whole (PR 67); the status overview and reminders (PR 68). The Linux desktop app and Android come next.
+- **Order, decided 2026-12-08; updated 2026-12-21.** Pictures in notes; a few display fixes; share invites delivered directly (#37); contact groups (#38); plugin management; pinned collections and files on Home; tags, favourites and filters saved as collections (#59, added 2026-12-09, done in PR 66); docker-e2e passing whole (PR 67); the status overview and reminders (PR 68); Agents (PR 72). Next, decided 2026-12-21: tidying the screens on the computer, the phone app's own screens, then the big screen (#41), each started once the owner confirms its plan; the Linux desktop app and Android after them.
 - **Platforms, decided 2026-12-07.** Windows (#48) is written (#53). The Linux desktop app, Android and HarmonyOS follow, in that order, after the stages ordered on 2026-12-08; none is started ahead of its turn.
   - **Linux desktop first:** most of the Mac and Windows code serves it, CI already compiles the shells on Linux, and it completes the three computer systems. Few will use it: Linux data centers are mostly NAS and servers, which already have the command line and Docker.
-  - **Android:** Tauri supports it, so the iPhone app's screens and the Rust core mostly carry over; new are the system keystore, QR pairing and the permissions local-network discovery needs.
+  - **Android:** Tauri supports it, so the Rust core and the phone app's client code carry over, while its screens follow Android's own conventions (Material components, the system back gesture) with Oikome's look; new are the system keystore, QR pairing and the permissions local-network discovery needs.
   - **HarmonyOS only as an extension of Tauri, never a fork of it:** Tauri serves every platform, and a fork would tie all of them to it. Tauri has no plan for HarmonyOS; a community command-line extension (`cargo tauri ohos`) exists, though apps built so far also forked Tauri and its plugins. A study of two or three days comes first, to see whether the extension alone is enough. If not, wait, or write a thin ArkTS shell around the same screens and Rust core. Rust supports the target (`aarch64-unknown-linux-ohos`, Tier 2).
   - **Not now:** Intel Macs (DuckDB's Lance extension has no Intel Mac build), an iPad layout, Windows on ARM.
 - **Left by PR 32, not numbered:** RAW samples from real cameras of several makers (none tried yet; the tests make their own files), a small PR of its own once there are samples. RAW Preview offers RW2 files, and `note-count`, which only demonstrated the catalog, leaves it (oikome-plugins, 2026-12-07). The withdrawn plugin-origins code is kept on the local branch `spike/plugin-origins`.

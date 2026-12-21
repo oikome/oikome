@@ -936,10 +936,6 @@ async fn call(api: &Api, caller: &Caller, name: &str, arguments: Value) -> Optio
                     collection: a.collection,
                     limit: a.limit,
                 };
-                let passages = api
-                    .assistant_search_knowledge(caller, search.clone())
-                    .await
-                    .unwrap_or_default();
                 api.assistant_search(caller, search).await.map(|found| {
                     // Where the words are is for the owner's page; the
                     // model reads the excerpt.
@@ -959,7 +955,7 @@ async fn call(api: &Api, caller: &Caller, name: &str, arguments: Value) -> Optio
                     let skipped: Vec<&String> =
                         found.skipped.iter().map(|s| &s.collection).collect();
                     structured(
-                        json!({ "hits": hits, "passages": passages, "notSearched": skipped }),
+                        json!({ "hits": hits, "passages": found.passages, "notSearched": skipped }),
                     )
                 })
             }

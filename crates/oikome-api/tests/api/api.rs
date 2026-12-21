@@ -3764,6 +3764,118 @@ async fn activity(node: &Node, n: usize) -> Vec<AccessItem> {
     panic!("Activity never had {n} lines");
 }
 
+/// An agent's search is one line in Activity, also in a collection prepared
+/// for AI, where it finds passages of documents as well as rows.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "downloads the DuckDB lance extension"]
+async fn an_agents_search_is_one_line_in_activity() {
+    let n = node_with_extensions();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("trip");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("Packing list.md"),
+        "# Packing list\n\nA down jacket: Karakul Lake is below freezing at night.\n",
+    )
+    .unwrap();
+    n.api
+        .view_in_place(
+            &OWNER,
+            ViewInPlace {
+                place: None,
+                path: folder.to_string_lossy().into_owned(),
+                name: Some("trip".into()),
+            },
+        )
+        .await
+        .unwrap();
+    let trip = || SpaceRef {
+        space: "trip".into(),
+    };
+    n.api.install_lance(&OWNER, Empty {}).await.unwrap();
+    for _ in 0..1200 {
+        if n.api
+            .knowledge_status(&OWNER, trip())
+            .await
+            .unwrap()
+            .available
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    n.api.prepare_knowledge(&OWNER, trip()).await.unwrap();
+    for _ in 0..600 {
+        let status = n.api.knowledge_status(&OWNER, trip()).await.unwrap();
+        assert_eq!(status.failed, 0, "{status:?}");
+        if status.ready == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let connected = n
+        .api
+        .connect_assistant(
+            &OWNER,
+            ConnectAssistant {
+                name: "Orca".into(),
+                app: AssistantApp::Other,
+                plugin: None,
+                client: None,
+                collections: vec!["trip".into()],
+            },
+        )
+        .await
+        .unwrap();
+    let me = n
+        .api
+        .assistant_by_token(&connected.token)
+        .expect("its token");
+    let search = |query: &str, collection: Option<&str>| Search {
+        query: query.into(),
+        collection: collection.map(Into::into),
+        limit: None,
+    };
+
+    let found = n
+        .api
+        .assistant_search(&me, search("Karakul", None))
+        .await
+        .unwrap();
+    assert_eq!(found.passages.len(), 1, "{:?}", found.passages);
+    assert_eq!(found.passages[0].path, "Packing list.md");
+    // Refused after it: once its line is written, so is every line before.
+    assert!(n
+        .api
+        .assistant_search(&me, search("Karakul", Some("elsewhere")))
+        .await
+        .is_err());
+    let mut searches = Vec::new();
+    for _ in 0..300 {
+        let lines = n
+            .api
+            .list_access(&OWNER, ListAccess::default())
+            .await
+            .unwrap();
+        searches = lines
+            .into_iter()
+            .filter(|l| l.who == AccessWho::Assistant && l.method == "assistant_search")
+            .collect::<Vec<_>>();
+        if searches.iter().any(|l| l.outcome == AccessOutcome::Denied) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let allowed: Vec<&AccessItem> = searches
+        .iter()
+        .filter(|l| l.outcome == AccessOutcome::Allowed)
+        .collect();
+    assert_eq!(allowed.len(), 1, "{searches:?}");
+    assert_eq!(allowed[0].detail.as_deref(), Some("Karakul"));
+    assert_eq!(allowed[0].spaces, ["trip"]);
+    assert_eq!(allowed[0].count, 1);
+}
+
 #[tokio::test]
 async fn a_principal_searches_only_what_it_may_read() {
     use oikome_node::{OikomeSession, QueryResult, SessionConfig};
@@ -9293,7 +9405,7 @@ async fn an_assistant_charts_its_collections_and_keeps_charts_marked_as_its_own(
 }
 
 /// A node that loads DuckDB's extensions, shared by the tests that need
-/// them and downloaded on first use.
+/// them and downloaded on first use, and keeps Activity.
 fn node_with_extensions() -> Node {
     let dir = tempfile::tempdir().unwrap();
     let catalog =
@@ -9309,7 +9421,8 @@ fn node_with_extensions() -> Node {
         ..test_config()
     };
     let engines = Arc::new(EngineRegistry::new(catalog.clone(), config).unwrap());
-    let api = Api::new(catalog.clone(), engines.clone());
+    let log = oikome_node::AccessLog::open(&catalog.oikome_dir()).unwrap();
+    let api = Api::new(catalog.clone(), engines.clone()).with_access_log(log);
     Node {
         _dir: dir,
         catalog,

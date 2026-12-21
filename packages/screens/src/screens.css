@@ -7936,3 +7936,195 @@ tr.screen-source {
     width: min(424px, calc(100vw - 32px));
   }
 }
+
+/* ----- The sidebar's groups (Agents: MCP and Skills) ----- */
+
+.screen-nav__group {
+  width: 100%;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.screen-nav__disclosure {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--ink3);
+  transition: transform 150ms var(--ease);
+}
+.screen-nav__disclosure .oik-icon {
+  width: 14px;
+  height: 14px;
+}
+.screen-nav__disclosure--open {
+  transform: rotate(90deg);
+}
+/* Closed on one of its pages, the group stands for the page. */
+.screen-nav__group[data-current] {
+  background: var(--active);
+  color: var(--ink);
+  font-weight: 600;
+}
+[data-theme="ink"] .screen-nav__group[data-current]::before,
+:root:not([data-theme]) .screen-nav__group[data-current]::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: -12px;
+  width: 3px;
+  background: var(--ink);
+}
+[data-theme="bold"] .screen-nav__group[data-current] {
+  border-color: #111;
+  background: #ff3d81;
+  box-shadow: var(--sh-s);
+}
+.screen-nav__children {
+  margin-top: 2px;
+}
+.screen-nav__child {
+  padding-left: 37px;
+}
+.screen-crumb__group {
+  color: var(--ink2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen-nav__disclosure {
+    transition: none;
+  }
+}
+
+/* ----- Agents › Skills ----- */
+
+.screen-skill-trailing {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+.screen-skill-audience {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  font: var(--text-meta);
+  color: var(--ink3);
+}
+.screen-skill-audience > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screen-skill-audience .oik-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.screen-skill-problem {
+  color: var(--signal);
+}
+.screen-skill-note {
+  font: var(--text-meta);
+  color: var(--ink3);
+}
+.screen-skill-facts {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+.screen-skill-facts > div {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+.screen-skill-facts dt,
+.screen-skill-facts dd {
+  margin: 0;
+}
+.screen-skill-facts dd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.screen-skill-source {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.screen-skill-source .screen-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screen-skill-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.screen-skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font: var(--text-meta);
+}
+.screen-skill-chip button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink3);
+  cursor: pointer;
+}
+.screen-skill-chip button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.screen-skill-chip .oik-icon {
+  width: 12px;
+  height: 12px;
+}
+.screen-skill-md {
+  max-height: 70vh;
+  overflow: auto;
+}
+.screen-skill-editor {
+  height: min(60vh, 560px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+}
+.screen-skill-name {
+  color: var(--ink);
+  border-bottom-color: transparent;
+}
+.screen-skill-name:hover {
+  border-bottom-color: var(--ink);
+}
+/* On a phone, who a skill is shared with goes under its description. */
+.screen-skill-audience--meta {
+  display: none;
+}
+@media (max-width: 760px) {
+  .screen-skill-trailing > .screen-skill-audience {
+    display: none;
+  }
+  .screen-skill-audience--meta {
+    display: flex;
+    max-width: none;
+    margin-top: 4px;
+  }
+}

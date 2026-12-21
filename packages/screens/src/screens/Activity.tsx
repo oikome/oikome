@@ -115,11 +115,25 @@ export function sentence(item: AccessItem): string {
   if (item.outcome === "allowed" && item.method === "assistant_save_chart") return s.savedChart(name, what, item.detail ?? "");
   // An AI assistant's tags, favorites and saved collections, one line a minute.
   if (item.outcome === "allowed" && item.method === "assistant_organize") return s.organized(name, what);
+  // An agent installing one of the owner's skills; a contact getting or listing them.
+  if (item.outcome === "allowed" && item.method === "assistant_skill") return s.gotSkill(name, skillOf(item));
+  if (item.outcome === "allowed" && item.method === "do_action:oikome.get_skill") return s.gotSkill(name, skillOf(item));
+  if (item.outcome === "allowed" && item.method === "do_action:oikome.list_skills") return s.sawSkills(name);
   if (item.outcome === "denied") return s.turnedAway(name, what);
   if (item.outcome === "failed") return s.failed(name, what);
   if (item.method === "do_action:oikome.snapshot") return s.copied(name, what);
   if (item.method === "do_get") return s.read(name, what);
   return s.browsed(name, what);
+}
+
+/** The skill a line names: its detail is the name, then what was read. */
+function skillOf(item: AccessItem): string {
+  return (item.detail ?? "").split("/")[0] ?? "";
+}
+
+function skillLink(item: AccessItem): string {
+  const skill = skillOf(item);
+  return skill ? `/agents/skills/${encodeURIComponent(skill)}` : "/agents/skills";
 }
 
 /** What a line means, and where to act on it. */
@@ -154,12 +168,12 @@ function detail(item: AccessItem): { body: string; go?: { to: string; label: str
             : item.method === "assistant_search"
               ? s.detailSearched(name, what, item.detail ?? "")
               : s.detailAssistantRead(name, what, item.count),
-        go: { to: "/assistants", label: s.goAssistants },
+        go: { to: "/agents/mcp", label: s.goAssistants },
       };
     case "assistant_chart":
       return {
         body: item.outcome === "allowed" ? s.detailCharted(name, what) : s.detailAssistantRefused(name, what),
-        go: { to: "/assistants", label: s.goAssistants },
+        go: { to: "/agents/mcp", label: s.goAssistants },
       };
     case "assistant_save_chart":
       return item.outcome === "allowed" && item.spaces.length === 1
@@ -167,19 +181,34 @@ function detail(item: AccessItem): { body: string; go?: { to: string; label: str
             body: s.detailSavedChart(name, what, item.detail ?? ""),
             go: { to: `/collections/${encodeURIComponent(item.spaces[0]!)}?view=analysis`, label: s.goAnalysis },
           }
-        : { body: s.detailAssistantRefused(name, what), go: { to: "/assistants", label: s.goAssistants } };
+        : { body: s.detailAssistantRefused(name, what), go: { to: "/agents/mcp", label: s.goAssistants } };
     case "assistant_organize":
       if (item.outcome === "allowed" && item.organizing) {
         return {
           body: organizedDetail(item),
-          go: { to: "/assistants", label: s.goAssistants },
+          go: { to: "/agents/mcp", label: s.goAssistants },
         };
+      }
+      break;
+    case "assistant_skill":
+      if (item.outcome === "allowed") {
+        return { body: s.detailAgentSkill(name, skillOf(item)), go: { to: skillLink(item), label: s.goSkills } };
+      }
+      break;
+    case "do_action:oikome.get_skill":
+      if (item.outcome === "allowed") {
+        return { body: s.detailGotSkill(name, skillOf(item)), go: { to: skillLink(item), label: s.goSkills } };
+      }
+      break;
+    case "do_action:oikome.list_skills":
+      if (item.outcome === "allowed") {
+        return { body: s.detailSawSkills(name), go: { to: "/agents/skills", label: s.goSkills } };
       }
       break;
     case "connect":
       return { body: s.detailOutside, go: { to: "/settings", label: s.goSettings } };
     case "assistant_authenticate":
-      return { body: s.detailAgentKey(item.count), go: { to: "/assistants", label: s.goAssistants } };
+      return { body: s.detailAgentKey(item.count), go: { to: "/agents/mcp", label: s.goAssistants } };
     case "do_action:oikome.deliver_invite":
       return {
         body: item.outcome === "allowed" ? s.detailInvite(name) : s.detailInviteRefused(name),

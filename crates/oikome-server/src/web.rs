@@ -77,6 +77,10 @@ use oikome_api::{
 };
 use oikome_api::{BrowsePlugins, CatalogPluginRef, PluginSwitch};
 use oikome_api::{
+    ContactSkillRef, ContactSkillsQuery, GetContactSkill, NewSkill, SaveSkillMd, SetSkillDownload,
+    SetSkillEnabled, ShareSkill, ShowSkills, SkillName, SkillSourcePath,
+};
+use oikome_api::{
     DeleteGroup, GroupMembers, GroupRename, GroupShareRef, NewGroup, RemoveGroupMember,
     ShareWithGroup,
 };
@@ -595,6 +599,22 @@ impl WebState {
                 },
                 Err(e) => error(e),
             },
+            "list_own_skills" => json_op!(list_own_skills, Empty),
+            "own_skill_detail" => json_op!(own_skill_detail, SkillName),
+            "create_skill" => json_op!(create_skill, NewSkill),
+            "inspect_skill_source" => json_op!(inspect_skill_source, SkillSourcePath),
+            "add_skill_from" => json_op!(boxed add_skill_from, SkillSourcePath),
+            "save_skill_md" => json_op!(boxed save_skill_md, SaveSkillMd),
+            "set_skill_enabled" => json_op!(set_skill_enabled, SetSkillEnabled),
+            "share_skill" => json_op!(share_skill, ShareSkill),
+            "set_skill_download" => json_op!(boxed set_skill_download, SetSkillDownload),
+            "check_skill_download" => json_op!(boxed check_skill_download, SkillName),
+            "delete_skill" => json_op!(delete_skill, SkillName),
+            "show_skills_folder" => json_op!(show_skills_folder, ShowSkills),
+            "skill_download_link" => json_op!(skill_download_link, SkillName),
+            "contact_skills" => json_op!(boxed contact_skills, ContactSkillsQuery),
+            "preview_contact_skill" => json_op!(boxed preview_contact_skill, ContactSkillRef),
+            "get_contact_skill" => json_op!(boxed get_contact_skill, GetContactSkill),
             "list_contacts" => json_op!(list_contacts, Empty),
             "add_contact" => json_op!(add_contact, ContactInput),
             "rename_contact" => json_op!(rename_contact, ContactInput),
@@ -983,6 +1003,43 @@ fn secure_headers(headers: &mut HeaderMap) {
     );
 }
 
+/// A skill as a ZIP, by a one-time download link (Agents › Skills). The
+/// link is the secret: agents fetch it with no session. A page of another
+/// origin is refused.
+async fn serve_skill_zip(api: &Api, headers: &HeaderMap, host: &str, path: &str) -> Response {
+    let foreign = headers
+        .get(header::ORIGIN)
+        .is_some_and(|o| o.to_str().ok().and_then(|o| o.strip_prefix("http://")) != Some(host))
+        || headers
+            .get("sec-fetch-site")
+            .is_some_and(|s| s.as_bytes() == b"cross-site");
+    if foreign {
+        return error(ApiError::permission_denied("unexpected Origin"));
+    }
+    let rest = &path[oikome_api::SKILL_DOWNLOAD_PATH.len()..];
+    let Some((secret, file)) = rest.split_once('/') else {
+        return error(ApiError::not_found("no such download"));
+    };
+    let valid = secret.len() == 48 && secret.bytes().all(|b| b.is_ascii_hexdigit());
+    if !valid || !file.ends_with(".zip") {
+        return error(ApiError::not_found("no such download"));
+    }
+    match api.skill_zip(secret).await {
+        Ok((name, bytes)) => {
+            let mut response = respond(StatusCode::OK, "application/zip", bytes);
+            let headers = response.headers_mut();
+            if let Ok(value) =
+                HeaderValue::from_str(&format!("attachment; filename=\"{name}.zip\""))
+            {
+                headers.insert(header::CONTENT_DISPOSITION, value);
+            }
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(e),
+    }
+}
+
 fn respond(status: StatusCode, content_type: &'static str, body: Vec<u8>) -> Response {
     let mut response = Response::new(Body::from(body));
     *response.status_mut() = status;
@@ -1169,6 +1226,9 @@ async fn handle(State(state): State<Arc<WebState>>, request: Request) -> Respons
                 body,
             )
             .await
+        }
+        (&Method::GET, _) if path.starts_with(oikome_api::SKILL_DOWNLOAD_PATH) => {
+            serve_skill_zip(&state.api, &parts.headers, host, path).await
         }
         (&Method::GET, "/login") => state.login(parts.uri.query()),
         (&Method::GET, "/version") => respond(

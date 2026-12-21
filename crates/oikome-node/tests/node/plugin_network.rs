@@ -442,3 +442,60 @@ async fn revocation_interrupts_a_blocked_response() {
     assert!(started.elapsed() < Duration::from_secs(3));
     assert!(!network.allows("test-plugin", &declaration()).unwrap());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_address_someone_gave_is_fetched_under_the_same_checks() {
+    let server = TestServer::start().await;
+    let root = tempfile::tempdir().unwrap();
+    let local: IpAddr = "10.0.0.8".parse().unwrap();
+    let dns = Arc::new(TestDns::default().with("rebind.test", &[&[local]]));
+    // No consent: an address the owner gave isn't a plugin's request.
+    let network = PluginNetwork::with_transport(
+        root.path(),
+        dns,
+        Arc::new(TestDial {
+            address: server.address,
+            certificate: server.certificate.clone(),
+        }),
+    );
+    let max = 64 << 20;
+    assert_eq!(
+        network
+            .fetch_public("https://files.test/file", max)
+            .await
+            .unwrap(),
+        b"file"
+    );
+    assert_eq!(
+        network
+            .fetch_public("https://files.test/redirect", max)
+            .await
+            .unwrap(),
+        b"file"
+    );
+    for (url, reason) in [
+        ("http://files.test/file", "https_required"),
+        ("https://files.test:8443/file", "port_not_allowed"),
+        ("https://user:pass@files.test/file", "userinfo_not_allowed"),
+        ("https://127.0.0.1/file", "ip_literal"),
+        ("https://localhost/file", "invalid_domain"),
+        ("https://rebind.test/file", "local_address"),
+        ("https://files.test/redirect-self", "local_address"),
+        ("https://files.test/redirect-local", "ip_literal"),
+        ("https://files.test/large-header", "response_too_large"),
+        ("not a url", "invalid_url"),
+    ] {
+        assert_eq!(
+            network.fetch_public(url, max).await.unwrap_err(),
+            reason,
+            "{url}"
+        );
+    }
+    assert_eq!(
+        network
+            .fetch_public("https://files.test/file", 3)
+            .await
+            .unwrap_err(),
+        "response_too_large"
+    );
+}

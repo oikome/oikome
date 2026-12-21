@@ -2646,26 +2646,307 @@ path: string, size: number,
 sha256: string | null, };
 
 /**
- * `knowledge_skills`, an assistant's `list_skills`: a skill, a folder with
- * `SKILL.md` in a collection prepared for AI (or Oikome's own).
+ * Where a skill an assistant is offered is kept.
  */
-export type SkillInfo = {
+export type SkillSource = "oikome" | "owner" | "collection";
+
 /**
- * Its collection; `None` for Oikome's own skill.
+ * `knowledge_skills`, an assistant's `list_skills`: a skill, a folder with
+ * `SKILL.md` in the owner's Skills or in a collection prepared for AI (or
+ * Oikome's own).
+ */
+export type SkillInfo = { source: SkillSource,
+/**
+ * Its collection; `None` for the owner's Skills and Oikome's own.
  */
 collection: string | null, name: string, description: string, license: string | null,
 /**
- * Its folder within the collection; empty at the top.
+ * Its folder within the collection; empty at the top and outside one.
  */
 dir: string,
 /**
- * `skill://<collection>/<name>/SKILL.md`.
+ * `skill://<collection>/<name>/SKILL.md`; the owner's Skills are
+ * `skill://oikome/skills/<name>/SKILL.md`.
  */
 uri: string, files: Array<SkillFileInfo>,
 /**
  * Why assistants are not offered it (shown to the owner only).
  */
-problem: string | null, };
+problem: string | null,
+/**
+ * The contact it was got from, for one of the owner's Skills.
+ */
+from?: string, };
+
+/**
+ * An assistant's `download_skill`: a one-time link to a ZIP of a skill.
+ */
+export type SkillTicket = {
+/**
+ * The path of the link on the node's web address, `/skills/download/…`.
+ */
+path: string, expiresAtMs: number, name: string,
+/**
+ * Files in the ZIP, all under a folder named after the skill.
+ */
+files: number, bytes: number, };
+
+/**
+ * Who can see one of the owner's skills and get a copy of it.
+ */
+export type SkillAudience = { "kind": "only_you" } | { "kind": "chosen", contacts: Array<string>, groups: Array<string>, } | { "kind": "all_contacts" };
+
+/**
+ * How a check of a skill's download address went.
+ */
+export type SkillDownloadState = "matches" | "differs" | "failed";
+
+/**
+ * The last check of a skill's download address.
+ */
+export type SkillDownloadCheck = { state: SkillDownloadState, checkedAtMs: number,
+/**
+ * Why it failed: `https_required`, `local_address`, `not_a_zip`,
+ * `no_skill`, `too_large`, …
+ */
+reason?: string, };
+
+/**
+ * Where a skill got from a contact came from.
+ */
+export type SkillVia = "address" | "computer";
+
+/**
+ * Someone named by their DID, with the name the owner knows them by.
+ */
+export type SkillPerson = { did: string, name: string, };
+
+/**
+ * A skill got from a contact: from whom, which version and how.
+ */
+export type SkillOrigin = {
+/**
+ * The contact it was got from.
+ */
+from: SkillPerson,
+/**
+ * Who wrote it, when the contact had it from someone else.
+ */
+author?: SkillPerson,
+/**
+ * The digest of the version the contact listed when it was got.
+ */
+sha256: string, gotAtMs: number, via: SkillVia, };
+
+/**
+ * One file of one of the owner's skills.
+ */
+export type SkillFileEntry = { path: string, size: number,
+/**
+ * `sha256:` and its hex SHA-256.
+ */
+sha256: string,
+/**
+ * A program (`scripts/…`, `.sh`, `.py`, …): Oikome never runs it.
+ */
+script: boolean, };
+
+/**
+ * One of the owner's skills (Agents › Skills): a folder of
+ * `<data folder>/Skills`.
+ */
+export type OwnSkill = {
+/**
+ * Its folder's name, and its name when `SKILL.md` is right.
+ */
+name: string, description: string,
+/**
+ * Why it is neither offered nor shared: `no_skill_file`,
+ * `no_front_matter`, `bad_name`, `name_mismatch`, `bad_description`,
+ * `too_many_files`, `too_large`, `unreadable`.
+ */
+problem?: string, files: number, bytes: number, changedAtMs: number,
+/**
+ * The digest of the whole skill (see the peer protocol's `SharedSkill`).
+ */
+sha256: string,
+/**
+ * Whether the owner's agents may get it over MCP.
+ */
+enabled: boolean, audience: SkillAudience, downloadUrl?: string, downloadCheck?: SkillDownloadCheck,
+/**
+ * Set when it was got from a contact.
+ */
+origin?: SkillOrigin,
+/**
+ * Contacts who have a copy, as their nodes last said.
+ */
+gotBy: number,
+/**
+ * Of those, the ones whose copy is not this version.
+ */
+gotByOlder: number,
+/**
+ * The agents that got it, by name.
+ */
+fetchedBy: Array<string>, };
+
+/**
+ * `own_skill`: one of the owner's skills with its files and `SKILL.md`.
+ */
+export type OwnSkillDetail = { skill: OwnSkill, files: Array<SkillFileEntry>,
+/**
+ * `SKILL.md`, when it is there and is text.
+ */
+skillMd?: string,
+/**
+ * The folder on this computer.
+ */
+folder: string, };
+
+/**
+ * One of the owner's skills, by name.
+ */
+export type SkillName = { name: string, };
+
+/**
+ * `show_skills_folder`: Skills, or one skill's folder, in Finder.
+ */
+export type ShowSkills = { name?: string, };
+
+/**
+ * `create_skill`: a new skill whose `SKILL.md` Oikome writes.
+ */
+export type NewSkill = { name: string, description: string, downloadUrl?: string, };
+
+/**
+ * `inspect_skill_source`, `add_skill_from`: a folder with `SKILL.md`, or
+ * a ZIP of one, on this computer.
+ */
+export type SkillSourcePath = { path: string, downloadUrl?: string, };
+
+/**
+ * What `inspect_skill_source` found at a path.
+ */
+export type SkillSourcePreview = {
+/**
+ * The name `SKILL.md` gives, when it gives a right one.
+ */
+name?: string, description: string, files: number, bytes: number,
+/**
+ * Why it can't be added as it is.
+ */
+problem?: string,
+/**
+ * A skill of that name is already in Skills.
+ */
+taken: boolean, };
+
+/**
+ * `save_skill_md`: the owner's edit of a skill's `SKILL.md`.
+ */
+export type SaveSkillMd = { name: string, text: string,
+/**
+ * The digest of the skill when the edit began, so a change made
+ * meanwhile in another app is not overwritten.
+ */
+base: string, };
+
+/**
+ * `set_skill_enabled`.
+ */
+export type SetSkillEnabled = { name: string, enabled: boolean, };
+
+/**
+ * `share_skill`.
+ */
+export type ShareSkill = { name: string, audience: SkillAudience, };
+
+/**
+ * `set_skill_download`: where contacts download a skill; `None` for the
+ * owner's computer.
+ */
+export type SetSkillDownload = { name: string, url?: string, };
+
+/**
+ * `contact_skills`.
+ */
+export type ContactSkillsQuery = {
+/**
+ * Ask every contact now; else what they said last.
+ */
+refresh: boolean, };
+
+/**
+ * What a contact's skill is to the owner.
+ */
+export type ContactSkillState = "available" | "got" | "update" | "unavailable";
+
+/**
+ * A skill a contact shows the owner.
+ */
+export type ContactSkill = { name: string, description: string, files: number, bytes: number, sha256: string, changedAtMs: number, downloadUrl?: string, author?: SkillPerson, state: ContactSkillState,
+/**
+ * When the owner got it, if they did.
+ */
+gotAtMs?: number,
+/**
+ * For one got: whether the owner's agents may get it.
+ */
+enabled?: boolean,
+/**
+ * The owner has a skill of this name that isn't this contact's.
+ */
+taken: boolean, };
+
+/**
+ * One contact's skills.
+ */
+export type ContactSkillGroup = { did: string, name: string,
+/**
+ * Whether their computer answered when last asked; `None` never asked.
+ */
+online?: boolean, askedAtMs?: number, skills: Array<ContactSkill>, };
+
+/**
+ * `contact_skills`: the skills contacts show the owner, by contact; only
+ * contacts who show some.
+ */
+export type ContactSkills = { contacts: Array<ContactSkillGroup>, };
+
+/**
+ * A contact's skill, by the contact's DID and the skill's name.
+ */
+export type ContactSkillRef = { did: string, name: string, };
+
+/**
+ * Whether a skill downloaded is what the contact listed.
+ */
+export type SkillCheck = "matches" | "differs";
+
+/**
+ * `preview_contact_skill`: a contact's skill downloaded and checked,
+ * before the owner keeps it.
+ */
+export type SkillPreview = { from: SkillPerson, name: string, description: string, via: SkillVia,
+/**
+ * The address it was downloaded from, when it was.
+ */
+downloadUrl?: string, check: SkillCheck,
+/**
+ * Whether the contact's computer answered.
+ */
+online: boolean, files: Array<SkillFileEntry>,
+/**
+ * A skill of this name is already in Skills, not this contact's.
+ */
+taken: boolean, };
+
+/**
+ * `get_contact_skill`: keep a contact's skill in Skills; with `anyway`,
+ * also one that doesn't match what the contact listed.
+ */
+export type GetContactSkill = { did: string, name: string, anyway: boolean, };
 
 /**
  * `create_public_share`: publish a detached collection with live-query and

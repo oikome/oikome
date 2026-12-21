@@ -34,11 +34,12 @@ use crate::{
 /// Oikome's own.
 pub(crate) fn skill_info(collection: Option<&str>, s: Skill) -> SkillInfo {
     SkillInfo {
-        uri: format!(
-            "skill://{}/{}/SKILL.md",
-            collection.unwrap_or("oikome"),
-            s.name
-        ),
+        source: if collection.is_some() {
+            crate::SkillSource::Collection
+        } else {
+            crate::SkillSource::Oikome
+        },
+        uri: crate::agent_skills::other_skill_uri(collection, &s.name, "SKILL.md"),
         collection: collection.map(str::to_string),
         name: s.name,
         description: s.description,
@@ -54,6 +55,7 @@ pub(crate) fn skill_info(collection: Option<&str>, s: Skill) -> SkillInfo {
             })
             .collect(),
         problem: s.problem,
+        from: None,
     }
 }
 

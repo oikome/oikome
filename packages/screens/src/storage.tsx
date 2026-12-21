@@ -731,7 +731,8 @@ export function AddStorage({
  * Browse this computer's folders, as the node lists them (a web page can't
  * open the system's folder picker), and choose one; with `csv`, choose one
  * of the CSV files in a folder instead. `extensions` chooses one matching
- * ordinary file. `onChooseFiles` selects any number in the same folder.
+ * ordinary file, and with `orFolder` the folder open too. `onChooseFiles`
+ * selects any number in the same folder.
  */
 export function FolderBrowser({
   onClose,
@@ -741,6 +742,7 @@ export function FolderBrowser({
   hint,
   csv = false,
   extensions,
+  orFolder = false,
   place,
 }: {
   /** A storage to browse instead of this computer; paths are then within it. */
@@ -753,6 +755,7 @@ export function FolderBrowser({
   hint?: (here: FolderListing) => ReactNode;
   csv?: boolean;
   extensions?: string[];
+  orFolder?: boolean;
 }) {
   const client = useClient();
   const [path, setPath] = useState<string>();
@@ -783,7 +786,7 @@ export function FolderBrowser({
       footer={
         <>
           <Button onClick={onClose}>{strings.common.cancel}</Button>
-          {!singleFile && !choosingFiles && (
+          {(!singleFile || orFolder) && !choosingFiles && (
             <Button variant="primary" disabled={!here} onClick={() => here && onChoose?.(here.path)}>
               {s.choose}
             </Button>

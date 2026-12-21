@@ -323,6 +323,76 @@ impl PluginNetwork {
         }
     }
 
+    /// Download `url`, an address someone gave rather than a plugin's
+    /// declared domain, under the checks a plugin's requests have: HTTPS on
+    /// port 443 to a named host whose every address is public, each redirect
+    /// checked again, at most `max` bytes. A refusal or failure is its
+    /// reason (`local_address`, `response_too_large`, `http_status`).
+    pub async fn fetch_public(&self, url: &str, max: usize) -> Result<Vec<u8>, String> {
+        if url.len() > MAX_URL {
+            return Err("url_too_long".into());
+        }
+        let mut parsed = reqwest::Url::parse(url).map_err(|_| "invalid_url".to_string())?;
+        for hop in 0..=MAX_REDIRECTS {
+            let domain = parsed
+                .host_str()
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if let Some(reason) = url_refusal(&parsed, &domain) {
+                return Err(reason.into());
+            }
+            let address = public_address(&*self.dns, &domain)
+                .await
+                .map_err(|(_, reason)| reason.to_string())?;
+            let client = self
+                .dial
+                .client(&domain, address)
+                .map_err(|_| "client_failed".to_string())?;
+            let mut response = client
+                .get(parsed.clone())
+                .send()
+                .await
+                .map_err(|_| "request_failed".to_string())?;
+            let status = response.status();
+            if status.is_redirection() {
+                let location = response
+                    .headers()
+                    .get(LOCATION)
+                    .and_then(|value| value.to_str().ok())
+                    .ok_or_else(|| "request_failed".to_string())?;
+                if hop == MAX_REDIRECTS {
+                    break;
+                }
+                parsed = parsed
+                    .join(location)
+                    .map_err(|_| "invalid_redirect".to_string())?;
+                continue;
+            }
+            if !status.is_success() {
+                return Err("http_status".into());
+            }
+            if response
+                .content_length()
+                .is_some_and(|length| length > max as u64)
+            {
+                return Err("response_too_large".into());
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|_| "request_failed".to_string())?
+            {
+                if body.len() + chunk.len() > max {
+                    return Err("response_too_large".into());
+                }
+                body.extend_from_slice(&chunk);
+            }
+            return Ok(body);
+        }
+        Err("too_many_redirects".into())
+    }
+
     /// Construct the host for one component call and register its cancellation.
     pub fn host(
         self: &Arc<Self>,
@@ -410,6 +480,103 @@ async fn cancellable<F: Future>(
     }
 }
 
+/// Whether `ip` is on the public internet: not this computer, the local
+/// network, or a range kept for anything else.
+fn public_ip(ip: IpAddr) -> bool {
+    fn v4_public(v4: std::net::Ipv4Addr) -> bool {
+        let [a, b, c, _] = v4.octets();
+        !(a == 0
+            || a == 10
+            || a == 127
+            || a >= 224
+            || (a == 100 && (64..=127).contains(&b))
+            || (a == 169 && b == 254)
+            || (a == 172 && (16..=31).contains(&b))
+            || (a == 192 && b == 168)
+            || (a == 192 && b == 0 && c == 0)
+            || (a == 192 && b == 0 && c == 2)
+            || (a == 192 && b == 88 && c == 99)
+            || (a == 198 && (18..=19).contains(&b))
+            || (a == 198 && b == 51 && c == 100)
+            || (a == 203 && b == 0 && c == 113))
+    }
+    fn v6_public(v6: std::net::Ipv6Addr) -> bool {
+        if let Some(v4) = v6.to_ipv4_mapped() {
+            return v4_public(v4);
+        }
+        let segments = v6.segments();
+        let embedded = |high: u16, low: u16| {
+            let [a, b] = high.to_be_bytes();
+            let [c, d] = low.to_be_bytes();
+            std::net::Ipv4Addr::new(a, b, c, d)
+        };
+        // NAT64 (64:ff9b::/96) and 6to4 (2002::/16) reach the IPv4
+        // address they carry, so that address must be public too.
+        if segments[..6] == [0x0064, 0xff9b, 0, 0, 0, 0] {
+            return v4_public(embedded(segments[6], segments[7]));
+        }
+        if segments[0] == 0x2002 {
+            return v4_public(embedded(segments[1], segments[2]));
+        }
+        let [a, b, ..] = segments;
+        // Local-use NAT64 (64:ff9b:1::/48) and Teredo (2001::/32).
+        if (a == 0x0064 && b == 0xff9b) || (a == 0x2001 && b == 0) {
+            return false;
+        }
+        !(a == 0
+            || (a == 0x2001 && b == 0x0db8)
+            || (a == 0x2001 && b == 0x0002)
+            || (a == 0x2001 && b & 0xfff0 == 0x0010)
+            || (a == 0x0100 && b == 0)
+            || (a & 0xfe00 == 0xfc00)
+            || (a & 0xffc0 == 0xfe80)
+            || (a & 0xff00 == 0xff00))
+    }
+    match ip {
+        IpAddr::V4(v4) => v4_public(v4),
+        IpAddr::V6(v6) => v6_public(v6),
+    }
+}
+
+/// Why `url` may not be requested, before its host is looked up: only
+/// HTTPS on port 443 to a named host, without user info.
+fn url_refusal(url: &reqwest::Url, domain: &str) -> Option<&'static str> {
+    if url.scheme() != "https" {
+        return Some("https_required");
+    }
+    if url.port_or_known_default() != Some(443) {
+        return Some("port_not_allowed");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Some("userinfo_not_allowed");
+    }
+    if domain.parse::<IpAddr>().is_ok() {
+        return Some("ip_literal");
+    }
+    if domain == "localhost" || !domain.contains('.') || !domain.is_ascii() {
+        return Some("invalid_domain");
+    }
+    None
+}
+
+/// The address `domain` is reached at, once every address it has is public.
+async fn public_address(
+    dns: &dyn PluginDns,
+    domain: &str,
+) -> Result<SocketAddr, (Outcome, &'static str)> {
+    let addresses = dns
+        .lookup(domain, 443)
+        .await
+        .map_err(|_| (Outcome::Failed, "dns_failed"))?;
+    let Some(first) = addresses.first().copied() else {
+        return Err((Outcome::Failed, "dns_empty"));
+    };
+    if addresses.iter().any(|ip| !public_ip(*ip)) {
+        return Err((Outcome::Denied, "local_address"));
+    }
+    Ok(SocketAddr::new(first, 443))
+}
+
 impl PluginHttp {
     fn log(&self, outcome: Outcome, domain: &str, reason: Option<&str>) {
         if let Some(log) = self.network.access_log.get() {
@@ -473,94 +640,22 @@ impl PluginHttp {
         self.check_cancelled(domain)
     }
 
-    fn public(ip: IpAddr) -> bool {
-        fn v4_public(v4: std::net::Ipv4Addr) -> bool {
-            let [a, b, c, _] = v4.octets();
-            !(a == 0
-                || a == 10
-                || a == 127
-                || a >= 224
-                || (a == 100 && (64..=127).contains(&b))
-                || (a == 169 && b == 254)
-                || (a == 172 && (16..=31).contains(&b))
-                || (a == 192 && b == 168)
-                || (a == 192 && b == 0 && c == 0)
-                || (a == 192 && b == 0 && c == 2)
-                || (a == 192 && b == 88 && c == 99)
-                || (a == 198 && (18..=19).contains(&b))
-                || (a == 198 && b == 51 && c == 100)
-                || (a == 203 && b == 0 && c == 113))
-        }
-        fn v6_public(v6: std::net::Ipv6Addr) -> bool {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return v4_public(v4);
-            }
-            let segments = v6.segments();
-            let embedded = |high: u16, low: u16| {
-                let [a, b] = high.to_be_bytes();
-                let [c, d] = low.to_be_bytes();
-                std::net::Ipv4Addr::new(a, b, c, d)
-            };
-            // NAT64 (64:ff9b::/96) and 6to4 (2002::/16) reach the IPv4
-            // address they carry, so that address must be public too.
-            if segments[..6] == [0x0064, 0xff9b, 0, 0, 0, 0] {
-                return v4_public(embedded(segments[6], segments[7]));
-            }
-            if segments[0] == 0x2002 {
-                return v4_public(embedded(segments[1], segments[2]));
-            }
-            let [a, b, ..] = segments;
-            // Local-use NAT64 (64:ff9b:1::/48) and Teredo (2001::/32).
-            if (a == 0x0064 && b == 0xff9b) || (a == 0x2001 && b == 0) {
-                return false;
-            }
-            !(a == 0
-                || (a == 0x2001 && b == 0x0db8)
-                || (a == 0x2001 && b == 0x0002)
-                || (a == 0x2001 && b & 0xfff0 == 0x0010)
-                || (a == 0x0100 && b == 0)
-                || (a & 0xfe00 == 0xfc00)
-                || (a & 0xffc0 == 0xfe80)
-                || (a & 0xff00 == 0xff00))
-        }
-        match ip {
-            IpAddr::V4(v4) => v4_public(v4),
-            IpAddr::V6(v6) => v6_public(v6),
-        }
-    }
-
     async fn checked_address(
         &self,
         url: &reqwest::Url,
         domain: &str,
     ) -> Result<SocketAddr, String> {
-        if url.scheme() != "https" {
-            return Err(self.error(Outcome::Denied, domain, "https_required"));
-        }
-        if url.port_or_known_default() != Some(443) {
-            return Err(self.error(Outcome::Denied, domain, "port_not_allowed"));
-        }
-        if !url.username().is_empty() || url.password().is_some() {
-            return Err(self.error(Outcome::Denied, domain, "userinfo_not_allowed"));
-        }
-        if domain.parse::<IpAddr>().is_ok() {
-            return Err(self.error(Outcome::Denied, domain, "ip_literal"));
-        }
-        if domain == "localhost" || !domain.contains('.') || !domain.is_ascii() {
-            return Err(self.error(Outcome::Denied, domain, "invalid_domain"));
+        if let Some(reason) = url_refusal(url, domain) {
+            return Err(self.error(Outcome::Denied, domain, reason));
         }
         self.allowed(domain)?;
-        let addresses = cancellable(&self.cancellation, self.network.dns.lookup(domain, 443))
-            .await
-            .map_err(|reason| self.error(Outcome::Denied, domain, reason))?
-            .map_err(|_| self.error(Outcome::Failed, domain, "dns_failed"))?;
-        let Some(first) = addresses.first().copied() else {
-            return Err(self.error(Outcome::Failed, domain, "dns_empty"));
-        };
-        if addresses.iter().any(|ip| !Self::public(*ip)) {
-            return Err(self.error(Outcome::Denied, domain, "local_address"));
-        }
-        Ok(SocketAddr::new(first, 443))
+        cancellable(
+            &self.cancellation,
+            public_address(&*self.network.dns, domain),
+        )
+        .await
+        .map_err(|reason| self.error(Outcome::Denied, domain, reason))?
+        .map_err(|(outcome, reason)| self.error(outcome, domain, reason))
     }
 
     async fn request_async(&mut self, request: HttpRequest) -> Result<HttpResponse, String> {
@@ -818,7 +913,7 @@ impl SourceHost for PluginHttp {
 
 #[cfg(test)]
 mod tests {
-    use super::PluginHttp;
+    use super::public_ip;
 
     #[test]
     fn addresses_that_reach_a_private_ipv4_address_are_not_public() {
@@ -835,7 +930,7 @@ mod tests {
             "2002:c0a8:101::1",
             "2001:0:4136:e378::1",
         ] {
-            assert!(!PluginHttp::public(local.parse().unwrap()), "{local}");
+            assert!(!public_ip(local.parse().unwrap()), "{local}");
         }
         for public in [
             "93.184.216.34",
@@ -843,7 +938,7 @@ mod tests {
             "2002:5db8:d822::1",
             "2606:4700::1",
         ] {
-            assert!(PluginHttp::public(public.parse().unwrap()), "{public}");
+            assert!(public_ip(public.parse().unwrap()), "{public}");
         }
     }
 }

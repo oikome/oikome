@@ -1395,8 +1395,8 @@ async function mcp(endpoint, token, method, params = {}, { modern = true, header
 }
 
 test("an AI assistant connects over MCP, reads only what it is given, and is cut off at once", async () => {
-  await page.goto(`${base}/assistants`);
-  await expect(page.getByRole("heading", { name: "MCP Access", level: 1 })).toBeVisible();
+  await page.goto(`${base}/agents/mcp`);
+  await expect(page.getByRole("heading", { name: "MCP", level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "Connect MCP Client", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Connect MCP Client", exact: true });
   await dialog.getByRole("button", { name: "Next", exact: true }).click();
@@ -1417,7 +1417,7 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   expect(hello.body.result.protocolVersion).toBe("2025-06-18");
   expect((await mcp(endpoint, token, "notifications/initialized", {}, { modern: false, id: false })).status).toBe(202);
   const legacy = await mcp(endpoint, token, "tools/list", {}, { modern: false, headers: { "mcp-protocol-version": "2025-06-18" } });
-  expect(legacy.body.result.tools.map((t) => t.name)).toEqual(["list_collections", "search", "read", "read_row", "describe_table", "list_skills", "list_charts", "chart", "save_chart", "get_skill", "tag_files", "set_favorite", "save_collection"]);
+  expect(legacy.body.result.tools.map((t) => t.name)).toEqual(["list_collections", "search", "read", "read_row", "describe_table", "list_skills", "list_charts", "chart", "save_chart", "get_skill", "download_skill", "tag_files", "set_favorite", "save_collection"]);
   // The page sees it arrive.
   await expect(dialog).toContainText("Claude Code is connected", { timeout: 10_000 });
   await dialog.getByRole("button", { name: "Done" }).click();
@@ -1476,9 +1476,12 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   await expect(page.getByText("was turned away from photo-library").first()).toBeVisible();
   // The requests with no key or someone else's, turned away at the door.
   await expect(page.getByText("tried to connect as an agent and was turned away").first()).toBeVisible();
+  await page.getByRole("button", { name: /tried to connect as an agent and was turned away/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Open MCP" }).click();
+  await expect(page).toHaveURL(`${base}/agents/mcp`);
 
   // Its access ended: the very next request is refused; removed, it's gone.
-  await page.goto(`${base}/assistants`);
+  await page.goto(`${base}/agents/mcp`);
   await page.getByRole("button", { name: "Edit Claude Code" }).click();
   await page.getByRole("button", { name: "End Access" }).click();
   await page.getByRole("dialog", { name: "End Claude Code's access?" }).getByRole("button", { name: "End Access" }).click();
@@ -1487,6 +1490,94 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   await page.getByRole("button", { name: "Remove Claude Code" }).click();
   await page.getByRole("dialog", { name: "Remove Claude Code?" }).getByRole("button", { name: "Remove" }).click();
   await expect(page.getByText("No MCP client is connected yet.", { exact: false })).toBeVisible();
+});
+
+test("Agents › Skills: a skill written here, turned on, reaches any MCP client", async () => {
+  // Agents opens on MCP; its group in the sidebar opens with it.
+  await page.goto(`${base}/agents`);
+  await expect(page).toHaveURL(`${base}/agents/mcp`);
+  const sidebar = page.locator(".screen-sidebar");
+  await expect(sidebar.getByRole("button", { name: "Agents" })).toHaveAttribute("aria-expanded", "true");
+  await sidebar.getByRole("link", { name: "Skills", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Skills", level: 1 })).toBeVisible();
+  await expect(page.locator(".screen-crumb")).toContainText("Agents");
+  await expect(page.getByText("No skills yet.", { exact: false })).toBeVisible();
+
+  // New Skill: Oikome writes SKILL.md, then the owner fills it in.
+  await page.getByRole("button", { name: "Add Skill" }).click();
+  const adding = page.getByRole("dialog", { name: "Add Skill" });
+  await adding.getByRole("textbox", { name: "Name" }).fill("Packing List");
+  await adding.getByRole("textbox", { name: "Description" }).fill("Use when packing for a trip.");
+  await adding.getByRole("button", { name: "Create Skill" }).click();
+  await expect(adding).toContainText("A skill's name is lowercase letters");
+  await adding.getByRole("textbox", { name: "Name" }).fill("packing-list");
+  await adding.getByRole("button", { name: "Create Skill" }).click();
+  await expect(page).toHaveURL(`${base}/agents/skills/packing-list`);
+  await expect(page.getByRole("heading", { name: "packing-list", level: 1 })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Your agents can use packing-list" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Edit SKILL.md" }).click();
+  const editing = page.getByRole("dialog", { name: "Edit SKILL.md · packing-list" });
+  await editing.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\n- Passport\n");
+  await editing.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".screen-skill-md")).toContainText("Passport");
+
+  // Shown to all contacts; still only on this computer otherwise.
+  await page.getByRole("button", { name: "Share…" }).click();
+  const sharing = page.getByRole("dialog", { name: "Share packing-list" });
+  await sharing.getByRole("radio", { name: /All contacts/ }).check();
+  await sharing.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("All contacts").first()).toBeVisible();
+
+  // Any MCP client: a tool, resources, the Skills extension, and a ZIP to install.
+  const connected = await api("connect_assistant", { name: "Skill Reader", app: "other", collections: [] });
+  const endpoint = `${base}/mcp`;
+  const call = (name, args = {}) => mcp(endpoint, connected.token, "tools/call", { name, arguments: args });
+  const listed = (await call("list_skills")).body.result.structuredContent.skills;
+  expect(listed.map((skill) => [skill.source, skill.name])).toEqual([
+    ["oikome", "oikome-knowledge"],
+    ["owner", "packing-list"],
+  ]);
+  const uri = "skill://oikome/skills/packing-list/SKILL.md";
+  expect(listed[1].uri).toBe(uri);
+  const resources = (await mcp(endpoint, connected.token, "resources/list")).body.result.resources;
+  expect(resources.map((resource) => resource.uri)).toContain(uri);
+  const read = (await mcp(endpoint, connected.token, "resources/read", { uri })).body.result.contents[0];
+  expect(read.mimeType).toBe("text/markdown");
+  expect(read.text).toContain("- Passport");
+  const extension = (await mcp(endpoint, connected.token, "skills/list")).body.result;
+  expect(extension.skills.map((skill) => skill.uri)).toContain(uri);
+  const ticket = (await call("download_skill", { name: "packing-list" })).body.result.structuredContent;
+  expect(ticket.url).toMatch(new RegExp(`^${base}/skills/download/[0-9a-f]{48}/packing-list\\.zip$`));
+  const zip = await fetch(ticket.url);
+  expect(zip.status).toBe(200);
+  expect(zip.headers.get("content-type")).toBe("application/zip");
+  expect(zip.headers.get("content-disposition")).toBe('attachment; filename="packing-list.zip"');
+  expect(Buffer.from(await zip.arrayBuffer()).subarray(0, 2).toString()).toBe("PK");
+  expect((await fetch(ticket.url)).status).toBe(404);
+
+  // Turned off, no agent is offered it; what it fetched shows in Activity.
+  await page.reload();
+  await expect(page.getByText("Skill Reader", { exact: true })).toBeVisible();
+  await page.getByRole("switch", { name: "Your agents can use packing-list" }).click();
+  await expect(page.getByRole("switch", { name: "Your agents can use packing-list" })).toHaveAttribute("aria-checked", "false");
+  const after = (await call("list_skills")).body.result.structuredContent.skills;
+  expect(after.map((skill) => skill.name)).toEqual(["oikome-knowledge"]);
+  await page.goto(`${base}/activity`);
+  const fetched = page.getByRole("row").filter({ hasText: "got the skill packing-list" });
+  await expect(fetched.first()).toContainText("Skill Reader");
+  // Listing skills of no collection reads none.
+  await expect(page.getByRole("row").filter({ hasText: "Skill Reader read" })).toHaveCount(0);
+
+  // Deleted, after asking.
+  await page.goto(`${base}/agents/skills/packing-list`);
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog", { name: "Delete packing-list?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page).toHaveURL(`${base}/agents/skills`);
+  await expect(page.getByText("No skills yet.", { exact: false })).toBeVisible();
+  await api("remove_assistant", { id: connected.assistant.id });
 });
 
 test("an allowed agent organizes files, shows one Activity line, and its run is undone", async () => {
@@ -1499,7 +1590,7 @@ test("an allowed agent organizes files, shows one Activity line, and its run is 
   const call = (name, args = {}) => mcp(`${base}/mcp`, token, "tools/call", { name, arguments: args });
 
   // Off by default; the owner turns it on for this collection beside "can read".
-  await page.goto(`${base}/assistants`);
+  await page.goto(`${base}/agents/mcp`);
   const allow = page.getByRole("switch", { name: "Allow Organizing: getting-started" });
   await expect(allow).toHaveAttribute("aria-checked", "false");
   await allow.click();
@@ -1536,7 +1627,7 @@ test("an allowed agent organizes files, shows one Activity line, and its run is 
 
 test("Kimi Code and Codex get their own working MCP configuration", async () => {
   for (const app of ["Kimi Code", "Codex"]) {
-    await page.goto(`${base}/assistants`);
+    await page.goto(`${base}/agents/mcp`);
     await page.getByRole("button", { name: "Connect MCP Client", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Connect MCP Client", exact: true });
     await dialog.getByRole("radio", { name: new RegExp(app) }).check();
@@ -1563,7 +1654,7 @@ test("Kimi Code and Codex get their own working MCP configuration", async () => 
     const hello = await mcp(endpoint, token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } }, { modern: false });
     expect(hello.status).toBe(200);
     const tools = await mcp(endpoint, token, "tools/list", {}, { modern: false, headers: { "mcp-protocol-version": "2025-06-18" } });
-    expect(tools.body.result.tools.map((tool) => tool.name)).toEqual(["list_collections", "search", "read", "read_row", "describe_table", "list_skills", "list_charts", "chart", "save_chart", "get_skill", "tag_files", "set_favorite", "save_collection"]);
+    expect(tools.body.result.tools.map((tool) => tool.name)).toEqual(["list_collections", "search", "read", "read_row", "describe_table", "list_skills", "list_charts", "chart", "save_chart", "get_skill", "download_skill", "tag_files", "set_favorite", "save_collection"]);
     await expect(dialog).toContainText(`${app} is connected`, { timeout: 10_000 });
     await dialog.getByRole("button", { name: "Done" }).click();
     await page.getByRole("button", { name: `Edit ${app}` }).click();
@@ -1581,7 +1672,7 @@ test("one-click MCP setup configures isolated Kimi Code and Codex homes safely",
   const local = await isolatedContext.newPage();
   const localBase = new URL(readFileSync(join(root, ".oikome", "web", "login"), "utf8").trim()).origin;
   const connect = async (app) => {
-    await local.goto(`${localBase}/assistants`);
+    await local.goto(`${localBase}/agents/mcp`);
     await local.getByRole("button", { name: "Connect MCP Client", exact: true }).click();
     const dialog = local.getByRole("dialog", { name: "Connect MCP Client", exact: true });
     await dialog.getByRole("radio", { name: new RegExp(app) }).check();
@@ -1647,7 +1738,7 @@ test("one-click MCP setup configures isolated Kimi Code and Codex homes safely",
 });
 
 test("removing an MCP plugin hides its client until the owner restores it", async () => {
-  await page.goto(`${base}/assistants`);
+  await page.goto(`${base}/agents/mcp`);
   await page.getByRole("button", { name: "Connect MCP Client", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Connect MCP Client", exact: true });
   await expect(dialog.getByRole("radio", { name: "Kimi Code", exact: true })).toBeVisible();
@@ -1658,7 +1749,7 @@ test("removing an MCP plugin hides its client until the owner restores it", asyn
   await page.getByRole("button", { name: "Settings: Kimi Code" }).click();
   await page.getByRole("dialog", { name: "Kimi Code" }).getByRole("button", { name: "Remove Plugin" }).click();
   await page.getByRole("dialog", { name: "Remove Kimi Code?" }).getByRole("button", { name: "Remove" }).click();
-  await page.goto(`${base}/assistants`);
+  await page.goto(`${base}/agents/mcp`);
   await page.getByRole("button", { name: "Connect MCP Client", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Connect MCP Client", exact: true });
   await expect(dialog.getByRole("radio", { name: "Kimi Code", exact: true })).toHaveCount(0);
@@ -1670,7 +1761,7 @@ test("removing an MCP plugin hides its client until the owner restores it", asyn
   await page.getByRole("button", { name: "Add Kimi Code", exact: true }).first().click();
   await installed;
   await expect(page.locator(".oik-toasts")).toContainText("Added Kimi Code.");
-  await page.goto(`${base}/assistants`);
+  await page.goto(`${base}/agents/mcp`);
   await page.getByRole("button", { name: "Connect MCP Client", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Connect MCP Client", exact: true }).getByRole("radio", { name: "Kimi Code", exact: true })).toBeVisible();
 });
@@ -3772,7 +3863,8 @@ test("screens use words for people, also when something fails", async () => {
     "/sources",
     "/sources/spending",
     "/sharing",
-    "/assistants",
+    "/agents/mcp",
+    "/agents/skills",
     "/plugins",
     "/plugins?tab=browse",
     "/activity",
@@ -3895,7 +3987,8 @@ test("every screen fits desktop and phone widths, and its text is readable, in b
     ["/sources/spending", "spending.csv"],
     ["/collections/notes", "notes"],
     ["/sharing", "Sharing"],
-    ["/assistants", "MCP Access"],
+    ["/agents/mcp", "MCP"],
+    ["/agents/skills", "Skills"],
     ["/plugins", "Plugins"],
     ["/plugins?tab=browse", "Plugins"],
     ["/activity", "Activity"],
@@ -3948,7 +4041,8 @@ test("the language picked in Settings applies at once and is kept, and every scr
     "/sources",
     "/sources/spending",
     "/sharing",
-    "/assistants",
+    "/agents/mcp",
+    "/agents/skills",
     "/plugins",
     "/plugins?tab=browse",
     "/activity",

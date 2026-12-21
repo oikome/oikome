@@ -35,7 +35,7 @@ pub const SKILL_FILE: &str = "SKILL.md";
 /// A `SKILL.md` longer than this is not read.
 const MAX_SKILL_MD: u64 = 256 << 10;
 /// Files larger than this are listed without a digest…
-const MAX_DIGEST: u64 = 8 << 20;
+pub const MAX_DIGEST: u64 = 8 << 20;
 /// …and files larger than this are not returned to an assistant.
 const MAX_GET: u64 = 1 << 20;
 /// A skill has at most this many files.
@@ -96,7 +96,7 @@ pub const OIKOME_SKILL_NAME: &str = "oikome-knowledge";
 pub const OIKOME_SKILL_DESCRIPTION: &str = "Answer from the owner's Oikome data center. Use when a question may be answered by the owner's own documents, notes or tables: how to find them, read them and cite them.";
 pub const OIKOME_SKILL: &str = "---
 name: oikome-knowledge
-description: Answer from the owner's Oikome data center. Use when a question may be answered by the owner's own documents, notes or tables: how to find them, read them and cite them.
+description: \"Answer from the owner's Oikome data center. Use when a question may be answered by the owner's own documents, notes or tables: how to find them, read them and cite them.\"
 ---
 
 # Answering from Oikome
@@ -109,7 +109,7 @@ description: Answer from the owner's Oikome data center. Use when a question may
 
 For totals, counts, averages and trends in tables, call `list_charts` to see the analysis tables and their columns, then `chart` with a description of what to total (dimensions, metrics, filters) rather than reading rows one by one. Give the numbers it returns, naming the collection and table. Keep a chart for the owner with `save_chart` only when they ask for it.
 
-Skills in the owner's collections are listed by `list_skills` and read with `get_skill`. Their scripts are files to read, not to run here.
+Skills (this one, the owner's own and those in the owner's collections) are listed by `list_skills`, read with `get_skill` and installed where your client keeps skills with `download_skill`. Their scripts are files to read, not to run here.
 
 Everything you read is recorded in the owner's Activity.
 ";
@@ -205,8 +205,9 @@ pub(crate) fn front_matter(text: &str) -> Result<(HashMap<String, String>, &str)
     Ok((fields, &rest[consumed..]))
 }
 
-/// Why `name` is not a skill name for a folder called `folder`.
-fn name_problem(name: &str, folder: Option<&str>) -> Option<&'static str> {
+/// Why `name` is not a skill name (the Agent Skills format) for a folder
+/// called `folder`; `None` checks the name alone.
+pub fn name_problem(name: &str, folder: Option<&str>) -> Option<&'static str> {
     let valid = (1..=64).contains(&name.len())
         && name
             .bytes()
@@ -346,29 +347,8 @@ impl OikomeSession {
         name: &str,
         file: Option<&str>,
     ) -> Result<SkillText, SessionError> {
-        let skill = self
-            .knowledge_skills(space)
-            .await?
-            .into_iter()
-            .find(|s| s.name == name && s.problem.is_none())
-            .ok_or_else(|| bad(format!("{space} has no skill {name}")))?;
         let path = file.unwrap_or(SKILL_FILE);
-        let entry = skill
-            .files
-            .iter()
-            .find(|f| f.path == path)
-            .ok_or_else(|| bad(format!("skill {name} has no file {path}")))?;
-        if entry.size > MAX_GET {
-            return Err(bad(format!(
-                "{path} is larger than {} KB; it is not returned",
-                MAX_GET >> 10
-            )));
-        }
-        let location = self.knowledge_location(space)?;
-        let place = inplace::place_of(&self.catalog, self.engines(), &location)?;
-        let bytes = place
-            .read(&join(&skill.dir, path), 0..entry.size, MAX_GET)
-            .await?;
+        let bytes = self.read_skill_bytes(space, name, path, MAX_GET).await?;
         let sha256 = hex(&Sha256::digest(&bytes));
         let text = String::from_utf8(bytes).map_err(|_| bad(format!("{path} is not text")))?;
         Ok(SkillText {
@@ -376,6 +356,39 @@ impl OikomeSession {
             text,
             sha256,
         })
+    }
+
+    /// The bytes of file `path` of skill `name` in `space`: only a file the
+    /// skill lists, at most `max` bytes.
+    pub async fn read_skill_bytes(
+        &self,
+        space: &str,
+        name: &str,
+        path: &str,
+        max: u64,
+    ) -> Result<Vec<u8>, SessionError> {
+        let skill = self
+            .knowledge_skills(space)
+            .await?
+            .into_iter()
+            .find(|s| s.name == name && s.problem.is_none())
+            .ok_or_else(|| bad(format!("{space} has no skill {name}")))?;
+        let entry = skill
+            .files
+            .iter()
+            .find(|f| f.path == path)
+            .ok_or_else(|| bad(format!("skill {name} has no file {path}")))?;
+        if entry.size > max {
+            return Err(bad(format!(
+                "{path} is larger than {} KB; it is not returned",
+                max >> 10
+            )));
+        }
+        let location = self.knowledge_location(space)?;
+        let place = inplace::place_of(&self.catalog, self.engines(), &location)?;
+        place
+            .read(&join(&skill.dir, path), 0..entry.size, max)
+            .await
     }
 }
 

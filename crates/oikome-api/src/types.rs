@@ -4450,23 +4450,43 @@ pub struct SkillFileInfo {
     pub sha256: Option<String>,
 }
 
+/// Where a skill an assistant is offered is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillSource {
+    /// Oikome's own skill, `oikome-knowledge`.
+    Oikome,
+    /// The owner's Skills (Agents › Skills): their own, and those got from
+    /// contacts.
+    Owner,
+    /// A folder with `SKILL.md` in a collection prepared for AI.
+    Collection,
+}
+
 /// `knowledge_skills`, an assistant's `list_skills`: a skill, a folder with
-/// `SKILL.md` in a collection prepared for AI (or Oikome's own).
+/// `SKILL.md` in the owner's Skills or in a collection prepared for AI (or
+/// Oikome's own).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillInfo {
-    /// Its collection; `None` for Oikome's own skill.
+    pub source: SkillSource,
+    /// Its collection; `None` for the owner's Skills and Oikome's own.
     pub collection: Option<String>,
     pub name: String,
     pub description: String,
     pub license: Option<String>,
-    /// Its folder within the collection; empty at the top.
+    /// Its folder within the collection; empty at the top and outside one.
     pub dir: String,
-    /// `skill://<collection>/<name>/SKILL.md`.
+    /// `skill://<collection>/<name>/SKILL.md`; the owner's Skills are
+    /// `skill://oikome/skills/<name>/SKILL.md`.
     pub uri: String,
     pub files: Vec<SkillFileInfo>,
     /// Why assistants are not offered it (shown to the owner only).
     pub problem: Option<String>,
+    /// The contact it was got from, for one of the owner's Skills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub from: Option<String>,
 }
 
 /// An assistant's `list_skills`.
@@ -4482,7 +4502,7 @@ pub struct ListSkills {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct GetSkill {
-    /// `None` for Oikome's own skill.
+    /// `None` for the owner's Skills and Oikome's own skill.
     #[serde(default)]
     pub collection: Option<String>,
     pub name: String,
@@ -4491,15 +4511,396 @@ pub struct GetSkill {
     pub file: Option<String>,
 }
 
-/// What `get_skill` returns.
+/// What `get_skill` returns: one file, as text when it is UTF-8 text, else
+/// as base64.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillContent {
     pub collection: Option<String>,
     pub name: String,
     pub path: String,
+    pub size: u64,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base64: Option<String>,
+}
+
+/// An assistant's `download_skill`: a one-time link to a ZIP of a skill.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillTicket {
+    /// The path of the link on the node's web address, `/skills/download/…`.
+    pub path: String,
+    pub expires_at_ms: u64,
+    pub name: String,
+    /// Files in the ZIP, all under a folder named after the skill.
+    pub files: u32,
+    pub bytes: u64,
+}
+
+/// Who can see one of the owner's skills and get a copy of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SkillAudience {
+    /// No contact: only the owner's own agents use it.
+    OnlyYou,
+    /// These contacts and the members of these groups, as each group is
+    /// when they ask.
+    Chosen {
+        contacts: Vec<String>,
+        groups: Vec<String>,
+    },
+    /// Every contact, those added later included.
+    AllContacts,
+}
+
+/// How a check of a skill's download address went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillDownloadState {
+    /// The skill at the address is the copy here, file for file.
+    Matches,
+    /// The address gives a skill other than the copy here.
+    Differs,
+    /// The address couldn't be read as a skill (`reason` says why).
+    Failed,
+}
+
+/// The last check of a skill's download address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillDownloadCheck {
+    pub state: SkillDownloadState,
+    pub checked_at_ms: u64,
+    /// Why it failed: `https_required`, `local_address`, `not_a_zip`,
+    /// `no_skill`, `too_large`, …
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<String>,
+}
+
+/// Where a skill got from a contact came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillVia {
+    /// The download address the contact gave.
+    Address,
+    /// The contact's computer.
+    Computer,
+}
+
+/// Someone named by their DID, with the name the owner knows them by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillPerson {
+    pub did: String,
+    pub name: String,
+}
+
+/// A skill got from a contact: from whom, which version and how.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillOrigin {
+    /// The contact it was got from.
+    pub from: SkillPerson,
+    /// Who wrote it, when the contact had it from someone else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub author: Option<SkillPerson>,
+    /// The digest of the version the contact listed when it was got.
+    pub sha256: String,
+    pub got_at_ms: u64,
+    pub via: SkillVia,
+}
+
+/// One file of one of the owner's skills.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillFileEntry {
+    pub path: String,
+    pub size: u64,
+    /// `sha256:` and its hex SHA-256.
+    pub sha256: String,
+    /// A program (`scripts/…`, `.sh`, `.py`, …): Oikome never runs it.
+    pub script: bool,
+}
+
+/// One of the owner's skills (Agents › Skills): a folder of
+/// `<data folder>/Skills`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnSkill {
+    /// Its folder's name, and its name when `SKILL.md` is right.
+    pub name: String,
+    pub description: String,
+    /// Why it is neither offered nor shared: `no_skill_file`,
+    /// `no_front_matter`, `bad_name`, `name_mismatch`, `bad_description`,
+    /// `too_many_files`, `too_large`, `unreadable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub problem: Option<String>,
+    pub files: u32,
+    pub bytes: u64,
+    pub changed_at_ms: u64,
+    /// The digest of the whole skill (see the peer protocol's `SharedSkill`).
+    pub sha256: String,
+    /// Whether the owner's agents may get it over MCP.
+    pub enabled: bool,
+    pub audience: SkillAudience,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub download_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub download_check: Option<SkillDownloadCheck>,
+    /// Set when it was got from a contact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin: Option<SkillOrigin>,
+    /// Contacts who have a copy, as their nodes last said.
+    pub got_by: u32,
+    /// Of those, the ones whose copy is not this version.
+    pub got_by_older: u32,
+    /// The agents that got it, by name.
+    pub fetched_by: Vec<String>,
+}
+
+/// `own_skill`: one of the owner's skills with its files and `SKILL.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnSkillDetail {
+    pub skill: OwnSkill,
+    pub files: Vec<SkillFileEntry>,
+    /// `SKILL.md`, when it is there and is text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub skill_md: Option<String>,
+    /// The folder on this computer.
+    pub folder: String,
+}
+
+/// One of the owner's skills, by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillName {
+    pub name: String,
+}
+
+/// `show_skills_folder`: Skills, or one skill's folder, in Finder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ShowSkills {
+    #[serde(default)]
+    #[ts(optional)]
+    pub name: Option<String>,
+}
+
+/// `create_skill`: a new skill whose `SKILL.md` Oikome writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct NewSkill {
+    pub name: String,
+    pub description: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub download_url: Option<String>,
+}
+
+/// `inspect_skill_source`, `add_skill_from`: a folder with `SKILL.md`, or
+/// a ZIP of one, on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillSourcePath {
+    pub path: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub download_url: Option<String>,
+}
+
+/// What `inspect_skill_source` found at a path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillSourcePreview {
+    /// The name `SKILL.md` gives, when it gives a right one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
+    pub description: String,
+    pub files: u32,
+    pub bytes: u64,
+    /// Why it can't be added as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub problem: Option<String>,
+    /// A skill of that name is already in Skills.
+    pub taken: bool,
+}
+
+/// `save_skill_md`: the owner's edit of a skill's `SKILL.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSkillMd {
+    pub name: String,
     pub text: String,
+    /// The digest of the skill when the edit began, so a change made
+    /// meanwhile in another app is not overwritten.
+    pub base: String,
+}
+
+/// `set_skill_enabled`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SetSkillEnabled {
+    pub name: String,
+    pub enabled: bool,
+}
+
+/// `share_skill`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareSkill {
+    pub name: String,
+    pub audience: SkillAudience,
+}
+
+/// `set_skill_download`: where contacts download a skill; `None` for the
+/// owner's computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SetSkillDownload {
+    pub name: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub url: Option<String>,
+}
+
+/// `contact_skills`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSkillsQuery {
+    /// Ask every contact now; else what they said last.
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+/// What a contact's skill is to the owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ContactSkillState {
+    /// Not got yet; it can be.
+    Available,
+    /// Got, this version.
+    Got,
+    /// Got, and the contact lists another version.
+    Update,
+    /// Not got, and there is nowhere to get it now: no download address,
+    /// and the contact's computer can't be reached.
+    Unavailable,
+}
+
+/// A skill a contact shows the owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSkill {
+    pub name: String,
+    pub description: String,
+    pub files: u32,
+    pub bytes: u64,
+    pub sha256: String,
+    pub changed_at_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub download_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub author: Option<SkillPerson>,
+    pub state: ContactSkillState,
+    /// When the owner got it, if they did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub got_at_ms: Option<u64>,
+    /// For one got: whether the owner's agents may get it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub enabled: Option<bool>,
+    /// The owner has a skill of this name that isn't this contact's.
+    pub taken: bool,
+}
+
+/// One contact's skills.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSkillGroup {
+    pub did: String,
+    pub name: String,
+    /// Whether their computer answered when last asked; `None` never asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub online: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub asked_at_ms: Option<u64>,
+    pub skills: Vec<ContactSkill>,
+}
+
+/// `contact_skills`: the skills contacts show the owner, by contact; only
+/// contacts who show some.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSkills {
+    pub contacts: Vec<ContactSkillGroup>,
+}
+
+/// A contact's skill, by the contact's DID and the skill's name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSkillRef {
+    pub did: String,
+    pub name: String,
+}
+
+/// Whether a skill downloaded is what the contact listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillCheck {
+    Matches,
+    Differs,
+}
+
+/// `preview_contact_skill`: a contact's skill downloaded and checked,
+/// before the owner keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillPreview {
+    pub from: SkillPerson,
+    pub name: String,
+    pub description: String,
+    pub via: SkillVia,
+    /// The address it was downloaded from, when it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub download_url: Option<String>,
+    pub check: SkillCheck,
+    /// Whether the contact's computer answered.
+    pub online: bool,
+    pub files: Vec<SkillFileEntry>,
+    /// A skill of this name is already in Skills, not this contact's.
+    pub taken: bool,
+}
+
+/// `get_contact_skill`: keep a contact's skill in Skills; with `anyway`,
+/// also one that doesn't match what the contact listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GetContactSkill {
+    pub did: String,
+    pub name: String,
+    #[serde(default)]
+    pub anyway: bool,
 }
 
 /// `download_model`, `remove_model`: a model by id.

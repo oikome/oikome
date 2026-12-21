@@ -21,11 +21,15 @@
 //! | `DoGet` | ticket [`QueryTicket`] (JSON) | Arrow record batches |
 //! | `DoAction("oikome.snapshot")` | [`SnapshotRequest`] (JSON) | [`SnapshotResponse`] (JSON) |
 //! | `DoAction("oikome.fetch_file")` | [`FetchFileRequest`] (JSON) | the file's bytes, in chunks of [`FILE_CHUNK_BYTES`] |
+//! | `DoAction("oikome.list_skills")` | [`ListSkillsRequest`] (JSON) | [`ListSkillsResponse`] (JSON) |
+//! | `DoAction("oikome.get_skill")` | [`GetSkillRequest`] (JSON) | a [`SharedSkill`] (JSON), then its files' bytes in order, in chunks of [`FILE_CHUNK_BYTES`] |
 //!
 //! `DoGet`, `GetSchema` and `oikome.list_tables` need `space/query`;
 //! `oikome.snapshot` and `oikome.fetch_file` (subscription, §5.3) need
 //! `space/read`. Data files are named by their BLAKE3 hash, never by a path
-//! on the owner.
+//! on the owner. `oikome.list_skills` and `oikome.get_skill` (Agents ›
+//! Skills) need only that the caller be one of the owner's contacts: their
+//! UCAN is one the caller issued to the owner, naming no capability.
 //!
 //! Every call carries two headers: [`HEADER_UCAN`], the capability token,
 //! and [`HEADER_AUTH`], an [`AuthRequest`](oikome_identity::AuthRequest)
@@ -62,6 +66,10 @@ pub const ACTION_PAIR_DEVICE: &str = "oikome.pair_device";
 pub const ACTION_DEVICE: &str = "oikome.device";
 /// `DoAction` type handing a contact an invite its sender made for it.
 pub const ACTION_DELIVER_INVITE: &str = "oikome.deliver_invite";
+/// `DoAction` type listing the skills the owner shows the calling contact.
+pub const ACTION_LIST_SKILLS: &str = "oikome.list_skills";
+/// `DoAction` type streaming one of those skills, files and all.
+pub const ACTION_GET_SKILL: &str = "oikome.get_skill";
 
 /// Method names bound into the request digest.
 pub const METHOD_DO_GET: &str = "do_get";
@@ -74,6 +82,8 @@ pub const METHOD_COMPUTE_METHODS: &str = "do_action:oikome.compute_methods";
 pub const METHOD_PAIR_DEVICE: &str = "do_action:oikome.pair_device";
 pub const METHOD_DEVICE: &str = "do_action:oikome.device";
 pub const METHOD_DELIVER_INVITE: &str = "do_action:oikome.deliver_invite";
+pub const METHOD_LIST_SKILLS: &str = "do_action:oikome.list_skills";
+pub const METHOD_GET_SKILL: &str = "do_action:oikome.get_skill";
 /// Public-share browser methods. A one-time signature challenge replaces UCAN here.
 pub const METHOD_PUBLIC_CHALLENGE: &str = "public_challenge";
 pub const METHOD_PUBLIC_VERIFY: &str = "public_verify";
@@ -114,6 +124,84 @@ pub struct DeliverInviteRequest {
 /// wait there already: carried in the refusal's [`DeviceFailure`], so the
 /// sender tells its owner instead of saying it wasn't reached.
 pub const REASON_INVITES_FULL: &str = "invites_too_many";
+
+/// Largest `oikome.list_skills` or `oikome.get_skill` body accepted: the
+/// skills the caller got from the owner, each a name and a digest.
+pub const MAX_SKILLS_BODY_BYTES: usize = 256 * 1024;
+/// At most this many skills got from one contact are reported back to it.
+pub const MAX_GOT_SKILLS: usize = 1000;
+
+/// A skill the caller got from the owner before: its name and the digest of
+/// the whole skill it got ([`SharedSkill::sha256`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GotSkill {
+    pub name: String,
+    pub sha256: String,
+}
+
+/// `oikome.list_skills` request body: the skills the caller got from the
+/// owner, so the owner sees who has which version, wherever they got it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListSkillsRequest {
+    #[serde(default)]
+    pub got: Vec<GotSkill>,
+}
+
+/// One file of a shared skill.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedSkillFile {
+    /// Its path within the skill's folder, `/`-separated.
+    pub path: String,
+    pub size: u64,
+    /// `sha256:` and the lowercase hex SHA-256 of its bytes.
+    pub sha256: String,
+}
+
+/// Who wrote a skill passed on by a contact who got it from someone else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillAuthor {
+    pub did: String,
+    /// The name the contact knows them by.
+    pub name: String,
+}
+
+/// A skill the owner shows the caller.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedSkill {
+    pub name: String,
+    pub description: String,
+    /// Every file, `SKILL.md` first, then by path.
+    pub files: Vec<SharedSkillFile>,
+    /// The digest of the whole skill: `sha256:` and the SHA-256 of one
+    /// line per file, sorted by path, of its digest, size and path
+    /// (`sha256:<hex> <size> <path>\n`). The same files give the same
+    /// digest whoever passes them on.
+    pub sha256: String,
+    /// When a file of it last changed.
+    pub changed_ms: u64,
+    /// Where the owner also keeps it (`https://…`): a ZIP with the skill's
+    /// folder, fetched instead of asking the owner's computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+    /// Who wrote it, when the owner got it from someone else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<SkillAuthor>,
+}
+
+/// `oikome.list_skills` response body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListSkillsResponse {
+    pub skills: Vec<SharedSkill>,
+}
+
+/// `oikome.get_skill` request body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetSkillRequest {
+    pub name: String,
+}
 
 /// `oikome.list_tables` request body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

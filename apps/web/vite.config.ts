@@ -62,7 +62,9 @@ export default defineConfig({
         },
       },
       "/login": { target: node, changeOrigin: true },
-      // The MCP Access screen builds its `claude mcp add` command from
+      // A skill's one-time ZIP link, opened by the Skills page.
+      "/skills/download": { target: node, changeOrigin: true },
+      // The MCP screen builds its `claude mcp add` command from
       // this page's own address. No Origin is added: the node refuses
       // /mcp requests that carry one.
       "/mcp": { target: node, changeOrigin: true },

@@ -27,12 +27,14 @@
 //! the catalog and the operations call the node directly. Only `run_sql`
 //! runs SQL, the owner's own; `add_examples` runs this crate's constants.
 
+mod agent_skills;
 mod analysis;
 mod assistant_config;
 mod assistants;
 mod backup;
 mod borrowing;
 mod charts;
+mod contact_skills;
 mod datasets;
 mod devices;
 mod dropbox;
@@ -58,6 +60,8 @@ mod public;
 mod registry;
 mod save;
 mod search;
+mod skill_files;
+mod skills;
 mod sources;
 pub mod types;
 mod xmp;
@@ -83,11 +87,16 @@ use oikome_semantic::rewrite::quote_ident;
 use oikome_semantic::{split_statements, IssueUcanRequest};
 use serde::{Deserialize, Serialize};
 
+pub use agent_skills::{
+    mime_of_path as skill_mime_of, other_skill_uri, owner_skill_uri, McpSkill, McpSkillFile,
+    McpSkillResource,
+};
 pub use backup::apply_pending_restore;
 pub use error::{ApiError, ErrorCode};
 use home_pins::home_pins_of;
 pub use in_place::Original;
 pub use plugins::PLUGIN_SDK;
+pub use skills::DOWNLOAD_PATH as SKILL_DOWNLOAD_PATH;
 pub use types::*;
 
 /// Longest `run_sql` text, in bytes.
@@ -335,6 +344,8 @@ pub struct Api {
     device_pairings: devices::Pairings,
     /// Invites of shares with groups on their way (#38).
     group_sends: groups::Sending,
+    /// Agents › Skills: digests, download links, contacts' skills staged.
+    skills: skills::State,
 }
 
 impl std::fmt::Debug for Api {
@@ -508,7 +519,16 @@ impl Api {
             backup_job: backup::Job::default(),
             group_sends: groups::Sending::default(),
             device_pairings: devices::Pairings::default(),
+            skills: skills::State::default(),
         }
+    }
+
+    /// Fetch skills' download addresses through `network` (a test's
+    /// boundary) instead of the node's own.
+    #[doc(hidden)]
+    pub fn with_skill_network(mut self, network: Arc<oikome_node::PluginNetwork>) -> Self {
+        self.skills.network = Some(network);
+        self
     }
 
     /// Reach peers and be reached across networks through `network` (the

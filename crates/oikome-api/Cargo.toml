@@ -53,6 +53,7 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing = { workspace = true }
 rusqlite = { workspace = true }
 roxmltree = "0.20.0"
+yaml-rust2 = { version = "0.13.2", default-features = false }
 ts-rs = { workspace = true }
 
 # Free and total space of the disk a storage is on; this computer's name.

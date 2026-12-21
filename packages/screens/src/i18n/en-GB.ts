@@ -118,6 +118,8 @@ export const enGB: Strings = overlay(en, {
     detailKey:
       "You said the recovery key is stored somewhere safe. With it, this data centre can be brought back on a new computer.",
     detailCopy: (who: string, what: string) => `${who}'s data centre fetched the newest copy of ${what}.`,
+    detailSawSkills: (who: string) =>
+      `${who}'s data centre asked which of your skills you show them, and was given only those.`,
   },
   assistants: {
     organize: "Allow Organising",

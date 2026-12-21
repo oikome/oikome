@@ -2541,6 +2541,17 @@ pub struct SearchResults {
     pub skipped: Vec<SearchSkipped>,
 }
 
+/// What an assistant's search found: rows, best first, passages of its
+/// collections' prepared documents, best first, and the collections it did
+/// not search.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantSearchResults {
+    pub hits: Vec<SearchHit>,
+    pub passages: Vec<KnowledgePassage>,
+    pub skipped: Vec<SearchSkipped>,
+}
+
 /// A row a search found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

@@ -38,11 +38,11 @@ use crate::search::{hits_wanted, terms_of, MAX_KEY_COLUMNS};
 use crate::{
     encode_rows, first_count, now_ms, AnalysisView, Api, ApiError, Assistant, AssistantApp,
     AssistantChart, AssistantCollections, AssistantConnected, AssistantOrganizing, AssistantRef,
-    AssistantSaveChart, Caller, ChartResult, ChartableTable, ColumnDescription, ConnectAssistant,
-    EditTags, Empty, ErrorCode, GetSkill, InstallAssistant, KnowledgePassage, KnowledgeText,
-    ListSkills, OrganizingUndone, ReadKnowledge, ReadRow, ReadableCollection, ReadableTable, Rows,
-    SaveFilter, SavedFilter, Search, SearchResults, SetFavorite, SkillContent, SkillInfo,
-    TableDescription, TableRef, UndoAssistantOrganizing,
+    AssistantSaveChart, AssistantSearchResults, Caller, ChartResult, ChartableTable,
+    ColumnDescription, ConnectAssistant, EditTags, Empty, ErrorCode, GetSkill, InstallAssistant,
+    KnowledgePassage, KnowledgeText, ListSkills, OrganizingUndone, ReadKnowledge, ReadRow,
+    ReadableCollection, ReadableTable, Rows, SaveFilter, SavedFilter, Search, SetFavorite,
+    SkillContent, SkillInfo, TableDescription, TableRef, UndoAssistantOrganizing,
 };
 use oikome_node::knowledge::{skills, KnowledgeRange};
 
@@ -504,13 +504,14 @@ impl Api {
     }
 
     /// The calling assistant's search: in its collections only, or one of
-    /// them, as itself. A collection it may not read is one it doesn't
-    /// know of.
+    /// them, rows found as itself and passages of their prepared documents.
+    /// A collection it may not read is one it doesn't know of. The search is
+    /// one line in Activity.
     pub async fn assistant_search(
         &self,
         caller: &Caller,
         req: Search,
-    ) -> Result<SearchResults, ApiError> {
+    ) -> Result<AssistantSearchResults, ApiError> {
         self.refresh()?;
         let me = self.assistant_of(caller)?;
         let terms = terms_of(&req.query)?;
@@ -542,13 +543,18 @@ impl Api {
         for skipped in &mut results.skipped {
             skipped.message = None;
         }
+        let passages = self.passages(&names, &req.query, req.limit).await;
         if !terms.is_empty() {
             self.record(AccessEntry {
                 detail: Some(terms.join(" ")),
                 ..entry(&me, SEARCH_METHOD, names)
             });
         }
-        Ok(results)
+        Ok(AssistantSearchResults {
+            hits: results.hits,
+            passages,
+            skipped: results.skipped,
+        })
     }
 
     /// One row of a collection the calling assistant may read, by its key,
@@ -610,37 +616,25 @@ impl Api {
         rows
     }
 
-    /// Passages of the prepared documents of the calling assistant's
-    /// collections (or one of them) matching `req.query` by words, and by
-    /// meaning where a collection has a model, best first. An assistant is given whole collections, so it reads their
-    /// knowledge as the owner keeps it. A search that finds passages is in
-    /// Activity with the search it came with.
-    pub async fn assistant_search_knowledge(
+    /// Passages of the prepared documents of the collections `names`
+    /// matching `query` by words, and by meaning where a collection has a
+    /// model, best first. An assistant is given whole collections, so it
+    /// reads their knowledge as the owner keeps it.
+    async fn passages(
         &self,
-        caller: &Caller,
-        req: Search,
-    ) -> Result<Vec<KnowledgePassage>, ApiError> {
-        self.refresh()?;
-        let me = self.assistant_of(caller)?;
-        let names = match &req.collection {
-            Some(name) => {
-                validate_space_name(name)?;
-                if !me.collections.contains(name) {
-                    return Err(no_collection(name));
-                }
-                vec![name.clone()]
-            }
-            None => me.collections.clone(),
-        };
-        let query = req.query.trim().to_string();
-        let limit = req.limit.unwrap_or(10).clamp(1, 100);
+        names: &[String],
+        query: &str,
+        limit: Option<u32>,
+    ) -> Vec<KnowledgePassage> {
+        let query = query.trim();
+        let limit = limit.unwrap_or(10).clamp(1, 100);
         let owner = self.session(None);
         // Each collection's hits in its own order; scores of different
         // collections may come from different searches, so they are merged
         // by rank, not by score.
         let mut found: Vec<(usize, KnowledgePassage)> = Vec::new();
-        for name in &names {
-            let hits = match owner.search_knowledge(name, &query, limit).await {
+        for name in names {
+            let hits = match owner.search_knowledge(name, query, limit).await {
                 Ok(found) => found.hits,
                 Err(e) => {
                     tracing::warn!(collection = %name, error = %e, "searching knowledge failed");
@@ -667,19 +661,7 @@ impl Api {
         found.sort_by_key(|(rank, _)| *rank);
         let mut found: Vec<KnowledgePassage> = found.into_iter().map(|(_, p)| p).collect();
         found.truncate(limit as usize);
-        if !found.is_empty() {
-            let collections: Vec<String> = names
-                .iter()
-                .filter(|n| found.iter().any(|p| &p.collection == *n))
-                .cloned()
-                .collect();
-            self.record(AccessEntry {
-                detail: Some(query),
-                merge: true,
-                ..entry(&me, SEARCH_METHOD, collections)
-            });
-        }
-        Ok(found)
+        found
     }
 
     /// The skills the calling assistant may use: Oikome's own, then those of

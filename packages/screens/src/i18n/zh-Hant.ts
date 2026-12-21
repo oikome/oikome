@@ -1629,6 +1629,9 @@ export const zhHant: Strings = {
     turnedAwayOutside: (who: string) => `${who} 試圖從你的網路外連線，遭到拒絕`,
     detailOutside:
       "只有聯絡人能從你的網路外連線到這台電腦。這次連線的不是聯絡人，所以在它要求任何內容之前就被拒絕了。",
+    turnedAwayAgent: (who: string) => `${who} 試圖以 Agent 身分連線，遭到拒絕`,
+    detailAgentKey: (n: number) =>
+      `有 Agent 試圖透過 MCP 連線${n > 1 ? ` ${num(n)} 次` : ""}，但沒有附上金鑰、附上的金鑰從未發出，或是已結束存取的 Agent 的金鑰，所以${n > 1 ? "每次要求都" : "要求"}在讀取任何內容之前就遭到拒絕。`,
     taskFailed: (who: string) => `${who} 在這台電腦上的工作沒有完成`,
     workedOut: (who: string, what: string, lender: string) => `${who} 在 ${lender} 的電腦上算出了 ${what} 的每日總計`,
     detailWorkedOut: (what: string, lender: string) =>

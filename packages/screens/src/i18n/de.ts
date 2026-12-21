@@ -1696,6 +1696,10 @@ export const de: Strings = {
       `${who} ${verb(who, "wolltest", "wollte")} sich von außerhalb deines Netzwerks verbinden und ${verb(who, "wurdest", "wurde")} abgewiesen`,
     detailOutside:
       "Nur Kontakte können sich von außerhalb deines Netzwerks mit diesem Computer verbinden. Das war keiner, also wurde er abgewiesen, bevor er nach etwas fragen konnte.",
+    turnedAwayAgent: (who: string) =>
+      `${who} ${verb(who, "wolltest", "wollte")} sich als Agent verbinden und ${verb(who, "wurdest", "wurde")} abgewiesen`,
+    detailAgentKey: (n: number) =>
+      `Ein Agent wollte sich ${n > 1 ? `${num(n)}-mal ` : ""}über MCP verbinden: ohne Schlüssel, mit einem nie vergebenen Schlüssel oder mit dem Schlüssel eines Agents, dessen Zugriff beendet wurde. ${n > 1 ? "Jede Anfrage wurde" : "Die Anfrage wurde"} abgewiesen, bevor etwas gelesen werden konnte.`,
     taskFailed: (who: string) => `${who} ${verb(who, "konntest", "konnte")} eine Aufgabe auf diesem Computer nicht abschließen`,
     workedOut: (who: string, what: string, lender: string) =>
       `${who} ${verb(who, "hast", "hat")} die Tagessummen von ${what} auf dem Computer von ${lender} berechnet`,

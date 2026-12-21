@@ -1730,6 +1730,9 @@ export const fr: Strings = {
       `${has(who)} tenté de se connecter depuis l’extérieur de votre réseau et s’est vu refuser l’accès`,
     detailOutside:
       "Seuls les contacts peuvent se connecter à cet ordinateur depuis l’extérieur de votre réseau. Ce n’était pas un contact : la connexion a donc été refusée avant toute demande.",
+    turnedAwayAgent: (who: string) => `${has(who)} tenté de se connecter comme agent et s’est vu refuser l’accès`,
+    detailAgentKey: (n: number) =>
+      `Un agent a tenté de se connecter via MCP${n > 1 ? ` ${num(n)} fois` : ""} sans clé, avec une clé jamais donnée ou avec la clé d’un agent dont l’accès a pris fin. ${n > 1 ? "Chaque demande a été refusée" : "La demande a été refusée"} avant toute lecture.`,
     taskFailed: (who: string) => `La tâche ${de(who)} sur cet ordinateur n’a pas abouti`,
     workedOut: (who: string, what: string, lender: string) =>
       `${has(who)} calculé les totaux quotidiens ${de(what)} sur l’ordinateur ${de(lender)}`,

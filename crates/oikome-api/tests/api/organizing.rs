@@ -106,7 +106,7 @@ async fn connect(n: &Node) -> (String, String, Caller) {
         )
         .await
         .unwrap();
-    let me = n.api.assistant_by_token(&connected.token).unwrap();
+    let me = n.api.assistant_by_token(Some(&connected.token)).unwrap();
     let did = match &me {
         Caller::Principal { did } => did.clone(),
         _ => panic!("the token is the assistant's"),

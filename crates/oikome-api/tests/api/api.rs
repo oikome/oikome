@@ -3829,7 +3829,7 @@ async fn an_agents_search_is_one_line_in_activity() {
         .unwrap();
     let me = n
         .api
-        .assistant_by_token(&connected.token)
+        .assistant_by_token(Some(&connected.token))
         .expect("its token");
     let search = |query: &str, collection: Option<&str>| Search {
         query: query.into(),
@@ -3874,6 +3874,69 @@ async fn an_agents_search_is_one_line_in_activity() {
     assert_eq!(allowed[0].detail.as_deref(), Some("Karakul"));
     assert_eq!(allowed[0].spaces, ["trip"]);
     assert_eq!(allowed[0].count, 1);
+}
+
+/// An agent turned away at the door, with no key or one no connected agent
+/// has (never given, or its access ended), is a refusal in Activity, by someone
+/// unknown and merged per minute; its working key adds no line.
+#[tokio::test]
+async fn an_agent_without_a_working_key_is_turned_away_in_activity() {
+    let n = logged_node();
+    let connected = n
+        .api
+        .connect_assistant(
+            &OWNER,
+            ConnectAssistant {
+                name: "Orca".into(),
+                app: AssistantApp::Other,
+                plugin: None,
+                client: None,
+                collections: Vec::new(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(n.api.assistant_by_token(Some(&connected.token)).is_some());
+    assert!(n.api.assistant_by_token(None).is_none());
+    assert!(n
+        .api
+        .assistant_by_token(Some("oik_not-its-token"))
+        .is_none());
+    n.api
+        .end_assistant_access(
+            &OWNER,
+            AssistantRef {
+                id: connected.assistant.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(n.api.assistant_by_token(Some(&connected.token)).is_none());
+
+    let mut refused = Vec::new();
+    for _ in 0..300 {
+        refused = n
+            .api
+            .list_access(&OWNER, ListAccess::default())
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|l| l.method == "assistant_authenticate")
+            .collect();
+        if refused.iter().map(|l| l.count).sum::<u64>() >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        refused.iter().map(|l| l.count).sum::<u64>(),
+        3,
+        "{refused:?}"
+    );
+    assert!(refused.iter().all(|l| l.who == AccessWho::Unknown
+        && l.did.is_none()
+        && l.spaces.is_empty()
+        && l.outcome == AccessOutcome::Denied));
 }
 
 #[tokio::test]
@@ -4040,9 +4103,12 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
     assert!(!kept.contains(&connected.token));
     let me = n
         .api
-        .assistant_by_token(&connected.token)
+        .assistant_by_token(Some(&connected.token))
         .expect("its token");
-    assert!(n.api.assistant_by_token("oik_not-its-token").is_none());
+    assert!(n
+        .api
+        .assistant_by_token(Some("oik_not-its-token"))
+        .is_none());
     let listed = n.api.list_assistants(&OWNER, Empty {}).await.unwrap();
     assert!(listed[0].last_used_ms.is_some());
 
@@ -4163,7 +4229,7 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         .is_empty());
 
     // Activity: what it searched for, what it read, what it was refused.
-    let lines = activity(&n, 7).await;
+    let lines = activity(&n, 8).await;
     let mine: Vec<&AccessItem> = lines
         .iter()
         .filter(|l| l.who == AccessWho::Assistant)
@@ -4192,7 +4258,7 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         .unwrap();
     assert!(ended.ended_at_ms.is_some());
     assert!(ended.collections.is_empty());
-    assert!(n.api.assistant_by_token(&connected.token).is_none());
+    assert!(n.api.assistant_by_token(Some(&connected.token)).is_none());
     assert!(n
         .api
         .assistant_search(&me, q("welcome", None))
@@ -9184,7 +9250,7 @@ async fn an_assistant_charts_its_collections_and_keeps_charts_marked_as_its_own(
         )
         .await
         .unwrap();
-    let me = n.api.assistant_by_token(&connected.token).unwrap();
+    let me = n.api.assistant_by_token(Some(&connected.token)).unwrap();
     let spec = |json: serde_json::Value| -> ChartSpec { serde_json::from_value(json).unwrap() };
     let by_month = || {
         spec(serde_json::json!({
@@ -10530,7 +10596,7 @@ async fn home_charts_assistants_do_not_publish_and_only_the_owner_can_publish() 
         )
         .await
         .unwrap();
-    let me = n.api.assistant_by_token(&connected.token).unwrap();
+    let me = n.api.assistant_by_token(Some(&connected.token)).unwrap();
     let saved = n
         .api
         .assistant_save_chart(

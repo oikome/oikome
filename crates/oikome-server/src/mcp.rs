@@ -19,8 +19,10 @@
 //! - **Who.** Every request carries an assistant's token
 //!   (`Authorization: Bearer oik_…`); it acts as that assistant, through the
 //!   API's assistant calls, so its grants decide what it reads. A request
-//!   with an `Origin` is refused (a web page has no business here: DNS
-//!   rebinding), as is one whose `Host` isn't this server (checked before).
+//!   without a token that works is refused and is a refusal in Activity, by
+//!   someone unknown. A request with an `Origin` is refused (a web page has
+//!   no business here: DNS rebinding), as is one whose `Host` isn't this
+//!   server (checked before).
 //! - **What.** Ten tools: `list_collections`, `search`, `read` (a passage
 //!   or lines of a document prepared for AI), `read_row`, `describe_table`
 //!   (the columns and types a caller may read), `list_skills` and
@@ -224,8 +226,8 @@ async fn serve(api: &Api, calls: &Calls, headers: &HeaderMap, body: Body) -> Rep
             None,
         );
     }
-    let Some((token, caller)) = bearer(headers).and_then(|t| Some((t, api.assistant_by_token(t)?)))
-    else {
+    let token = bearer(headers);
+    let (Some(token), Some(caller)) = (token, api.assistant_by_token(token)) else {
         return Reply::error(
             StatusCode::UNAUTHORIZED,
             None,

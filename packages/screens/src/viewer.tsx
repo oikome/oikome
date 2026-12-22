@@ -9,6 +9,7 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Button, ConfirmDialog, ErrorText, Icon, IconButton, Menu, Segmented, Tag, ToastOutlet, useToast } from "@oikome/ui";
+import type { MenuItem } from "@oikome/ui";
 import type { FileItem } from "@oikome/client";
 import { fileItems, forgetPreviews, pictureUrl, showsPicture, tagsOf, withoutFrontMatter, withoutTagLines } from "./content";
 import { tableText, writeClipboard } from "./clipboard";
@@ -106,6 +107,11 @@ export function FileView({
     (e) => (e.code === "not_found" ? s.itemGone(space) : rawMessage(e)),
   );
   const file = detail.data ?? listed;
+  const pin = file ? pins.item(space, file.path) : undefined;
+  const fileActions: MenuItem[] = [
+    ...(file && !capabilities.readOnly ? [{ label: strings.tags.editTags, onSelect: () => setEditingTags(true) }] : []),
+    ...(pin ? [pin] : []),
+  ];
   const host = useLoad(() => client.nodeInfo(), []);
   // A plugin's picture of the file (a RAW file's stored one): whether there
   // is one is known once it is asked for.
@@ -280,7 +286,7 @@ export function FileView({
           <span className="screen-tags screen-fileview__tags">
             {file.tags.map((tag) => (
               <Link key={tag} to={tagPath(tag)} className="oik-tag">
-                #{tag}
+                {tag}
               </Link>
             ))}
             {!capabilities.readOnly && (
@@ -354,15 +360,13 @@ export function FileView({
               {s.openWith}
             </Button>
           )}
-          {file && pins.item(space, file.path) && (
-            <Menu label={strings.common.moreActions(file.name)} items={[pins.item(space, file.path)!]} />
-          )}
+          {file && fileActions.length > 0 && <Menu label={strings.common.moreActions(file.name)} items={fileActions} />}
           {file && !capabilities.readOnly && (
             <IconButton
               className={file.favorite ? "screen-fileview__favorite screen-fileview__favorite--on" : "screen-fileview__favorite"}
               icon="heart"
               label={file.favorite ? strings.tags.unfavorite : strings.tags.favorite}
-              filled={file.favorite}
+              filled
               aria-pressed={file.favorite}
               disabled={favorite.busy}
               onClick={() => void toggleFavorite()}
@@ -513,7 +517,7 @@ export function FileView({
                       {tags.length > 0 && (
                         <div className="screen-tags">
                           {tags.map((tag) => (
-                            <Tag key={tag}>#{tag}</Tag>
+                            <Tag key={tag}>{tag}</Tag>
                           ))}
                         </div>
                       )}

@@ -351,10 +351,62 @@ test("first run: name the data center and save its recovery key", async () => {
   await expect(page.locator(".screen-node__name")).toHaveText("Home");
 });
 
+test("Get Started on Home ticks each step as it is done, and goes when closed", async () => {
+  await page.goto(`${base}/`);
+  const start = page.getByRole("region", { name: "Get Started" });
+  await expect(start).toContainText("Get started · 0 of 3");
+  // The next step has the one primary button; asking waits for an agent.
+  await expect(start.getByRole("button", { name: "Add Files" })).toHaveClass(/oik-button--primary/);
+  await expect(start.getByRole("button", { name: "Connect MCP Client" })).not.toHaveClass(/oik-button--primary/);
+  await expect(start.getByRole("button", { name: "Copy the Question" })).toBeDisabled();
+
+  // A folder of one's own ticks the first; the examples don't.
+  const folder = join(owner, "start-notes");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "Plan.md"), "Visit Kashgar in spring.\n");
+  await api("view_in_place", { path: folder, name: "start-notes" });
+  await page.reload();
+  await expect(start).toContainText("Get started · 1 of 3");
+  await expect(start.getByRole("button", { name: "Add Files" })).toHaveCount(0);
+  await expect(start.getByRole("button", { name: "Connect MCP Client" })).toHaveClass(/oik-button--primary/);
+
+  // An agent with its key is connected, before its command is run; the
+  // question names what it may read.
+  const connected = await api("connect_assistant", { name: "Starter", app: "other", collections: ["start-notes"] });
+  try {
+    await page.reload();
+    await expect(start).toContainText("Get started · 2 of 3");
+    const question = "Summarize what’s in my start-notes collection in Oikome.";
+    await expect(start).toContainText(`Try: “${question}”`);
+    await start.getByRole("button", { name: "Copy the Question" }).click();
+    await expect(page.locator(".oik-toasts")).toContainText("Question copied.");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(question);
+
+    // Its first search ticks the last, read again when the window comes back.
+    const searched = await mcp(`${base}/mcp`, connected.token, "tools/call", {
+      name: "search",
+      arguments: { query: "Kashgar" },
+    });
+    expect(searched.status).toBe(200);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(start).toContainText("You’re set up.");
+    await start.getByRole("button", { name: "Done" }).click();
+    await expect(page.locator(".oik-toasts")).toContainText("Get Started is off Home.");
+    await expect(start).toHaveCount(0);
+    expect((await api("node_info")).homeCards.some((card) => card.id === "start")).toBe(false);
+  } finally {
+    await api("remove_assistant", { id: connected.assistant.id });
+    await api("drop_space", { space: "start-notes" });
+    rmSync(folder, { recursive: true, force: true });
+    // Home as the first run left it, for the tests that read it next.
+    await page.goto(`${base}/`);
+  }
+});
+
 test("Settings leaves RAW XMP sidecars off until turned on and saves the choice", async () => {
   await page.goto(`${base}/settings`);
   const sidecars = page.getByRole("region", { name: "RAW XMP sidecars" });
-  await expect(sidecars).toContainText("Tags on other files stay in Oikome.");
+  await expect(sidecars).toContainText("the RAW file itself never changes.");
   const toggle = sidecars.getByRole("switch", {
     name: "Write tags to XMP sidecars beside RAW files",
   });
@@ -777,7 +829,18 @@ test("⌘K searches what the collections hold, and a hit opens that one on its o
   await page.keyboard.press("Meta+k");
   await box.fill("zzqxv");
   await expect(palette.getByText("Nothing matches “zzqxv”.")).toBeVisible();
-  await page.keyboard.press("Escape");
+
+  // A setting found by its name comes before what the collections hold,
+  // and Enter opens Settings at its group, kept there as the page loads.
+  await box.fill("backup");
+  await expect(palette.getByRole("group").first()).toHaveAccessibleName("Settings");
+  await expect(palette.getByRole("group", { name: "Settings" }).getByRole("option", { name: /^Backup\b/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await box.press("Enter");
+  await expect(page).toHaveURL(`${base}/settings?section=backup`);
+  await expect(page.locator("#settings-backup")).toBeInViewport();
 });
 
 test("files carry tags and favorites, gather on tag pages, and filters use both", async () => {
@@ -795,7 +858,8 @@ test("files carry tags and favorites, gather on tag pages, and filters use both"
   await expect(editor.getByRole("checkbox", { name: "Trip" })).toBeChecked();
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toHaveCount(0);
-  await expect(welcome).toContainText("#Trip");
+  // Shown by name, without a leading #.
+  await expect(welcome.locator(".oik-tag")).toHaveText(["Trip"]);
 
   await selection.getByRole("button", { name: "Favorite", exact: true }).click();
   await expect(welcome.locator(".screen-favorite--on")).toBeVisible();
@@ -811,42 +875,63 @@ test("files carry tags and favorites, gather on tag pages, and filters use both"
 
   await page.locator(".screen-folder-bar").getByRole("button", { name: "Filter", exact: true }).click();
   filter = page.getByRole("dialog", { name: "Filter files" });
-  await filter.getByRole("checkbox", { name: "#Trip" }).check();
+  await filter.getByRole("checkbox", { name: "Trip", exact: true }).check();
   await filter.getByRole("button", { name: "Done" }).click();
   await expect(welcome).toBeVisible();
   await expect(page.locator("a.screen-ftile", { hasText: "2 Your files.md" })).toHaveCount(0);
   await page.locator(".screen-folder-bar").getByRole("button", { name: "Clear filters" }).click();
 
+  // Collections shows no tags; the list of every tag is a page ⌘K opens.
   await page.goto(`${base}/collections`);
+  await expect(page.getByRole("heading", { name: "Collections", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Tags" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Trip", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Search everything/ })).toBeVisible();
+  await page.keyboard.press("Meta+k");
+  const palette = page.getByRole("dialog", { name: "Search" });
+  await palette.getByRole("combobox", { name: "Search" }).fill("tags");
+  await palette.getByRole("group", { name: "Pages" }).getByRole("option", { name: /^Tags\b/ }).click();
+  await expect(page).toHaveURL(/\/collections\/tags\/$/);
   await expect(page.getByRole("heading", { name: "Tags", exact: true })).toBeVisible();
-  const tagCard = page.locator("a.screen-cover", { hasText: "#Trip" });
-  await expect(tagCard).toContainText("1 file · 1 collection");
-  await tagCard.click();
+  const tagRow = page.locator("tr", { has: page.getByRole("link", { name: "Trip", exact: true }) });
+  await expect(tagRow.locator("td.oik-num")).toHaveText(["1", "1"]);
+  await tagRow.getByRole("link", { name: "Trip", exact: true }).click();
   await expect(page).toHaveURL(/\/collections\/tags\/Trip$/);
-  await expect(page.getByRole("heading", { name: "#Trip" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trip", exact: true })).toBeVisible();
+  // The trail above names the list it was opened from.
+  await expect(page.locator(".screen-crumb .screen-back")).toHaveText("Tags");
   await page.locator("a.screen-ftile", { hasText: "1 Welcome.md" }).click();
 
   const viewer = page.getByRole("dialog", { name: "1 Welcome.md" });
   await viewer.getByRole("button", { name: "Info" }).click();
-  await expect(viewer.getByRole("link", { name: "#Trip" })).toBeVisible();
+  await expect(viewer.getByRole("link", { name: "Trip", exact: true })).toBeVisible();
+  // Its tags are edited from the file's own menu too, as in Finder.
+  await viewer.getByRole("button", { name: "More actions for 1 Welcome.md" }).click();
+  await page.getByRole("menuitem", { name: "Edit Tags…" }).click();
+  const fromMenu = page.getByRole("dialog", { name: "Edit tags for 1 file" });
+  await expect(fromMenu.getByRole("checkbox", { name: "Trip" })).toBeChecked();
+  await fromMenu.getByRole("button", { name: "Cancel" }).click();
+  await expect(fromMenu).toHaveCount(0);
   await viewer.getByRole("button", { name: "Remove Favorite" }).click();
   await expect(viewer.getByRole("button", { name: "Favorite" })).toBeVisible();
+  // Its header's buttons are bordered alike, the favourite as the rest.
+  await expect(viewer.locator(".screen-fileview__tools .oik-icon-button:not(.oik-icon-button--filled)")).toHaveCount(0);
   await viewer.getByRole("button", { name: "Close" }).click();
 
-  await page.goto(`${base}/collections`);
-  await page.getByRole("button", { name: "Manage tags" }).click();
-  const manage = page.getByRole("dialog", { name: "Manage tags" });
-  const row = manage.locator(".screen-tag-manage__row", { hasText: "#Trip" });
-  await row.getByRole("button", { name: "Delete" }).click();
+  // Back to the list, where each tag is renamed or deleted from its row.
+  await page.getByRole("link", { name: "Back to Tags" }).click();
+  await expect(page).toHaveURL(/\/collections\/tags\/$/);
+  await tagRow.getByRole("button", { name: "More actions for Trip" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("dialog", { name: /Delete “Trip”/ }).getByRole("button", { name: "Delete" }).click();
-  await expect(manage.locator(".screen-tag-manage__row", { hasText: "#Trip" })).toHaveCount(0);
-  await manage.getByRole("button", { name: "Done" }).click();
-  await expect(page.locator("a.screen-cover", { hasText: "#Trip" })).toHaveCount(0);
+  await expect(tagRow).toHaveCount(0);
+  // With none left, the list says where tags are added.
+  await expect(page.getByText("Open a file and choose Edit Tags… from its ⋯ menu", { exact: false })).toBeVisible();
 });
 
 test("a file card keeps its tags on one line and names the rest behind +N", async () => {
   const name = "5 Share with people and agents.md";
-  const tags = ["agents", "how-to", "privacy", "sharing"];
+  const tags = ["agents", "contacts", "how-to", "privacy", "public-links", "sharing"];
   await api("edit_tags", { space: "getting-started", paths: [name], add: tags, remove: [] });
   await api("set_favorite", { space: "getting-started", paths: [name], favorite: true });
   await page.goto(`${base}/collections/getting-started`);
@@ -857,7 +942,7 @@ test("a file card keeps its tags on one line and names the rest behind +N", asyn
     await expect(more).toBeVisible();
     const extra = Number((await more.innerText()).slice(1));
     expect(extra).toBeGreaterThan(0);
-    expect((await more.getAttribute("title")).split(" ")).toHaveLength(extra);
+    expect((await more.getAttribute("title")).split(", ")).toHaveLength(extra);
 
     const tops = await row
       .locator(".oik-tag")
@@ -947,7 +1032,7 @@ test("a photo opens large and the arrow keys move through every file; a note ope
   await card.click();
   const note = page.getByRole("dialog", { name: "10 Tram.md" });
   await expect(note).toContainText("Took the 28 up to Graça, then walked down.");
-  await expect(note.locator(".oik-tag")).toHaveText(["#lisbon", "#trams"]);
+  await expect(note.locator(".oik-tag")).toHaveText(["lisbon", "trams"]);
   await expect(note).toContainText(/\d+ of 7/);
   await note.getByRole("button", { name: "Close" }).click();
   await expect(page).toHaveURL(/\/collections\/getting-started$/);
@@ -1157,6 +1242,9 @@ test("Markdown saves originals and copies with confirmations and version conflic
     await expect(confirmations.getByText("Replace existing file", { exact: true })).toBeVisible();
     await confirmations.getByRole("button", { name: "Ask Again", exact: true }).first().click();
     await expect(confirmations.getByRole("button", { name: "Ask Again", exact: true })).toHaveCount(1);
+    // With nothing left to ask again about, the group goes.
+    await confirmations.getByRole("button", { name: "Ask Again", exact: true }).click();
+    await expect(confirmations).toHaveCount(0);
   } finally {
     writeFileSync(note, original);
     rmSync(copy, { force: true });
@@ -1397,6 +1485,9 @@ async function mcp(endpoint, token, method, params = {}, { modern = true, header
 test("an AI assistant connects over MCP, reads only what it is given, and is cut off at once", async () => {
   await page.goto(`${base}/agents/mcp`);
   await expect(page.getByRole("heading", { name: "MCP", level: 1 })).toBeVisible();
+  // What an agent may read is shown once one is connected.
+  await expect(page.getByRole("region", { name: "Connected" })).toBeVisible();
+  await expect(page.locator(".oik-group__title", { hasText: "can read" })).toHaveCount(0);
   await page.getByRole("button", { name: "Connect MCP Client", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Connect MCP Client", exact: true });
   await dialog.getByRole("button", { name: "Next", exact: true }).click();
@@ -1408,8 +1499,10 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
     /^claude mcp add --transport http oikome http:\/\/127\.0\.0\.1:\d+\/mcp --header "Authorization: Bearer oik_[A-Za-z0-9_-]+"$/,
   );
   const endpoint = command.split(" ")[6];
-  const token = command.match(/Bearer (oik_[A-Za-z0-9_-]+)/)[1];
+  let token = command.match(/Bearer (oik_[A-Za-z0-9_-]+)/)[1];
   await expect(dialog).toContainText("Waiting for Claude Code…");
+  // Its command may be run later: the dialog ends with Done either way.
+  await expect(dialog.getByRole("button", { name: "Done" })).toHaveClass(/oik-button--primary/);
 
   // A client of the handshake era: initialize, then on without a session.
   const hello = await mcp(endpoint, token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } }, { modern: false });
@@ -1480,8 +1573,32 @@ test("an AI assistant connects over MCP, reads only what it is given, and is cut
   await page.getByRole("dialog").getByRole("button", { name: "Open MCP" }).click();
   await expect(page).toHaveURL(`${base}/agents/mcp`);
 
-  // Its access ended: the very next request is refused; removed, it's gone.
+  // Its key lost, a new command comes from Edit. It was used, so that is
+  // asked first; the old key stops at once and the agent waits until the
+  // new one is used.
   await page.goto(`${base}/agents/mcp`);
+  const connectedList = page.getByRole("region", { name: "Connected" });
+  await page.getByRole("button", { name: "Edit Claude Code" }).click();
+  await page.getByRole("button", { name: "Get a New Command…", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Get a new command for Claude Code?" })
+    .getByRole("button", { name: "Get a New Command", exact: true })
+    .click();
+  const renewed = page.getByRole("dialog", { name: "New Command for Claude Code" });
+  const again = (await renewed.locator(".oik-copy__value").textContent()).trim();
+  const lost = token;
+  token = again.match(/Bearer (oik_[A-Za-z0-9_-]+)/)[1];
+  expect(token).not.toBe(lost);
+  await expect(renewed).toContainText("photo-library");
+  await expect(renewed).toContainText("If it's lost, choose Get a New Command… in Edit.");
+  expect((await mcp(endpoint, lost, "tools/list")).status).toBe(401);
+  await renewed.getByRole("button", { name: "Done" }).click();
+  await expect(connectedList.locator(".oik-status--run")).toHaveText("Waiting");
+  expect((await call("list_collections")).status).toBe(200);
+  await page.reload();
+  await expect(connectedList.locator(".oik-status--ok")).toHaveText("Connected");
+
+  // Its access ended: the very next request is refused; removed, it's gone.
   await page.getByRole("button", { name: "Edit Claude Code" }).click();
   await page.getByRole("button", { name: "End Access" }).click();
   await page.getByRole("dialog", { name: "End Claude Code's access?" }).getByRole("button", { name: "End Access" }).click();
@@ -1501,6 +1618,11 @@ test("Agents › Skills: a skill written here, turned on, reaches any MCP client
   await sidebar.getByRole("link", { name: "Skills", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Skills", level: 1 })).toBeVisible();
   await expect(page.locator(".screen-crumb")).toContainText("Agents");
+  // With no skill yet, its note says only where skills are kept.
+  await expect(
+    page.getByText("Kept in Oikome/Skills on this computer; Oikome never runs a skill's scripts.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/^The switch: whether/)).toHaveCount(0);
   await expect(page.getByText("No skills yet.", { exact: false })).toBeVisible();
 
   // New Skill: Oikome writes SKILL.md, then the owner fills it in.
@@ -1604,7 +1726,7 @@ test("an allowed agent organizes files, shows one Activity line, and its run is 
   expect(saved.body.result.structuredContent.saved.name).toBe("Agent picks");
 
   await page.goto(`${base}/collections/getting-started`);
-  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).toContainText("#agent-pick");
+  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).toContainText("agent-pick");
 
   await page.goto(`${base}/activity`);
   await page.getByRole("radio", { name: "Agents" }).click();
@@ -1619,7 +1741,7 @@ test("an allowed agent organizes files, shows one Activity line, and its run is 
   await expect(page.locator(".oik-toasts")).toContainText("Undone:");
 
   await page.goto(`${base}/collections/getting-started`);
-  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).not.toContainText("#agent-pick");
+  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).not.toContainText("agent-pick");
   await page.goto(`${base}/collections`);
   await expect(page.locator("a.screen-cover", { hasText: "Agent picks" })).toHaveCount(0);
   await api("remove_assistant", { id: connected.assistant.id });
@@ -3131,8 +3253,8 @@ test("the persistent Network entry shows the real listen address and opens Netwo
   await expect(panel).toContainText("Nothing now");
   await expect(panel).toContainText(current.address);
   await panel.getByRole("button", { name: "Open Network Settings" }).click();
-  await expect(page).toHaveURL(`${base}/settings?network=1`);
-  await expect(page.locator("#network-settings")).toBeInViewport();
+  await expect(page).toHaveURL(`${base}/settings?section=network`);
+  await expect(page.locator("#settings-network")).toBeInViewport();
   await expect(page.getByRole("region", { name: "Network" })).toContainText("Only on your network");
   // The Embedding Models group appears once its list has loaded.
   await expect(page.locator(".oik-group__title", { hasText: "Embedding Models" })).toBeVisible();
@@ -3143,7 +3265,7 @@ test("the persistent Network entry shows the real listen address and opens Netwo
   );
   expect(settingsOrder).toEqual([
     ["Storage", "Network", "Embedding Models"],
-    ["Appearance", "File Editing Confirmations", "RAW XMP sidecars", "Data Center Details", "Recovery Key", "Backup"],
+    ["Appearance", "RAW XMP sidecars", "Data Center Details", "Recovery Key", "Backup"],
   ]);
   const fullDid = (await api("node_info")).did;
   const details = page.getByRole("region", { name: "Data Center Details" });
@@ -3392,14 +3514,18 @@ test("a folder is viewed where it is: browsed, opened, queried, offline, and sha
     await expect(crumb.locator(".screen-crumb__here")).toHaveText("Notes");
     await expect(crumb.getByRole("link", { name: "Collections" })).toBeVisible();
     // Its title is the folder; the line above names the collection, a way
-    // back to it. Searching, sharing and the facts are the collection's, and
-    // say so or stay on its own page.
+    // back to it. Searching, sharing and the facts are the collection's:
+    // Search names it, Share names it in its dialog, the facts stay on its
+    // own page.
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Notes");
     // Named as the folder is, its case kept.
     const title = basename(trip);
     await expect(page.locator(".screen-header").getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/collections/${name}`);
     await expect(page.getByRole("button", { name: `Search in ${title}` })).toBeVisible();
-    await expect(page.getByRole("button", { name: `Share ${title}…` })).toBeVisible();
+    await page.getByRole("button", { name: "Share…", exact: true }).click();
+    const sharing = page.getByRole("dialog", { name: `Share “${title}”` });
+    await expect(sharing).toBeVisible();
+    await sharing.getByRole("button", { name: "Cancel" }).click();
     await expect(page.locator(".screen-facts")).toHaveCount(0);
     await page.goBack();
     await expect(page.locator(".screen-ftile img")).toHaveCount(1);
@@ -4164,7 +4290,7 @@ test("saved filters follow changing tags or keep only the files they were saved 
   const applyFilter = async () => {
     await page.locator(".screen-folder-bar").getByRole("button", { name: "Filter", exact: true }).click();
     const filter = page.getByRole("dialog", { name: "Filter files" });
-    await filter.getByRole("checkbox", { name: `#${tag}` }).check();
+    await filter.getByRole("checkbox", { name: tag, exact: true }).check();
     await filter.getByRole("checkbox", { name: "Favorites only" }).check();
     await filter.getByRole("button", { name: "Done" }).click();
   };
@@ -4194,7 +4320,7 @@ test("saved filters follow changing tags or keep only the files they were saved 
     await expect(welcome).toBeVisible();
     await expect(other).toHaveCount(0);
     await expect(page.locator(".screen-lede")).toContainText(
-      "From getting-started · Tag: #cover-story · Favorites · Keep Updated",
+      "From getting-started · Tag: cover-story · Favorites · Keep Updated",
     );
     await page.reload();
     await expect(page.getByRole("heading", { name: keep, level: 1 })).toBeVisible();
@@ -4204,7 +4330,7 @@ test("saved filters follow changing tags or keep only the files they were saved 
     let card = cardFor(keep);
     await expect(card).toContainText("Filter");
     await expect(card).toContainText("1 file");
-    await expect(card).toContainText("From getting-started · Tag: #cover-story · Favorites · Keep Updated");
+    await expect(card).toContainText("From getting-started · Tag: cover-story · Favorites · Keep Updated");
     await card.click();
     await expect(page.getByRole("heading", { name: keep, level: 1 })).toBeVisible();
 
@@ -4240,17 +4366,17 @@ test("saved filters follow changing tags or keep only the files they were saved 
     const edit = page.getByRole("dialog", { name: "Edit conditions" });
     await expect(edit.getByLabel("Collection name")).toHaveValue(keep);
     await expect(edit.getByLabel("Collection name")).toHaveAttribute("readonly", "");
-    await expect(edit.getByRole("checkbox", { name: `#${tag}` })).toBeChecked();
+    await expect(edit.getByRole("checkbox", { name: tag, exact: true })).toBeChecked();
     await expect(edit.getByRole("checkbox", { name: "Favorites only" })).toBeChecked();
     await expect(edit.getByRole("radio", { name: /Keep Updated/ })).toBeChecked();
-    await edit.getByRole("checkbox", { name: `#${tag}` }).uncheck();
+    await edit.getByRole("checkbox", { name: tag, exact: true }).uncheck();
     await edit.getByLabel("Add a tag").fill("edited-story");
     await edit.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(edit.getByRole("checkbox", { name: "#edited-story" })).toBeChecked();
+    await expect(edit.getByRole("checkbox", { name: "edited-story", exact: true })).toBeChecked();
     await edit.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("No files match this filter.")).toBeVisible();
     await expect(page.locator(".screen-lede")).toContainText(
-      "From getting-started · Tag: #edited-story · Favorites · Keep Updated",
+      "From getting-started · Tag: edited-story · Favorites · Keep Updated",
     );
     await api("edit_tags", {
       space: "getting-started",
@@ -4273,7 +4399,7 @@ test("saved filters follow changing tags or keep only the files they were saved 
     const fixedEdit = page.getByRole("dialog", { name: "Edit conditions" });
     await expect(fixedEdit.getByRole("radio", { name: /Only These Files/ })).toBeChecked();
     await expect(fixedEdit).toContainText("This collection keeps its existing files, unchanged.");
-    await fixedEdit.getByRole("checkbox", { name: `#${tag}` }).uncheck();
+    await fixedEdit.getByRole("checkbox", { name: tag, exact: true }).uncheck();
     await fixedEdit.getByRole("checkbox", { name: "Favorites only" }).uncheck();
     await fixedEdit.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("heading", { name: fixed, level: 1 })).toBeVisible();

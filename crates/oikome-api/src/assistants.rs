@@ -351,6 +351,34 @@ impl Api {
         Ok(stored.assistant(self))
     }
 
+    /// Give a connected assistant a new token, when the one shown at connecting
+    /// was lost: the old token stops working at once, and the assistant keeps
+    /// its identity, name and collections. The new token is in the answer,
+    /// this once; until it is used the assistant counts as not used yet.
+    pub async fn renew_assistant_key(
+        &self,
+        caller: &Caller,
+        req: AssistantRef,
+    ) -> Result<AssistantConnected, ApiError> {
+        caller.require_owner()?;
+        self.refresh()?;
+        let mut stored = self.stored_assistant(&req.id)?;
+        if !stored.active() {
+            return Err(ApiError::invalid(format!(
+                "{}'s access has ended; connect it again",
+                stored.name
+            )));
+        }
+        let token = format!("{TOKEN_PREFIX}{}", URL_SAFE_NO_PAD.encode(random::<32>()?));
+        stored.token_hash = blake3::hash(token.as_bytes()).to_hex().to_string();
+        stored.last_used_ms = None;
+        self.keep_assistant(stored.clone())?;
+        Ok(AssistantConnected {
+            assistant: stored.assistant(self),
+            token,
+        })
+    }
+
     /// End an assistant's access: its grants and its token go at once; it
     /// stays listed, as ended, until it is removed.
     pub async fn end_assistant_access(

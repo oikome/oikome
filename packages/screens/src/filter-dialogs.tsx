@@ -182,7 +182,7 @@ function FilterDialog(props: FilterDialogProps) {
                 {options.map((tag) => (
                   <Checkbox
                     key={keyOf(tag)}
-                    label={`#${tag}`}
+                    label={tag}
                     checked={tags.some((chosen) => keyOf(chosen) === keyOf(tag))}
                     onChange={(checked) => {
                       setTags((current) =>

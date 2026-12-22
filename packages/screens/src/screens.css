@@ -439,6 +439,12 @@
 .screen-top__search {
   margin-left: auto;
 }
+/* Beside the sidebar, its Search everything opens the palette. */
+@media (min-width: 761px) {
+  .screen-shell:not(.screen-shell--phone) .screen-top__search {
+    display: none;
+  }
+}
 
 /* ----- Persistent network state ----- */
 
@@ -1739,11 +1745,9 @@
 .screen-section__head .screen-section__title {
   margin: 0;
 }
-.screen-tag-cover .screen-cover__art,
 .screen-filter-cover .screen-cover__art {
   background: var(--sunk);
 }
-.screen-tag-cover .screen-cover__art .oik-icon,
 .screen-filter-cover .screen-cover__art .oik-icon {
   width: 46px;
   height: 46px;
@@ -1778,7 +1782,7 @@
 .screen-dash--split > * {
   min-width: 0;
 }
-#network-settings {
+.screen-settings-section {
   min-width: 0;
   scroll-margin-top: calc(56px + var(--space-4));
 }
@@ -1837,6 +1841,13 @@
   align-items: center;
   gap: var(--space-3);
 }
+.screen-assistant-renew {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
 
 /* ----- Home ----- */
 
@@ -1870,8 +1881,7 @@
   font: 400 24px/28px var(--display);
   text-transform: uppercase;
 }
-.screen-hero__id,
-.screen-hero__meta {
+.screen-hero__id {
   font: var(--text-meta);
   color: var(--ink3);
 }
@@ -2536,6 +2546,101 @@ li:not(.screen-with__first) + .screen-with__first {
   margin: 0;
   padding: var(--space-4);
   color: var(--ink2);
+}
+
+/* ----- Get Started on Home ----- */
+
+.screen-start__bar {
+  flex: 0 1 240px;
+  height: 4px;
+  margin-left: auto;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line2);
+}
+.screen-start__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  transition: width 300ms var(--ease);
+}
+.screen-start__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screen-start__step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--bw) solid var(--line2);
+}
+.screen-start__step:last-child {
+  border-bottom: 0;
+}
+.screen-start__step.is-next {
+  background: var(--sunk);
+}
+.screen-start__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--stroke);
+  border-radius: 50%;
+}
+.screen-start__mark .oik-icon {
+  width: 12px;
+  height: 12px;
+}
+.screen-start__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.screen-start__title {
+  font: var(--text-title);
+}
+.screen-start__why {
+  color: var(--ink2);
+  font: var(--text-small);
+}
+.screen-start__step.is-done .screen-start__title,
+.screen-start__step.is-done .screen-start__why {
+  color: var(--ink3);
+}
+.screen-start__step.is-done .screen-start__title {
+  font-weight: 400;
+}
+.screen-start__step > .oik-button {
+  flex: none;
+}
+@media (max-width: 760px) {
+  /* The heading already says how many are done. */
+  .screen-start__bar {
+    display: none;
+  }
+  .screen-start__step {
+    flex-wrap: wrap;
+  }
+  .screen-start__text {
+    flex-basis: calc(100% - 32px);
+  }
+  .screen-start__step > .oik-button {
+    margin-left: 32px;
+  }
+}
+.screen-start__done {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--ink2);
+}
+.screen-start__done strong {
+  color: var(--ink);
 }
 .screen-panel__skeleton {
   height: 160px;
@@ -4125,26 +4230,10 @@ a.screen-list__row:hover .screen-list__thumb {
   margin-top: var(--space-4);
   overflow: auto;
 }
-.screen-tag-manage {
-  display: grid;
-  gap: var(--space-2);
-}
-.screen-tag-manage__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.screen-tag-manage__name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-weight: 600;
-}
-.screen-tag-manage__count {
-  display: block;
-  color: var(--ink3);
-  font: var(--text-meta);
-  font-weight: 400;
+.screen-tags-actions {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
 }
 .screen-tag-filter {
   display: grid;
@@ -4877,6 +4966,31 @@ tr.screen-source {
 .screen-facts__note {
   font: var(--text-meta);
   color: var(--ink3);
+}
+/* When it was read gives way first; the action beside it is never cut. */
+.screen-facts__note--action {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.screen-facts__status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.screen-facts__again {
+  flex: none;
+  padding: 0;
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.screen-facts__again:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 /* ----- Activity ----- */

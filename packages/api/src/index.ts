@@ -3616,7 +3616,8 @@ export type AssistantCollections = { id: string, collections: Array<string>, };
 export type AssistantOrganizing = { id: string, organizing: Array<string>, };
 
 /**
- * `end_assistant_access`, `remove_assistant`: an assistant, by id.
+ * `renew_assistant_key`, `end_assistant_access`, `remove_assistant`: an
+ * assistant, by id.
  */
 export type AssistantRef = { id: string, };
 

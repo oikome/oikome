@@ -12,6 +12,11 @@ export function tagPath(name: string): string {
   return `/collections/tags/${encodeURIComponent(name)}`;
 }
 
+/** The page of every tag: the tag pages' address with no tag, so no collection's name can take it. */
+export function tagsPath(): string {
+  return "/collections/tags/";
+}
+
 /** A file's tags, in the same chips a note's tags use. */
 export function TagChips({
   tags,
@@ -26,7 +31,7 @@ export function TagChips({
   return (
     <span className="screen-tags screen-file-tags">
       {tags.map((tag) => (
-        <Tag key={tag}>#{tag}</Tag>
+        <Tag key={tag}>{tag}</Tag>
       ))}
     </span>
   );
@@ -61,11 +66,11 @@ function FittedTagChips({ tags }: { tags: readonly string[] }) {
   }, [shown, signature, width]);
 
   const hidden = tags.slice(shown);
-  const hiddenNames = hidden.map((tag) => `#${tag}`).join(" ");
+  const hiddenNames = hidden.join(", ");
   return (
     <span ref={host} className="screen-tags screen-file-tags screen-file-tags--fit">
       {tags.slice(0, shown).map((tag) => (
-        <Tag key={tag}>#{tag}</Tag>
+        <Tag key={tag}>{tag}</Tag>
       ))}
       {hidden.length > 0 && (
         <span

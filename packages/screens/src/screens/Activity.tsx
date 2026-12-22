@@ -441,7 +441,6 @@ export function Activity() {
               </tbody>
             </table>
           </div>
-          <p className="screen-footnote">{s.footnote}</p>
         </>
       )}
       {open && (

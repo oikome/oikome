@@ -125,9 +125,12 @@ export function PathText({ path }: { path: string }) {
 /** What a page is called in a Back link. */
 function pageTitle(url: string): string | undefined {
   const path = new URL(url, window.location.origin).pathname;
-  if (path.startsWith("/collections/")) {
+  if (path === "/collections/tags/") return strings.tags.title;
+  // A tag's page, a saved filter's or a collection's: called by its name.
+  const named = ["/collections/tags/", "/collections/filters/", "/collections/"].find((prefix) => path.startsWith(prefix));
+  if (named) {
     try {
-      return decodeURIComponent(path.slice("/collections/".length));
+      return decodeURIComponent(path.slice(named.length));
     } catch {
       return undefined;
     }

@@ -49,6 +49,7 @@ export const ja: Strings = {
     agentsUse: (name: string) => `エージェントが ${name} を使用できます`,
     footnote:
       "スイッチ: エージェントが MCP 経由でインストールできるかどうか。共有相手: どの連絡先が表示でき、コピーを入手できるか。スキルはこのコンピュータの Oikome/Skills に保管されます。Oikome がスキルのスクリプトを実行することはありません。",
+    footnoteEmpty: "スキルはこのコンピュータの Oikome/Skills に保管されます。Oikome がスキルのスクリプトを実行することはありません。",
     problem: (reason: string) =>
       ({
         no_skill_file: "SKILL.md がありません",
@@ -192,6 +193,7 @@ export const ja: Strings = {
     ended: (date: string) => `${date}にアクセス終了`,
     statusConnected: "接続済み",
     statusIdle: "待機中",
+    statusWaiting: "接続待ち",
     statusEnded: "終了",
     edit: "編集",
     editFor: (name: string) => `${name} を編集`,
@@ -202,7 +204,6 @@ export const ja: Strings = {
     organize: "整理を許可",
     organizeHint:
       "許可されたエージェントは、タグの追加と削除、お気に入りの登録、フィルターやファイルのコレクションとしての保存ができます。ファイルの内容を変更したり、移動したり、削除したりすることはありません。",
-    nothingToChange: "エージェントを接続すると、読み取れるものを選べます。",
     noCollections: "自分のコレクションはまだありません。",
     lately: (name: string) => `${name} が最近読み取ったもの`,
     latelyNote: "会話はエージェントの中で行われます。Oikome は読み取りを許可されたものだけを渡し、そのたびに記録します。",
@@ -243,13 +244,18 @@ export const ja: Strings = {
       `このアドレスとヘッダーで、${name} の MCP 設定に Oikome を追加してください。このコンピュータ上でのみ動作します。`,
     address: "アドレス",
     header: "ヘッダー",
-    shownOnce: "このキーが表示されるのは今だけです。なくした場合は、このエージェントのアクセスを終了して、もう一度接続してください。",
+    shownOnce: "このキーが表示されるのは今だけです。なくした場合は、「編集」で「新しいコマンドを取得…」を選んでください。",
     waiting: (name: string) => `${name} を待っています…`,
     isConnected: (name: string) => `${name} が接続されました`,
     willRead: (list: string[]) => (list.length > 0 ? `${list.join("、")} を読み取れます。` : "まだ何も読み取れません。"),
     takeBack: "いつでも取り消せます。",
     editCanRead: "読み取れるもの",
     editHint: "すべての読み取りはアクティビティに記録されます。",
+    renew: "新しいコマンドを取得…",
+    renewTitle: (name: string) => `${name} の新しいコマンド`,
+    renewAsk: (name: string) => `${name} の新しいコマンドを取得しますか？`,
+    renewBody: "今使っているコマンドはすぐに使えなくなります。新しいコマンドを実行すると、もう一度 Oikome に接続できます。",
+    renewYes: "新しいコマンドを取得",
     endAccess: "アクセスを終了",
     endTitle: (name: string) => `${name} のアクセスを終了しますか？`,
     endBody: "今後は何も検索・読み取りできなくなり、キーも使えなくなります。また使うには、もう一度接続してください。",
@@ -572,7 +578,6 @@ export const ja: Strings = {
     overwrite: "既存のファイルを置き換える",
     revoke: "再確認する",
     revoked: "確認を取り消しました。次回の保存時に再確認します。",
-    noConfirmations: "ファイル変更の確認はまだありません。",
   },
 
   toast: {
@@ -785,19 +790,9 @@ export const ja: Strings = {
     allWell: "すべて整っています。",
     allWellBut: "復旧キー以外は、すべて整っています。",
     running: "稼働中",
-    backedUpOn: (date: string) => `${date}にバックアップ済み`,
-    notBackedUp: "未バックアップ",
     ofTotal: (total: string) => `/ ${total}`,
     inCollections: (n: number) => `コレクション ${num(n)} 個`,
     center: "このデータセンター",
-    centerMeta: (collections: number, items: number | undefined, places: number) =>
-      [
-        `コレクション ${num(collections)} 個`,
-        items === undefined ? null : `${num(items)} 件`,
-        `保存場所 ${num(places)} か所`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
     stored: "保存",
     shared: "共有",
     backedUp: "バックアップ",
@@ -836,6 +831,25 @@ export const ja: Strings = {
     pinGone: (collection: string) => `${collection} に見つかりません。配置は保持され、元の場所に戻すとカードも表示されます。`,
     pinCollectionGone: "このコレクションは Oikome にありません。配置は保持され、もう一度追加するとカードも表示されます。",
     pinShareEnded: (from: string) => `${from} さんの共有は終了しました。`,
+    start: {
+      card: "はじめに",
+      progress: (done: number, total: number) => `はじめに · ${done}/${total}`,
+      dismiss: "非表示",
+      removed: "「はじめに」をホームから外しました。並べ替え › カードを追加 で戻せます。",
+      stepDone: "完了",
+      folderTitle: "自分のフォルダを追加",
+      folderWhy: "ファイルは元の場所のまま。Oikome はその場で読み取ります。",
+      agentTitle: "エージェントを接続",
+      agentWhy: "選んだコレクションだけを MCP 経由で読み取ります。",
+      askTitle: "ファイルについてエージェントに聞く",
+      askWhy: (question: string) => `例: 「${question}」`,
+      question: (collection: string) => `Oikome の ${collection} コレクションに何があるか要約して。`,
+      questionAny: "Oikome のコレクションに何があるか要約して。",
+      copyQuestion: "質問をコピー",
+      copied: "質問をコピーしました。エージェントに貼り付けてください。",
+      doneTitle: "準備ができました。",
+      doneBody: "エージェントは選んだコレクションを読み取り、そのたびにアクティビティに記録されます。",
+    },
   },
 
   collections: {
@@ -1013,7 +1027,6 @@ export const ja: Strings = {
     left: (name: string) => `${name} から退出しました`,
 
     share: "共有…",
-    shareNamed: (name: string) => `${name} を共有…`,
     remove: "コレクションを削除",
     removeTitle: (name: string) => `${name} を削除しますか？`,
     removeBody: "共有は停止します。ファイルはデータフォルダに残ります。",
@@ -1051,9 +1064,14 @@ export const ja: Strings = {
 
   tags: {
     title: "タグ",
+    count: (n: number) => `${n} 件のタグ`,
+    backToTags: "タグに戻る",
+    colName: "名前",
+    colFiles: "ファイル",
+    colCollections: "コレクション",
+    colActions: "操作",
     back: "コレクションに戻る",
-    manage: "タグを管理",
-    noTags: "タグはまだありません。コレクション内のファイルにタグを付けてください。",
+    noTags: "タグはまだありません。ファイルを開いて ⋯ メニューから「タグを編集…」を選ぶか、コレクションでファイルを選択して「タグ」を選んでください。",
     counts: (files: number, collections: number) => `${files} 件のファイル · ${collections} 件のコレクション`,
     noFiles: (name: string) => `「${name}」の付いたファイルはありません。`,
     rename: "名前を変更",
@@ -1065,6 +1083,7 @@ export const ja: Strings = {
     deleteTitle: (name: string) => `「${name}」を削除しますか？`,
     deleteBody: (files: number) => `このタグが付いたファイル ${files} 件からタグが外れます。`,
     editTitle: (count: number) => `ファイル ${count} 件のタグを編集`,
+    editTags: "タグを編集…",
     addTag: "タグを追加",
     add: "追加",
     favorite: "お気に入りに追加",
@@ -1084,7 +1103,7 @@ export const ja: Strings = {
     badge: "フィルター",
     from: "取得元",
     folder: (folder: string) => `フォルダー: ${folder}`,
-    tag: (tag: string) => `タグ: #${tag}`,
+    tag: (tag: string) => `タグ: ${tag}`,
     favorites: "お気に入り",
     saveAs: "コレクションとして保存…",
     saveTitle: "コレクションとして保存",
@@ -1560,8 +1579,7 @@ export const ja: Strings = {
     lendEnded: (from: string) => `${from} からのコンピュータ利用の招待は終了しました`,
     acceptedCompute: (name: string) => `${name} のコンピュータを使えるようになりました`,
     compute: "処理能力",
-    computeFootnote:
-      "貸し出すと、選んだ相手が Oikome の計算をここで実行できます。あなたのコレクションが相手に見られることはありません。",
+    computeFootnote: "選んだ相手は、あなたのコレクションを見ることなく、ここで Oikome の計算を実行できます。",
     lendRow: "このコンピュータを貸す",
     lendTitle: "このコンピュータを貸す",
     lendSwitch: "このコンピュータを貸す",
@@ -1638,7 +1656,7 @@ export const ja: Strings = {
     idRequired: "相手の ID を貼り付けてください。",
     sharesCount: (n: number) => `コレクション ${num(n)} 個を共有中`,
     noShares: "共有なし",
-    contactsFootnote: "連絡先の名前はこのコンピュータにだけ保存されます。相手に見られることはありません。",
+    contactsFootnote: "連絡先の名前はこのコンピュータにとどまり、相手に見られることはありません。",
     yourId: "あなたの ID",
     yourIdBody: "あなたと共有したい人に渡してください。",
     // Contact groups (#38).
@@ -1725,7 +1743,7 @@ export const ja: Strings = {
       }
       return line;
     },
-    lede: "あなたのデータが誰かや何かに読み取られた記録です。このコンピュータにのみ保存されます。",
+    lede: "あなたのデータが誰かや何かに読み取られた記録です。このコンピュータに 90 日間保存されます。",
     colWhen: "日時",
     colWhat: "内容",
     colWho: "アクセス元",
@@ -1783,9 +1801,7 @@ export const ja: Strings = {
     refused: "拒否",
     empty: "あなたのデータを求めた人はまだいません。",
     emptyTitle: "アクティビティはまだありません",
-    emptyBody:
-      "共有したコレクションを誰かが読み取ったり、アクセスを拒否されたりすると、ここに表示されます。アクティビティはこのコンピュータにだけ、90 日間保存されます。",
-    footnote: "アクティビティはこのコンピュータにだけ、90 日間保存されます。",
+    emptyBody: "共有したコレクションを誰かが読み取ったり、アクセスを拒否されたりすると、ここに表示されます。",
     more: "さらに表示",
     read: (who: string, what: string) => `${who} が ${what} を読み取りました`,
     searched: (who: string, what: string, q: string) => `${who} が ${what} で「${q}」を検索しました`,
@@ -1914,8 +1930,7 @@ export const ja: Strings = {
     thisComputer: "ローカル",
     xmpTitle: "RAW の XMP サイドカー",
     xmpWrite: "RAW ファイルの横の XMP サイドカーにタグを書き込む",
-    xmpHelp:
-      "Lightroom はこのサイドカーからキーワードを読み込みます。RAW ファイルは変更されません。他のファイルのタグは Oikome に残ります。",
+    xmpHelp: "Lightroom はこのサイドカーからキーワードを読み込みます。RAW ファイル自体は変更されません。",
     storageCount: (n: number) => `コレクション ${num(n)} 個`,
     storageKind: { disk: "ローカル", webdav: "NAS", folder: "フォルダ", drive: "クラウドドライブ", s3: "RustFS", gdrive: "Google ドライブ", dropbox: "Dropbox" },
     encrypted: "暗号化済み",
@@ -1945,8 +1960,7 @@ export const ja: Strings = {
     helpContacts: "連絡先どうしの接続を手伝う",
     helpContactsBody:
       "このコンピュータに直接接続できるとき、互いに接続できない連絡先はまずここで出会います。通るのは数キロバイトだけで、相手のデータは通りません。",
-    networkFootnote:
-      "Oikome はルーターに Oikome 用のポートを 1 つだけ開くよう求めます。Oikome のページと MCP クライアントはこのコンピュータにとどまります。",
+    networkFootnote: "Oikome はルーターに Oikome 用のポートを 1 つだけ開くよう求めますが、Oikome のページと MCP クライアントはこのコンピュータにとどまります。",
     desktopTitle: "デスクトップアプリ",
     desktopBody: "これらの設定はこの Mac に適用されます。",
     desktopBodyOther: "これらの設定はこのコンピューターに適用されます。",

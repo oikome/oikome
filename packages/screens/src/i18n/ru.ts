@@ -79,6 +79,7 @@ export const ru: Strings = {
     agentsUse: (name: string) => `Агенты могут использовать навык ${name}`,
     footnote:
       "Переключатель: могут ли агенты установить навык через MCP. «Кому доступен»: какие контакты видят его и могут получить копию. Навыки хранятся в Oikome/Skills на этом компьютере; Oikome никогда не запускает их скрипты.",
+    footnoteEmpty: "Навыки хранятся в Oikome/Skills на этом компьютере; Oikome никогда не запускает их скрипты.",
     problem: (reason: string) =>
       ({
         no_skill_file: "Нет SKILL.md",
@@ -222,6 +223,7 @@ export const ru: Strings = {
     ended: (date: string) => `Доступ закрыт ${date}`,
     statusConnected: "Подключён",
     statusIdle: "Не активен",
+    statusWaiting: "Ожидает",
     statusEnded: "Отключён",
     edit: "Изменить",
     editFor: (name: string) => `Изменить: ${name}`,
@@ -232,7 +234,6 @@ export const ru: Strings = {
     organize: "Разрешить порядок",
     organizeHint:
       "Разрешённый агент может добавлять и удалять метки, отмечать избранное и сохранять фильтры или файлы как коллекции; он никогда не изменяет, не перемещает и не удаляет файлы.",
-    nothingToChange: "Подключите агента, чтобы выбрать, что ему можно читать.",
     noCollections: "У вас пока нет своих коллекций.",
     lately: (name: string) => `Что недавно читал ${name}`,
     latelyNote: "Разговор идёт в самом агенте. Oikome передаёт ему только то, что ему можно читать, и каждый раз это отмечает.",
@@ -273,7 +274,7 @@ export const ru: Strings = {
       `Добавьте Oikome в настройки MCP приложения ${name}: укажите этот адрес и заголовок. Работает только на этом компьютере.`,
     address: "Адрес",
     header: "Заголовок",
-    shownOnce: "Этот ключ показан только сейчас. Если он потеряется, закройте доступ этому агенту и подключите его заново.",
+    shownOnce: "Этот ключ показан только сейчас. Если он потеряется, выберите «Получить новую команду…» в окне «Изменить».",
     waiting: (name: string) => `Ждём, когда подключится ${name}…`,
     isConnected: (name: string) => `Подключено: ${name}`,
     willRead: (list: string[]) =>
@@ -281,6 +282,11 @@ export const ru: Strings = {
     takeBack: "Доступ можно забрать в любой момент.",
     editCanRead: "Может читать",
     editHint: "Каждое обращение видно в разделе «Активность».",
+    renew: "Получить новую команду…",
+    renewTitle: (name: string) => `Новая команда для ${name}`,
+    renewAsk: (name: string) => `Получить новую команду для ${name}?`,
+    renewBody: "Команда, которой он пользуется сейчас, сразу перестанет работать. Он снова подключится к Oikome, когда вы выполните новую.",
+    renewYes: "Получить новую команду",
     endAccess: "Закрыть доступ",
     endTitle: (name: string) => `Закрыть доступ для ${name}?`,
     endBody: "С этого момента он не сможет ничего искать и читать, а его ключ перестанет работать. Чтобы снова им пользоваться, подключите его заново.",
@@ -604,7 +610,6 @@ export const ru: Strings = {
     overwrite: "Заменить существующий файл",
     revoke: "Спросить снова",
     revoked: "Подтверждение отозвано. Oikome снова спросит перед сохранением.",
-    noConfirmations: "Нет сохранённых подтверждений изменения файлов.",
   },
 
   toast: {
@@ -819,22 +824,10 @@ export const ru: Strings = {
     allWell: "Всё на месте.",
     allWellBut: "Всё на месте, кроме ключа восстановления.",
     running: "Работает",
-    backedUpOn: (date: string) => `ключ сохранён ${date}`,
-    notBackedUp: "ключ восстановления не сохранён",
     ofTotal: (total: string) => `из ${total}`,
     inCollections: (n: number) =>
       `в ${n.toLocaleString("ru")} ${p(n, { one: "коллекции", few: "коллекциях", many: "коллекциях", other: "коллекции" })}`,
     center: "Этот дата-центр",
-    centerMeta: (collections: number, items: number | undefined, places: number) =>
-      [
-        `${n(collections)} ${p(collections, COLLECTIONS)}`,
-        items === undefined
-          ? null
-          : `${n(items)} ${p(items, { one: "элемент", few: "элемента", many: "элементов", other: "элемента" })}`,
-        `${n(places)} ${p(places, { one: "место", few: "места", many: "мест", other: "места" })}`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
     stored: "Хранение",
     shared: "Общий доступ",
     backedUp: "Ключ сохранён",
@@ -877,6 +870,25 @@ export const ru: Strings = {
     pinGone: (collection: string) => `Этого больше нет в коллекции ${collection}. Место сохранено, и карточка вернётся, если вернуть его на место.`,
     pinCollectionGone: "Этой коллекции больше нет в Oikome. Место сохранено, и карточка вернётся, если добавить её снова.",
     pinShareEnded: (from: string) => `${from} закрыл(а) общий доступ.`,
+    start: {
+      card: "Начало работы",
+      progress: (done: number, total: number) => `Начало работы · ${done} из ${total}`,
+      dismiss: "Скрыть",
+      removed: "Карточка «Начало работы» убрана с главной. Вернуть её можно через «Расставить» › «Добавить карточку».",
+      stepDone: "готово",
+      folderTitle: "Добавьте свою папку",
+      folderWhy: "Файлы остаются на своих местах; Oikome читает их там, где они лежат.",
+      agentTitle: "Подключите агента",
+      agentWhy: "Он читает через MCP только выбранные вами коллекции.",
+      askTitle: "Спросите агента о своих файлах",
+      askWhy: (question: string) => `Например: «${question}»`,
+      question: (collection: string) => `Кратко расскажи, что есть в моей коллекции ${collection} в Oikome.`,
+      questionAny: "Кратко расскажи, что есть в моих коллекциях Oikome.",
+      copyQuestion: "Скопировать вопрос",
+      copied: "Вопрос скопирован. Вставьте его в агента.",
+      doneTitle: "Всё готово.",
+      doneBody: "Агент читает выбранные вами коллекции, а журнал «Активность» показывает каждое такое чтение.",
+    },
   },
 
   collections: {
@@ -1058,7 +1070,6 @@ export const ru: Strings = {
     left: (name: string) => `Вы покинули коллекцию ${name}.`,
 
     share: "Поделиться…",
-    shareNamed: (name: string) => `Поделиться ${name}…`,
     remove: "Убрать коллекцию",
     removeTitle: (name: string) => `Убрать коллекцию ${name}?`,
     removeBody: "Общий доступ к ней закроется. Её файлы останутся в папке с данными.",
@@ -1100,9 +1111,15 @@ export const ru: Strings = {
 
   tags: {
     title: "Теги",
+    count: (n: number) =>
+      `${n} ${n % 10 === 1 && n % 100 !== 11 ? "тег" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "тега" : "тегов"}`,
+    backToTags: "Назад к тегам",
+    colName: "Название",
+    colFiles: "Файлы",
+    colCollections: "Коллекции",
+    colActions: "Действия",
     back: "Назад к коллекциям",
-    manage: "Управление тегами",
-    noTags: "Тегов пока нет. Добавьте теги файлам в коллекции.",
+    noTags: "Тегов пока нет. Откройте файл и выберите «Изменить теги…» в меню ⋯ или выберите файлы в коллекции и нажмите «Теги».",
     counts: (files: number, collections: number) =>
       `${files} ${files === 1 ? "файл" : files >= 2 && files <= 4 ? "файла" : "файлов"} · ${collections} ${
         collections === 1 ? "коллекция" : collections >= 2 && collections <= 4 ? "коллекции" : "коллекций"
@@ -1117,6 +1134,7 @@ export const ru: Strings = {
     deleteTitle: (name: string) => `Удалить «${name}»?`,
     deleteBody: (files: number) => `Отмеченных файлов: ${files}. Тег будет снят с них.`,
     editTitle: (count: number) => `Изменить теги: файлов — ${count}`,
+    editTags: "Изменить теги…",
     addTag: "Добавить тег",
     add: "Добавить",
     favorite: "В избранное",
@@ -1136,7 +1154,7 @@ export const ru: Strings = {
     badge: "Фильтр",
     from: "Из",
     folder: (folder: string) => `Папка: ${folder}`,
-    tag: (tag: string) => `Тег: #${tag}`,
+    tag: (tag: string) => `Тег: ${tag}`,
     favorites: "Избранное",
     saveAs: "Сохранить как коллекцию…",
     saveTitle: "Сохранить как коллекцию",
@@ -1624,8 +1642,7 @@ export const ru: Strings = {
     lendEnded: (from: string) => `${from}: приглашение пользоваться компьютером больше не действует`,
     acceptedCompute: (name: string) => `Теперь вы можете пользоваться компьютером контакта ${name}.`,
     compute: "Вычисления",
-    computeFootnote:
-      "Одалживая компьютер, вы разрешаете выбранным людям запускать здесь вычисления Oikome. Ваших коллекций они при этом не видят.",
+    computeFootnote: "Выбранные вами люди могут запускать здесь вычисления Oikome, не видя ваших коллекций.",
     lendRow: "Одолжить этот компьютер",
     lendTitle: "Одолжить этот компьютер",
     lendSwitch: "Одолжить этот компьютер",
@@ -1705,7 +1722,7 @@ export const ru: Strings = {
     sharesCount: (n: number) =>
       `Вы делитесь ${n.toLocaleString("ru")} ${p(n, { one: "коллекцией", few: "коллекциями", many: "коллекциями", other: "коллекции" })}`,
     noShares: "Нет общего доступа",
-    contactsFootnote: "Имена контактов хранятся только на этом компьютере. Сами контакты их не видят.",
+    contactsFootnote: "Имена контактов остаются на этом компьютере; сами контакты их не видят.",
     yourId: "Ваш ID",
     yourIdBody: "Дайте его тем, кто хочет поделиться с вами.",
     // Contact groups (#38).
@@ -1792,7 +1809,7 @@ export const ru: Strings = {
 
   activity: {
     withoutWho: (line: string, who: string) => (line.startsWith(`${who} `) ? line.slice(who.length + 1) : line),
-    lede: "Все случаи, когда кто-то или что-то читали ваши данные. Журнал хранится только на этом компьютере.",
+    lede: "Все случаи, когда кто-то или что-то читали ваши данные. Журнал хранится на этом компьютере 90 дней.",
     colWhen: "Когда",
     colWhat: "Что",
     colWho: "Кто",
@@ -1852,9 +1869,7 @@ export const ru: Strings = {
     refused: "Отклонено",
     empty: "Пока никто не запрашивал ваши данные.",
     emptyTitle: "Активности пока нет",
-    emptyBody:
-      "Когда кто-то прочитает коллекцию, которой вы делитесь, или получит отказ, это появится здесь. Журнал хранится только на этом компьютере, 90 дней.",
-    footnote: "Журнал хранится только на этом компьютере, 90 дней.",
+    emptyBody: "Когда кто-то прочитает коллекцию, которой вы делитесь, или получит отказ, это появится здесь.",
     more: "Показать ещё",
     read: (who: string, what: string) => `${who} прочитал(а) ${what}`,
     // Agents are «агент»: masculine.
@@ -1990,8 +2005,7 @@ export const ru: Strings = {
     thisComputer: LOCAL,
     xmpTitle: "XMP-файлы рядом с RAW",
     xmpWrite: "Записывать теги в XMP-файлы рядом с RAW",
-    xmpHelp:
-      "Lightroom читает ключевые слова из этих файлов. Исходный RAW никогда не изменяется. Теги других файлов остаются в Oikome.",
+    xmpHelp: "Lightroom читает ключевые слова из этих файлов; сам RAW-файл никогда не изменяется.",
     storageCount: (n: number) => `${n.toLocaleString("ru")} ${p(n, COLLECTIONS)}`,
     storageKind: { disk: "Локально", webdav: "NAS", folder: "Папка", drive: "Облачный диск", s3: "RustFS", gdrive: "Google Диск", dropbox: "Dropbox" },
     encrypted: "Зашифровано",
@@ -2021,8 +2035,7 @@ export const ru: Strings = {
     helpContacts: "Помогать моим контактам связаться друг с другом",
     helpContactsBody:
       "Когда к этому компьютеру можно подключиться напрямую, контакты, которые не могут связаться друг с другом, сначала встречаются здесь. Проходит лишь несколько килобайт, но не их данные.",
-    networkFootnote:
-      "Oikome просит роутер открыть один порт для себя. Страницы Oikome и ваши MCP-клиенты остаются на этом компьютере.",
+    networkFootnote: "Oikome просит роутер открыть один порт для себя; страницы Oikome и ваши MCP-клиенты остаются на этом компьютере.",
     desktopTitle: "Настольное приложение",
     desktopBody: "Эти параметры относятся к этому Mac.",
     desktopBodyOther: "Эти параметры относятся к этому компьютеру.",

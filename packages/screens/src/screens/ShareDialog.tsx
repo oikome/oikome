@@ -26,6 +26,7 @@ import {
 } from "@oikome/ui";
 import type { TileTone } from "@oikome/ui";
 import type { Contact, Group, GroupShare, NewShare, Share, SpaceSummary } from "@oikome/client";
+import { collectionTitle } from "../covers";
 import { useAction, useClient } from "../data";
 import { dateFromSeconds } from "../format";
 import { useReachPrompt, toastReach } from "../reach";
@@ -182,7 +183,9 @@ export function ShareDialog({
     return <PublicShareDialog collection={space} onClose={onClose} onBack={() => setChannel("contact")} />;
   }
 
-  const title = collection ? s.shareTitle(collection) : s.newShare;
+  // Named as its page names it: a folder viewed in place by its own name.
+  const opened = spaces.find((x) => x.name === collection);
+  const title = collection ? s.shareTitle(opened ? collectionTitle(opened) : collection) : s.newShare;
   // A missing step comes with the button that takes you to it, the form
   // already open there.
   if (spaces.length === 0 || contacts.length === 0) {

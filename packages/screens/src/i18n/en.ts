@@ -48,6 +48,7 @@ export const en = {
     agentsUse: (name: string) => `Your agents can use ${name}`,
     footnote:
       "The switch: whether your agents can install it over MCP. Shared with: which contacts can see it and get a copy. Kept in Oikome/Skills on this computer; Oikome never runs a skill's scripts.",
+    footnoteEmpty: "Kept in Oikome/Skills on this computer; Oikome never runs a skill's scripts.",
     problem: (reason: string) =>
       ({
         no_skill_file: "No SKILL.md",
@@ -191,6 +192,7 @@ export const en = {
     ended: (date: string) => `Access ended ${date}`,
     statusConnected: "Connected",
     statusIdle: "Idle",
+    statusWaiting: "Waiting",
     statusEnded: "Ended",
     edit: "Edit",
     editFor: (name: string) => `Edit ${name}`,
@@ -201,7 +203,6 @@ export const en = {
     organize: "Allow Organizing",
     organizeHint:
       "An allowed agent may add and remove tags, mark favorites and save filters or files as collections; it never changes, moves or deletes a file.",
-    nothingToChange: "Connect an agent to choose what it can read.",
     noCollections: "You have no collections of your own yet.",
     lately: (name: string) => `What ${name} read lately`,
     latelyNote: "The conversation happens in the agent. Oikome only hands over what it may read, and notes each time.",
@@ -245,7 +246,7 @@ export const en = {
     pasteOther: (name: string) => `Add Oikome to ${name}'s MCP settings with this address and header. It works only on this computer.`,
     address: "Address",
     header: "Header",
-    shownOnce: "This key is shown only now. If it's lost, end this agent's access and connect it again.",
+    shownOnce: "This key is shown only now. If it's lost, choose Get a New Command… in Edit.",
     waiting: (name: string) => `Waiting for ${name}\u2026`,
     isConnected: (name: string) => `${name} is connected`,
     willRead: (list: string[]) => (list.length > 0 ? `It can read ${list.join(", ")}.` : "It can't read anything yet."),
@@ -253,6 +254,11 @@ export const en = {
     // Editing
     editCanRead: "Can read",
     editHint: "Every read shows up in Activity.",
+    renew: "Get a New Command…",
+    renewTitle: (name: string) => `New Command for ${name}`,
+    renewAsk: (name: string) => `Get a new command for ${name}?`,
+    renewBody: "The command it uses now stops working at once. It reaches Oikome again once you run the new one.",
+    renewYes: "Get a New Command",
     endAccess: "End Access",
     endTitle: (name: string) => `End ${name}'s access?`,
     endBody: "It can't search or read anything from now on, and its key stops working. To use it again, connect it again.",
@@ -588,7 +594,6 @@ export const en = {
     overwrite: "Replace existing file",
     revoke: "Ask Again",
     revoked: "Confirmation revoked. Oikome will ask again before this save.",
-    noConfirmations: "No file editing confirmations yet.",
   },
 
   toast: {
@@ -809,19 +814,9 @@ export const en = {
     allWell: "Everything is in place.",
     allWellBut: "Everything is in place, except your recovery key.",
     running: "Running",
-    backedUpOn: (date: string) => `backed up ${date}`,
-    notBackedUp: "not backed up yet",
     ofTotal: (total: string) => `of ${total}`,
     inCollections: (n: number) => (n === 1 ? "in 1 collection" : `in ${n} collections`),
     center: "This data center",
-    centerMeta: (collections: number, items: number | undefined, places: number) =>
-      [
-        collections === 1 ? "1 collection" : `${collections} collections`,
-        items === undefined ? null : `${items.toLocaleString("en")} items`,
-        places === 1 ? "1 place" : `${places} places`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
     stored: "Stored",
     shared: "Shared",
     backedUp: "Backed up",
@@ -860,6 +855,26 @@ export const en = {
     pinGone: (collection: string) => `It's no longer in ${collection}. This place is kept, and the card returns if it's put back.`,
     pinCollectionGone: "This collection is no longer in Oikome. This place is kept, and the card returns if it's added again.",
     pinShareEnded: (from: string) => `${from}'s share has ended.`,
+    /** Get Started: the card on Home after the first run. */
+    start: {
+      card: "Get Started",
+      progress: (done: number, total: number) => `Get started · ${done} of ${total}`,
+      dismiss: "Dismiss",
+      removed: "Get Started is off Home. Arrange › Add a Card brings it back.",
+      stepDone: "done",
+      folderTitle: "Add a folder of your own",
+      folderWhy: "Your files stay where they are; Oikome reads them in place.",
+      agentTitle: "Connect an agent",
+      agentWhy: "It reads only the collections you choose, through MCP.",
+      askTitle: "Ask your agent about your files",
+      askWhy: (question: string) => `Try: “${question}”`,
+      question: (collection: string) => `Summarize what’s in my ${collection} collection in Oikome.`,
+      questionAny: "Summarize what’s in my Oikome collections.",
+      copyQuestion: "Copy the Question",
+      copied: "Question copied. Paste it into your agent.",
+      doneTitle: "You’re set up.",
+      doneBody: "Your agent reads the collections you chose, and Activity shows each time it does.",
+    },
   },
 
   collections: {
@@ -1044,7 +1059,6 @@ export const en = {
     left: (name: string) => `Left ${name}.`,
 
     share: "Share…",
-    shareNamed: (name: string) => `Share ${name}…`,
     remove: "Remove Collection",
     removeTitle: (name: string) => `Remove ${name}?`,
     removeBody: "Sharing it stops. Its files stay in your data folder.",
@@ -1088,9 +1102,14 @@ export const en = {
 
   tags: {
     title: "Tags",
+    count: (n: number) => (n === 1 ? "1 tag" : `${n} tags`),
+    backToTags: "Back to Tags",
+    colName: "Name",
+    colFiles: "Files",
+    colCollections: "Collections",
+    colActions: "Actions",
     back: "Back to Collections",
-    manage: "Manage tags",
-    noTags: "No tags yet. Add tags to files in a collection.",
+    noTags: "No tags yet. Open a file and choose Edit Tags… from its ⋯ menu, or select files in a collection and choose Tags.",
     counts: (files: number, collections: number) =>
       `${files} ${files === 1 ? "file" : "files"} · ${collections} ${collections === 1 ? "collection" : "collections"}`,
     noFiles: (name: string) => `No files carry “${name}”.`,
@@ -1105,6 +1124,7 @@ export const en = {
         ? "The file carrying this tag will no longer have it."
         : `The ${files} files carrying this tag will no longer have it.`,
     editTitle: (count: number) => (count === 1 ? "Edit tags for 1 file" : `Edit tags for ${count} files`),
+    editTags: "Edit Tags…",
     addTag: "Add a tag",
     add: "Add",
     favorite: "Favorite",
@@ -1124,7 +1144,7 @@ export const en = {
     badge: "Filter",
     from: "From",
     folder: (folder: string) => `Folder: ${folder}`,
-    tag: (tag: string) => `Tag: #${tag}`,
+    tag: (tag: string) => `Tag: ${tag}`,
     favorites: "Favorites",
     saveAs: "Save as Collection…",
     saveTitle: "Save as Collection",
@@ -1608,8 +1628,7 @@ export const en = {
     lendEnded: (from: string) => `${from}'s invite to use their computer has ended`,
     acceptedCompute: (name: string) => `You can use ${name}'s computer.`,
     compute: "Compute",
-    computeFootnote:
-      "Lending lets the people you pick run Oikome's own computations here. It doesn't let them see your collections.",
+    computeFootnote: "The people you pick can run Oikome's computations here, without seeing your collections.",
     lendRow: "Lend this computer",
     lendTitle: "Lend This Computer",
     lendSwitch: "Lend this computer",
@@ -1687,8 +1706,7 @@ export const en = {
     idRequired: "Paste their ID.",
     sharesCount: (n: number) => (n === 1 ? "You share 1 collection" : `You share ${n} collections`),
     noShares: "Nothing shared",
-    contactsFootnote:
-      "Contact names are stored only on this computer. The other person never sees them.",
+    contactsFootnote: "Contact names stay on this computer; the other person never sees them.",
     yourId: "Your ID",
     yourIdBody: "Give it to people who want to share with you.",
     // Contact groups (#38).
@@ -1774,7 +1792,7 @@ export const en = {
   activity: {
     /** A line of Activity without who did it, for a table that names them apart: "read lisbon-photos". */
     withoutWho: (line: string, who: string) => (line.startsWith(`${who} `) ? line.slice(who.length + 1) : line),
-    lede: "Every time someone or something read your data. Kept only on this computer.",
+    lede: "Every time someone or something read your data. Kept on this computer for 90 days.",
     colWhen: "When",
     colWhat: "What",
     colWho: "Who",
@@ -1832,9 +1850,7 @@ export const en = {
     refused: "Refused",
     empty: "No one has asked for your data yet.",
     emptyTitle: "No Activity Yet",
-    emptyBody:
-      "When someone reads a collection you share, or is turned away, it shows here. Activity is kept only on this computer, for 90 days.",
-    footnote: "Activity is kept only on this computer, for 90 days.",
+    emptyBody: "When someone reads a collection you share, or is turned away, it shows here.",
     more: "Show More",
     read: (who: string, what: string) => `${who} read ${what}`,
     searched: (who: string, what: string, q: string) => `${who} searched ${what} for “${q}”`,
@@ -1971,8 +1987,7 @@ export const en = {
     thisComputer: "Local",
     xmpTitle: "RAW XMP sidecars",
     xmpWrite: "Write tags to XMP sidecars beside RAW files",
-    xmpHelp:
-      "Lightroom reads keywords from these sidecars. The RAW file never changes. Tags on other files stay in Oikome.",
+    xmpHelp: "Lightroom reads keywords from these sidecars; the RAW file itself never changes.",
     storageCount: (n: number) => (n === 1 ? "1 collection" : `${n} collections`),
     storageKind: { disk: "Local", webdav: "NAS", folder: "Folder", drive: "Cloud drive", s3: "RustFS", gdrive: "Google Drive", dropbox: "Dropbox" },
     encrypted: "Encrypted",
@@ -2003,7 +2018,7 @@ export const en = {
     helpContactsBody:
       "When this computer can be reached directly, contacts who can't reach each other meet here first. Only a few kilobytes pass through, never their data.",
     networkFootnote:
-      "Oikome asks your router to open one port for itself. Its own pages and your MCP clients stay on this computer.",
+      "Oikome asks your router to open one port for itself; its own pages and your MCP clients stay on this computer.",
     desktopTitle: "Desktop App",
     /** Settings in the Mac app. */
     desktopBody: "These choices apply to this Mac.",

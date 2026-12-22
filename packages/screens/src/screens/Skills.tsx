@@ -168,7 +168,7 @@ function Yours() {
       <Group
         title={s.yours}
         action={skills.data ? <span className="screen-group-count">{list.length}</span> : undefined}
-        footnote={s.footnote}
+        footnote={list.length > 0 ? s.footnote : s.footnoteEmpty}
       >
         {skills.data && list.length === 0 && <Row title={s.none} muted />}
         {list.map((skill) => (

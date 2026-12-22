@@ -33,7 +33,6 @@ import { ScreenHeader } from "../parts";
 import { Link, navigate } from "../router";
 import { strings } from "../strings";
 import { AddFiles } from "../import";
-import { tagsPath } from "../tags";
 import { filterPath, filterSummary } from "../filters";
 
 const s = strings.collections;
@@ -61,7 +60,6 @@ export function Collections({ startCreating = false }: { startCreating?: boolean
   const spaces = useLoad(() => client.listSpaces(), []);
   const shares = useLoad(() => client.listShares(), []);
   const storages = useLoad(() => client.listStorages(), []);
-  const tags = useLoad(() => client.listTags(), []);
   const filters = useLoad(() => client.listFilters(), []);
   const [creating, setCreating] = useState(startCreating);
   const [importing, setImporting] = useState(false);
@@ -254,29 +252,6 @@ export function Collections({ startCreating = false }: { startCreating?: boolean
             </div>
           ))}
         </div>
-      )}
-      {tags.error && <ErrorText>{tags.error}</ErrorText>}
-      {/* Tags are one entry, opening the list of every tag, once a tag exists. */}
-      {tags.data && tags.data.length > 0 && (
-        <section className="screen-section" aria-label={strings.tags.title}>
-          <div className="screen-covers">
-            <Link to={tagsPath()} className="screen-cover screen-tag-cover">
-              <span className="screen-cover__frame">
-                <span className="screen-cover__art screen-cover__art--plain">
-                  <Icon name="tag" />
-                </span>
-              </span>
-              <span className="screen-cover__caption">
-                <span className="screen-cover__line">
-                  <span className="screen-cover__name">
-                    <span className="screen-cover__title">{strings.tags.title}</span>
-                  </span>
-                </span>
-                <span className="screen-cover__meta">{strings.tags.count(tags.data.length)}</span>
-              </span>
-            </Link>
-          </div>
-        </section>
       )}
       {filters.error && <ErrorText>{filters.error}</ErrorText>}
       {filters.data && filters.data.length > 0 && (

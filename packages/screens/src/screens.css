@@ -1745,11 +1745,9 @@
 .screen-section__head .screen-section__title {
   margin: 0;
 }
-.screen-tag-cover .screen-cover__art,
 .screen-filter-cover .screen-cover__art {
   background: var(--sunk);
 }
-.screen-tag-cover .screen-cover__art .oik-icon,
 .screen-filter-cover .screen-cover__art .oik-icon {
   width: 46px;
   height: 46px;

@@ -20,7 +20,7 @@ import { columnLabel } from "./format";
 import { itemPath } from "./item";
 import { navigate, plainClick } from "./router";
 import { strings } from "./strings";
-import { tagPath } from "./tags";
+import { tagPath, tagsPath } from "./tags";
 import { applyTheme } from "./theme";
 import type { SettingsSection } from "./screens/Settings";
 
@@ -260,6 +260,7 @@ export function Palette({ onClose, scope }: { onClose: () => void; scope?: strin
     out.push(
       { key: "g:home", group: s.pages, icon: "home", title: strings.nav.home, run: go("/") },
       { key: "g:collections", group: s.pages, icon: "collection", title: strings.nav.collections, run: go("/collections") },
+      { key: "g:tags", group: s.pages, icon: "tag", title: strings.tags.title, words: "labels keywords", run: go(tagsPath()) },
     );
     if (capabilities.readOnly) {
       out.push({ key: "g:phone", group: s.pages, icon: "computer", title: strings.mobile.thisPhone, run: go("/this-phone") });

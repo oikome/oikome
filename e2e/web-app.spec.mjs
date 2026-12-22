@@ -881,12 +881,16 @@ test("files carry tags and favorites, gather on tag pages, and filters use both"
   await expect(page.locator("a.screen-ftile", { hasText: "2 Your files.md" })).toHaveCount(0);
   await page.locator(".screen-folder-bar").getByRole("button", { name: "Clear filters" }).click();
 
-  // Tags are one entry on Collections, opening the list of every tag.
+  // Collections shows no tags; the list of every tag is a page ⌘K opens.
   await page.goto(`${base}/collections`);
-  const tagsEntry = page.locator("a.screen-tag-cover");
-  await expect(tagsEntry).toHaveCount(1);
-  await expect(tagsEntry).toContainText("1 tag");
-  await tagsEntry.click();
+  await expect(page.getByRole("heading", { name: "Collections", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Tags" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Trip", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Search everything/ })).toBeVisible();
+  await page.keyboard.press("Meta+k");
+  const palette = page.getByRole("dialog", { name: "Search" });
+  await palette.getByRole("combobox", { name: "Search" }).fill("tags");
+  await palette.getByRole("group", { name: "Pages" }).getByRole("option", { name: /^Tags\b/ }).click();
   await expect(page).toHaveURL(/\/collections\/tags\/$/);
   await expect(page.getByRole("heading", { name: "Tags", exact: true })).toBeVisible();
   const tagRow = page.locator("tr", { has: page.getByRole("link", { name: "Trip", exact: true }) });
@@ -921,12 +925,8 @@ test("files carry tags and favorites, gather on tag pages, and filters use both"
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("dialog", { name: /Delete “Trip”/ }).getByRole("button", { name: "Delete" }).click();
   await expect(tagRow).toHaveCount(0);
-  // With none left, the list says where tags are added, and Collections
-  // has no Tags entry.
+  // With none left, the list says where tags are added.
   await expect(page.getByText("Open a file and choose Edit Tags… from its ⋯ menu", { exact: false })).toBeVisible();
-  await page.goto(`${base}/collections`);
-  await expect(page.getByRole("heading", { name: "Collections", exact: true })).toBeVisible();
-  await expect(page.locator("a.screen-tag-cover")).toHaveCount(0);
 });
 
 test("a file card keeps its tags on one line and names the rest behind +N", async () => {

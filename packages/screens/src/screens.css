@@ -4232,26 +4232,10 @@ a.screen-list__row:hover .screen-list__thumb {
   margin-top: var(--space-4);
   overflow: auto;
 }
-.screen-tag-manage {
-  display: grid;
-  gap: var(--space-2);
-}
-.screen-tag-manage__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.screen-tag-manage__name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-weight: 600;
-}
-.screen-tag-manage__count {
-  display: block;
-  color: var(--ink3);
-  font: var(--text-meta);
-  font-weight: 400;
+.screen-tags-actions {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
 }
 .screen-tag-filter {
   display: grid;

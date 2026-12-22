@@ -1111,8 +1111,14 @@ export const ru: Strings = {
 
   tags: {
     title: "Теги",
+    count: (n: number) =>
+      `${n} ${n % 10 === 1 && n % 100 !== 11 ? "тег" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "тега" : "тегов"}`,
+    backToTags: "Назад к тегам",
+    colName: "Название",
+    colFiles: "Файлы",
+    colCollections: "Коллекции",
+    colActions: "Действия",
     back: "Назад к коллекциям",
-    manage: "Управление тегами",
     noTags: "Тегов пока нет. Откройте файл и выберите «Изменить теги…» в меню ⋯ или выберите файлы в коллекции и нажмите «Теги».",
     counts: (files: number, collections: number) =>
       `${files} ${files === 1 ? "файл" : files >= 2 && files <= 4 ? "файла" : "файлов"} · ${collections} ${
@@ -1148,7 +1154,7 @@ export const ru: Strings = {
     badge: "Фильтр",
     from: "Из",
     folder: (folder: string) => `Папка: ${folder}`,
-    tag: (tag: string) => `Тег: #${tag}`,
+    tag: (tag: string) => `Тег: ${tag}`,
     favorites: "Избранное",
     saveAs: "Сохранить как коллекцию…",
     saveTitle: "Сохранить как коллекцию",

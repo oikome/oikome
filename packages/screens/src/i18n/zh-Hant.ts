@@ -1053,8 +1053,13 @@ export const zhHant: Strings = {
 
   tags: {
     title: "標籤",
+    count: (n: number) => `${n} 個標籤`,
+    backToTags: "返回標籤",
+    colName: "名稱",
+    colFiles: "檔案",
+    colCollections: "資料庫",
+    colActions: "操作",
     back: "返回集合",
-    manage: "管理標籤",
     noTags: "還沒有標籤。開啟檔案後在 ⋯ 選單中選擇「編輯標籤…」，或在集合中選取檔案後選擇「標籤」。",
     counts: (files: number, collections: number) => `${files} 個檔案 · ${collections} 個集合`,
     noFiles: (name: string) => `沒有檔案帶有「${name}」。`,
@@ -1086,7 +1091,7 @@ export const zhHant: Strings = {
     badge: "篩選器",
     from: "來自",
     folder: (folder: string) => `資料夾：${folder}`,
-    tag: (tag: string) => `標籤：#${tag}`,
+    tag: (tag: string) => `標籤：${tag}`,
     favorites: "最愛",
     saveAs: "另存為集合…",
     saveTitle: "另存為集合",

@@ -799,7 +799,7 @@ function View({
               {tags.length > 0 && (
                 <span className="screen-tags">
                   {tags.map((tag) => (
-                    <Tag key={tag}>#{tag}</Tag>
+                    <Tag key={tag}>{tag}</Tag>
                   ))}
                 </span>
               )}
@@ -1211,7 +1211,7 @@ function FolderContents({
               filterTags.map((name) => (
                 <Checkbox
                   key={name}
-                  label={`#${name}`}
+                  label={name}
                   checked={draftTags.includes(name)}
                   onChange={(checked) =>
                     setDraftTags((current) =>

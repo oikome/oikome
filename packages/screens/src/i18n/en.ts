@@ -1102,8 +1102,13 @@ export const en = {
 
   tags: {
     title: "Tags",
+    count: (n: number) => (n === 1 ? "1 tag" : `${n} tags`),
+    backToTags: "Back to Tags",
+    colName: "Name",
+    colFiles: "Files",
+    colCollections: "Collections",
+    colActions: "Actions",
     back: "Back to Collections",
-    manage: "Manage tags",
     noTags: "No tags yet. Open a file and choose Edit Tags… from its ⋯ menu, or select files in a collection and choose Tags.",
     counts: (files: number, collections: number) =>
       `${files} ${files === 1 ? "file" : "files"} · ${collections} ${collections === 1 ? "collection" : "collections"}`,
@@ -1139,7 +1144,7 @@ export const en = {
     badge: "Filter",
     from: "From",
     folder: (folder: string) => `Folder: ${folder}`,
-    tag: (tag: string) => `Tag: #${tag}`,
+    tag: (tag: string) => `Tag: ${tag}`,
     favorites: "Favorites",
     saveAs: "Save as Collection…",
     saveTitle: "Save as Collection",

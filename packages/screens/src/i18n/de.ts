@@ -1089,8 +1089,13 @@ export const de: Strings = {
 
   tags: {
     title: "Tags",
+    count: (n: number) => (n === 1 ? "1 Tag" : `${n} Tags`),
+    backToTags: "Zurück zu den Tags",
+    colName: "Name",
+    colFiles: "Dateien",
+    colCollections: "Sammlungen",
+    colActions: "Aktionen",
     back: "Zurück zu den Sammlungen",
-    manage: "Tags verwalten",
     noTags: "Noch keine Tags. Öffnen Sie eine Datei und wählen Sie im Menü ⋯ „Tags bearbeiten …“, oder wählen Sie Dateien in einer Sammlung aus und dann „Tags“.",
     counts: (files: number, collections: number) =>
       `${files} ${files === 1 ? "Datei" : "Dateien"} · ${collections} ${collections === 1 ? "Sammlung" : "Sammlungen"}`,
@@ -1128,7 +1133,7 @@ export const de: Strings = {
     badge: "Filter",
     from: "Aus",
     folder: (folder: string) => `Ordner: ${folder}`,
-    tag: (tag: string) => `Tag: #${tag}`,
+    tag: (tag: string) => `Tag: ${tag}`,
     favorites: "Favoriten",
     saveAs: "Als Sammlung speichern…",
     saveTitle: "Als Sammlung speichern",

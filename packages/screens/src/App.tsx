@@ -39,6 +39,7 @@ import { Collection } from "./screens/Collection";
 import { Collections } from "./screens/Collections";
 import { FilterPage } from "./screens/FilterPage";
 import { TagPage } from "./screens/TagPage";
+import { TagsPage } from "./screens/TagsPage";
 import { Home } from "./screens/Home";
 import { Onboarding } from "./screens/Onboarding";
 import { Settings } from "./screens/Settings";
@@ -198,6 +199,8 @@ function Root({ phone }: { phone?: PhonePlatform }) {
     screen = <Home info={info} onInfo={setInfo} />;
   } else if (path === "/collections") {
     screen = <Collections startCreating={query.get("new") === "1"} />;
+  } else if (tagName === "") {
+    screen = <TagsPage />;
   } else if (tagName !== undefined) {
     screen = <TagPage key={tagName} name={tagName} />;
   } else if (filterName !== undefined) {

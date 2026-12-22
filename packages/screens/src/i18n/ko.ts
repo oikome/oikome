@@ -1088,8 +1088,13 @@ export const ko: Strings = {
 
   tags: {
     title: "태그",
+    count: (n: number) => `태그 ${n}개`,
+    backToTags: "태그로 돌아가기",
+    colName: "이름",
+    colFiles: "파일",
+    colCollections: "컬렉션",
+    colActions: "작업",
     back: "컬렉션으로 돌아가기",
-    manage: "태그 관리",
     noTags: "아직 태그가 없습니다. 파일을 열고 ⋯ 메뉴에서 태그 편집…을 선택하거나, 컬렉션에서 파일을 선택한 뒤 태그를 선택하세요.",
     counts: (files: number, collections: number) => `파일 ${files}개 · 컬렉션 ${collections}개`,
     noFiles: (name: string) => `“${name}” 태그가 붙은 파일이 없습니다.`,
@@ -1122,7 +1127,7 @@ export const ko: Strings = {
     badge: "필터",
     from: "출처",
     folder: (folder: string) => `폴더: ${folder}`,
-    tag: (tag: string) => `태그: #${tag}`,
+    tag: (tag: string) => `태그: ${tag}`,
     favorites: "즐겨찾기",
     saveAs: "컬렉션으로 저장…",
     saveTitle: "컬렉션으로 저장",

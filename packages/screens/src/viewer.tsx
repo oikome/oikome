@@ -286,7 +286,7 @@ export function FileView({
           <span className="screen-tags screen-fileview__tags">
             {file.tags.map((tag) => (
               <Link key={tag} to={tagPath(tag)} className="oik-tag">
-                #{tag}
+                {tag}
               </Link>
             ))}
             {!capabilities.readOnly && (
@@ -517,7 +517,7 @@ export function FileView({
                       {tags.length > 0 && (
                         <div className="screen-tags">
                           {tags.map((tag) => (
-                            <Tag key={tag}>#{tag}</Tag>
+                            <Tag key={tag}>{tag}</Tag>
                           ))}
                         </div>
                       )}

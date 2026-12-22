@@ -19,7 +19,7 @@ export const enGB: Strings = overlay(en, {
     badge: "Filter",
     from: "From",
     folder: (folder: string) => `Folder: ${folder}`,
-    tag: (tag: string) => `Tag: #${tag}`,
+    tag: (tag: string) => `Tag: ${tag}`,
     favorites: "Favourites",
     saveAs: "Save as Collection…",
     saveTitle: "Save as Collection",

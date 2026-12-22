@@ -1064,8 +1064,13 @@ export const ja: Strings = {
 
   tags: {
     title: "タグ",
+    count: (n: number) => `${n} 件のタグ`,
+    backToTags: "タグに戻る",
+    colName: "名前",
+    colFiles: "ファイル",
+    colCollections: "コレクション",
+    colActions: "操作",
     back: "コレクションに戻る",
-    manage: "タグを管理",
     noTags: "タグはまだありません。ファイルを開いて ⋯ メニューから「タグを編集…」を選ぶか、コレクションでファイルを選択して「タグ」を選んでください。",
     counts: (files: number, collections: number) => `${files} 件のファイル · ${collections} 件のコレクション`,
     noFiles: (name: string) => `「${name}」の付いたファイルはありません。`,
@@ -1098,7 +1103,7 @@ export const ja: Strings = {
     badge: "フィルター",
     from: "取得元",
     folder: (folder: string) => `フォルダー: ${folder}`,
-    tag: (tag: string) => `タグ: #${tag}`,
+    tag: (tag: string) => `タグ: ${tag}`,
     favorites: "お気に入り",
     saveAs: "コレクションとして保存…",
     saveTitle: "コレクションとして保存",

@@ -1058,8 +1058,13 @@ export const zhHans: Strings = {
 
   tags: {
     title: "标签",
+    count: (n: number) => `${n} 个标签`,
+    backToTags: "返回标签",
+    colName: "名称",
+    colFiles: "文件",
+    colCollections: "资料库",
+    colActions: "操作",
     back: "返回集合",
-    manage: "管理标签",
     noTags: "还没有标签。打开文件后在 ⋯ 菜单中选择「编辑标签…」，或在集合中选中文件后选择「标签」。",
     counts: (files: number, collections: number) => `${files} 个文件 · ${collections} 个集合`,
     noFiles: (name: string) => `没有文件带有“${name}”。`,
@@ -1091,7 +1096,7 @@ export const zhHans: Strings = {
     badge: "筛选器",
     from: "来自",
     folder: (folder: string) => `文件夹：${folder}`,
-    tag: (tag: string) => `标签：#${tag}`,
+    tag: (tag: string) => `标签：${tag}`,
     favorites: "收藏",
     saveAs: "另存为集合…",
     saveTitle: "另存为集合",

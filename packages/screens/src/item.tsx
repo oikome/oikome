@@ -250,7 +250,7 @@ export function ItemDialog({
             {tags.length > 0 && (
               <div className="screen-tags">
                 {tags.map((tag) => (
-                  <Tag key={tag}>#{tag}</Tag>
+                  <Tag key={tag}>{tag}</Tag>
                 ))}
               </div>
             )}

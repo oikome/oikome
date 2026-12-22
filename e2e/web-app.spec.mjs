@@ -858,7 +858,8 @@ test("files carry tags and favorites, gather on tag pages, and filters use both"
   await expect(editor.getByRole("checkbox", { name: "Trip" })).toBeChecked();
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toHaveCount(0);
-  await expect(welcome).toContainText("#Trip");
+  // Shown by name, without a leading #.
+  await expect(welcome.locator(".oik-tag")).toHaveText(["Trip"]);
 
   await selection.getByRole("button", { name: "Favorite", exact: true }).click();
   await expect(welcome.locator(".screen-favorite--on")).toBeVisible();
@@ -874,24 +875,32 @@ test("files carry tags and favorites, gather on tag pages, and filters use both"
 
   await page.locator(".screen-folder-bar").getByRole("button", { name: "Filter", exact: true }).click();
   filter = page.getByRole("dialog", { name: "Filter files" });
-  await filter.getByRole("checkbox", { name: "#Trip" }).check();
+  await filter.getByRole("checkbox", { name: "Trip", exact: true }).check();
   await filter.getByRole("button", { name: "Done" }).click();
   await expect(welcome).toBeVisible();
   await expect(page.locator("a.screen-ftile", { hasText: "2 Your files.md" })).toHaveCount(0);
   await page.locator(".screen-folder-bar").getByRole("button", { name: "Clear filters" }).click();
 
+  // Tags are one entry on Collections, opening the list of every tag.
   await page.goto(`${base}/collections`);
+  const tagsEntry = page.locator("a.screen-tag-cover");
+  await expect(tagsEntry).toHaveCount(1);
+  await expect(tagsEntry).toContainText("1 tag");
+  await tagsEntry.click();
+  await expect(page).toHaveURL(/\/collections\/tags\/$/);
   await expect(page.getByRole("heading", { name: "Tags", exact: true })).toBeVisible();
-  const tagCard = page.locator("a.screen-cover", { hasText: "#Trip" });
-  await expect(tagCard).toContainText("1 file · 1 collection");
-  await tagCard.click();
+  const tagRow = page.locator("tr", { has: page.getByRole("link", { name: "Trip", exact: true }) });
+  await expect(tagRow.locator("td.oik-num")).toHaveText(["1", "1"]);
+  await tagRow.getByRole("link", { name: "Trip", exact: true }).click();
   await expect(page).toHaveURL(/\/collections\/tags\/Trip$/);
-  await expect(page.getByRole("heading", { name: "#Trip" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trip", exact: true })).toBeVisible();
+  // The trail above names the list it was opened from.
+  await expect(page.locator(".screen-crumb .screen-back")).toHaveText("Tags");
   await page.locator("a.screen-ftile", { hasText: "1 Welcome.md" }).click();
 
   const viewer = page.getByRole("dialog", { name: "1 Welcome.md" });
   await viewer.getByRole("button", { name: "Info" }).click();
-  await expect(viewer.getByRole("link", { name: "#Trip" })).toBeVisible();
+  await expect(viewer.getByRole("link", { name: "Trip", exact: true })).toBeVisible();
   // Its tags are edited from the file's own menu too, as in Finder.
   await viewer.getByRole("button", { name: "More actions for 1 Welcome.md" }).click();
   await page.getByRole("menuitem", { name: "Edit Tags…" }).click();
@@ -905,22 +914,24 @@ test("files carry tags and favorites, gather on tag pages, and filters use both"
   await expect(viewer.locator(".screen-fileview__tools .oik-icon-button:not(.oik-icon-button--filled)")).toHaveCount(0);
   await viewer.getByRole("button", { name: "Close" }).click();
 
-  await page.goto(`${base}/collections`);
-  await page.getByRole("button", { name: "Manage tags" }).click();
-  const manage = page.getByRole("dialog", { name: "Manage tags" });
-  const row = manage.locator(".screen-tag-manage__row", { hasText: "#Trip" });
-  await row.getByRole("button", { name: "Delete" }).click();
+  // Back to the list, where each tag is renamed or deleted from its row.
+  await page.getByRole("link", { name: "Back to Tags" }).click();
+  await expect(page).toHaveURL(/\/collections\/tags\/$/);
+  await tagRow.getByRole("button", { name: "More actions for Trip" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("dialog", { name: /Delete “Trip”/ }).getByRole("button", { name: "Delete" }).click();
-  await expect(manage.locator(".screen-tag-manage__row", { hasText: "#Trip" })).toHaveCount(0);
-  await manage.getByRole("button", { name: "Done" }).click();
-  await expect(page.locator("a.screen-cover", { hasText: "#Trip" })).toHaveCount(0);
-  // With none left, Tags says where they are added.
+  await expect(tagRow).toHaveCount(0);
+  // With none left, the list says where tags are added, and Collections
+  // has no Tags entry.
   await expect(page.getByText("Open a file and choose Edit Tags… from its ⋯ menu", { exact: false })).toBeVisible();
+  await page.goto(`${base}/collections`);
+  await expect(page.getByRole("heading", { name: "Collections", exact: true })).toBeVisible();
+  await expect(page.locator("a.screen-tag-cover")).toHaveCount(0);
 });
 
 test("a file card keeps its tags on one line and names the rest behind +N", async () => {
   const name = "5 Share with people and agents.md";
-  const tags = ["agents", "how-to", "privacy", "sharing"];
+  const tags = ["agents", "contacts", "how-to", "privacy", "public-links", "sharing"];
   await api("edit_tags", { space: "getting-started", paths: [name], add: tags, remove: [] });
   await api("set_favorite", { space: "getting-started", paths: [name], favorite: true });
   await page.goto(`${base}/collections/getting-started`);
@@ -931,7 +942,7 @@ test("a file card keeps its tags on one line and names the rest behind +N", asyn
     await expect(more).toBeVisible();
     const extra = Number((await more.innerText()).slice(1));
     expect(extra).toBeGreaterThan(0);
-    expect((await more.getAttribute("title")).split(" ")).toHaveLength(extra);
+    expect((await more.getAttribute("title")).split(", ")).toHaveLength(extra);
 
     const tops = await row
       .locator(".oik-tag")
@@ -1021,7 +1032,7 @@ test("a photo opens large and the arrow keys move through every file; a note ope
   await card.click();
   const note = page.getByRole("dialog", { name: "10 Tram.md" });
   await expect(note).toContainText("Took the 28 up to Graça, then walked down.");
-  await expect(note.locator(".oik-tag")).toHaveText(["#lisbon", "#trams"]);
+  await expect(note.locator(".oik-tag")).toHaveText(["lisbon", "trams"]);
   await expect(note).toContainText(/\d+ of 7/);
   await note.getByRole("button", { name: "Close" }).click();
   await expect(page).toHaveURL(/\/collections\/getting-started$/);
@@ -1715,7 +1726,7 @@ test("an allowed agent organizes files, shows one Activity line, and its run is 
   expect(saved.body.result.structuredContent.saved.name).toBe("Agent picks");
 
   await page.goto(`${base}/collections/getting-started`);
-  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).toContainText("#agent-pick");
+  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).toContainText("agent-pick");
 
   await page.goto(`${base}/activity`);
   await page.getByRole("radio", { name: "Agents" }).click();
@@ -1730,7 +1741,7 @@ test("an allowed agent organizes files, shows one Activity line, and its run is 
   await expect(page.locator(".oik-toasts")).toContainText("Undone:");
 
   await page.goto(`${base}/collections/getting-started`);
-  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).not.toContainText("#agent-pick");
+  await expect(page.locator("a.screen-ftile", { hasText: "1 Welcome.md" })).not.toContainText("agent-pick");
   await page.goto(`${base}/collections`);
   await expect(page.locator("a.screen-cover", { hasText: "Agent picks" })).toHaveCount(0);
   await api("remove_assistant", { id: connected.assistant.id });
@@ -4279,7 +4290,7 @@ test("saved filters follow changing tags or keep only the files they were saved 
   const applyFilter = async () => {
     await page.locator(".screen-folder-bar").getByRole("button", { name: "Filter", exact: true }).click();
     const filter = page.getByRole("dialog", { name: "Filter files" });
-    await filter.getByRole("checkbox", { name: `#${tag}` }).check();
+    await filter.getByRole("checkbox", { name: tag, exact: true }).check();
     await filter.getByRole("checkbox", { name: "Favorites only" }).check();
     await filter.getByRole("button", { name: "Done" }).click();
   };
@@ -4309,7 +4320,7 @@ test("saved filters follow changing tags or keep only the files they were saved 
     await expect(welcome).toBeVisible();
     await expect(other).toHaveCount(0);
     await expect(page.locator(".screen-lede")).toContainText(
-      "From getting-started · Tag: #cover-story · Favorites · Keep Updated",
+      "From getting-started · Tag: cover-story · Favorites · Keep Updated",
     );
     await page.reload();
     await expect(page.getByRole("heading", { name: keep, level: 1 })).toBeVisible();
@@ -4319,7 +4330,7 @@ test("saved filters follow changing tags or keep only the files they were saved 
     let card = cardFor(keep);
     await expect(card).toContainText("Filter");
     await expect(card).toContainText("1 file");
-    await expect(card).toContainText("From getting-started · Tag: #cover-story · Favorites · Keep Updated");
+    await expect(card).toContainText("From getting-started · Tag: cover-story · Favorites · Keep Updated");
     await card.click();
     await expect(page.getByRole("heading", { name: keep, level: 1 })).toBeVisible();
 
@@ -4355,17 +4366,17 @@ test("saved filters follow changing tags or keep only the files they were saved 
     const edit = page.getByRole("dialog", { name: "Edit conditions" });
     await expect(edit.getByLabel("Collection name")).toHaveValue(keep);
     await expect(edit.getByLabel("Collection name")).toHaveAttribute("readonly", "");
-    await expect(edit.getByRole("checkbox", { name: `#${tag}` })).toBeChecked();
+    await expect(edit.getByRole("checkbox", { name: tag, exact: true })).toBeChecked();
     await expect(edit.getByRole("checkbox", { name: "Favorites only" })).toBeChecked();
     await expect(edit.getByRole("radio", { name: /Keep Updated/ })).toBeChecked();
-    await edit.getByRole("checkbox", { name: `#${tag}` }).uncheck();
+    await edit.getByRole("checkbox", { name: tag, exact: true }).uncheck();
     await edit.getByLabel("Add a tag").fill("edited-story");
     await edit.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(edit.getByRole("checkbox", { name: "#edited-story" })).toBeChecked();
+    await expect(edit.getByRole("checkbox", { name: "edited-story", exact: true })).toBeChecked();
     await edit.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("No files match this filter.")).toBeVisible();
     await expect(page.locator(".screen-lede")).toContainText(
-      "From getting-started · Tag: #edited-story · Favorites · Keep Updated",
+      "From getting-started · Tag: edited-story · Favorites · Keep Updated",
     );
     await api("edit_tags", {
       space: "getting-started",
@@ -4388,7 +4399,7 @@ test("saved filters follow changing tags or keep only the files they were saved 
     const fixedEdit = page.getByRole("dialog", { name: "Edit conditions" });
     await expect(fixedEdit.getByRole("radio", { name: /Only These Files/ })).toBeChecked();
     await expect(fixedEdit).toContainText("This collection keeps its existing files, unchanged.");
-    await fixedEdit.getByRole("checkbox", { name: `#${tag}` }).uncheck();
+    await fixedEdit.getByRole("checkbox", { name: tag, exact: true }).uncheck();
     await fixedEdit.getByRole("checkbox", { name: "Favorites only" }).uncheck();
     await fixedEdit.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("heading", { name: fixed, level: 1 })).toBeVisible();

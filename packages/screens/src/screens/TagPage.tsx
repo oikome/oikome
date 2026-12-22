@@ -12,7 +12,7 @@ import { itemPath } from "../item";
 import { Link, navigate, plainClick } from "../router";
 import { strings } from "../strings";
 import { DeleteTagDialog, RenameTagDialog } from "../tag-dialogs";
-import { FavoriteMark, TagChips, tagPath } from "../tags";
+import { FavoriteMark, TagChips, tagPath, tagsPath } from "../tags";
 import { FileView } from "../viewer";
 import { ScreenHeader } from "../parts";
 
@@ -46,12 +46,12 @@ export function TagPage({ name }: { name: string }) {
   if (page.error) {
     return (
       <>
-        <Link to="/collections" className="screen-home-back">
+        <Link to={tagsPath()} className="screen-home-back">
           <Icon name="back" />
-          <span>{s.back}</span>
+          <span>{s.backToTags}</span>
         </Link>
         <Card>
-          <EmptyState title={page.error} action={<Link to="/collections">{strings.nav.collections}</Link>} />
+          <EmptyState title={page.error} action={<Link to={tagsPath()}>{s.title}</Link>} />
         </Card>
       </>
     );
@@ -60,19 +60,19 @@ export function TagPage({ name }: { name: string }) {
 
   return (
     <>
-      <Link to="/collections" className="screen-home-back">
+      <Link to={tagsPath()} className="screen-home-back">
         <Icon name="back" />
-        <span>{s.back}</span>
+        <span>{s.backToTags}</span>
       </Link>
       <ScreenHeader
-        title={<span translate="no">#{page.data.tag.name}</span>}
+        title={<span translate="no">{page.data.tag.name}</span>}
         label={s.title}
         labelAsIs
         lede={s.counts(page.data.tag.files, page.data.tag.collections)}
       >
         {tag && !capabilities.readOnly && (
           <Menu
-            label={strings.common.moreActions(`#${tag.name}`)}
+            label={strings.common.moreActions(tag.name)}
             items={[
               { label: s.rename, onSelect: () => setRenaming(tag) },
               { label: s.delete, destructive: true, onSelect: () => setDeleting(tag) },
@@ -125,7 +125,7 @@ export function TagPage({ name }: { name: string }) {
           space={current.space}
           path={current.file.path}
           file={current.file}
-          facts={{ cameFrom: <span translate="no">#{name}</span> }}
+          facts={{ cameFrom: <span translate="no">{name}</span> }}
           placeLabel=""
           local={false}
           nav={nav}
@@ -151,7 +151,7 @@ export function TagPage({ name }: { name: string }) {
         <DeleteTagDialog
           tag={deleting}
           onClose={() => setDeleting(undefined)}
-          onDone={() => navigate("/collections", { replace: true })}
+          onDone={() => navigate(tagsPath(), { replace: true })}
         />
       )}
     </>

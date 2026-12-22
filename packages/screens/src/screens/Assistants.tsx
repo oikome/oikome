@@ -28,7 +28,7 @@ import {
   useToast,
 } from "@oikome/ui";
 import { OikomeError } from "@oikome/client";
-import type { Assistant, AssistantConnected, McpClientCapability, SpaceSummary } from "@oikome/client";
+import type { Assistant, AssistantApp, AssistantConnected, McpClientCapability, SpaceSummary } from "@oikome/client";
 import { errorMessage, useAction, useClient, useLoad } from "../data";
 import { inLanguage } from "../plugins";
 import { ago, calendarDate } from "../format";
@@ -51,6 +51,18 @@ interface ClientChoice {
   capability: McpClientCapability;
 }
 
+/** The client choice of agents connected before clients came from plugins. */
+const LEGACY_CLIENTS: Partial<Record<AssistantApp, string>> = {
+  claude_code: "claude-code:claude-code-cli",
+  kimi_code: "kimi-code:kimi-code-cli",
+  codex: "codex:codex-cli",
+};
+
+function choiceOf(clients: ClientChoice[], a: Assistant): ClientChoice | undefined {
+  const key = a.plugin && a.client ? `${a.plugin}:${a.client}` : LEGACY_CLIENTS[a.app];
+  return clients.find((choice) => choice.key === key);
+}
+
 function metaOf(a: Assistant): string {
   if (a.endedAtMs != null) return s.ended(calendarDate(a.endedAtMs));
   return [s.reads(a.collections), a.lastUsedMs != null ? s.lastUsed(ago(a.lastUsedMs)) : s.notYet].join(" · ");
@@ -58,7 +70,9 @@ function metaOf(a: Assistant): string {
 
 function StatusOf({ a }: { a: Assistant }) {
   if (a.endedAtMs != null) return <Status kind="off">{s.statusEnded}</Status>;
-  const recent = a.lastUsedMs != null && Date.now() - a.lastUsedMs < RECENT_MS;
+  // Until it first reaches the data center with its key, it waits.
+  if (a.lastUsedMs == null) return <Status kind="run">{s.statusWaiting}</Status>;
+  const recent = Date.now() - a.lastUsedMs < RECENT_MS;
   return <Status kind={recent ? "ok" : "idle"}>{recent ? s.statusConnected : s.statusIdle}</Status>;
 }
 
@@ -70,6 +84,7 @@ export function Assistants({ startConnecting = false }: { startConnecting?: bool
   const plugins = useLoad(async () => (await client.listPlugins()).map(inLanguage), []);
   const [connecting, setConnecting] = useState(startConnecting);
   const [editing, setEditing] = useState<Assistant>();
+  const [renewed, setRenewed] = useState<AssistantConnected>();
   const [removing, setRemoving] = useState<Assistant>();
   const [picked, setPicked] = useState<string>();
   const grant = useAction();
@@ -99,6 +114,49 @@ export function Assistants({ startConnecting = false }: { startConnecting?: bool
     if (saved) assistants.reload();
   };
 
+  // What a connected agent may read is beside the list only once there is one.
+  const connectedGroup = (
+    <Group title={s.connected} action={<span className="screen-group-count">{s.overMcp}</span>}>
+      {assistants.data && list.length === 0 && <Row title={s.none} muted />}
+      {assistants.data &&
+        list.length === 0 &&
+        clients.map((choice) => (
+          <Row
+            key={choice.key}
+            leading={<Tile icon="ai" tone="stone" />}
+            title={choice.name}
+            trailing={
+              <Button variant="quiet" aria-label={`${s.connect}: ${choice.name}`} onClick={() => setConnecting(true)}>
+                {s.connect}
+              </Button>
+            }
+          />
+        ))}
+      {list.map((a) => (
+        <Row
+          key={a.id}
+          leading={<Tile icon="ai" tone={a.endedAtMs == null ? "lavender" : "stone"} />}
+          title={a.name}
+          meta={<span translate="no">{metaOf(a)}</span>}
+          trailing={
+            <span className="screen-assistant-actions">
+              <StatusOf a={a} />
+              {a.endedAtMs == null ? (
+                <Button variant="quiet" aria-label={s.editFor(a.name)} onClick={() => setEditing(a)}>
+                  {s.edit}
+                </Button>
+              ) : (
+                <Button variant="quiet" aria-label={s.removeFor(a.name)} onClick={() => setRemoving(a)}>
+                  {s.remove}
+                </Button>
+              )}
+            </span>
+          }
+        />
+      ))}
+    </Group>
+  );
+
   return (
     <>
       <ScreenHeader title={s.title} lede={s.lede}>
@@ -116,72 +174,32 @@ export function Assistants({ startConnecting = false }: { startConnecting?: bool
         <ErrorText>{assistants.error ?? spaces.error ?? grant.error}</ErrorText>
       )}
 
-      <div className="screen-dash screen-dash--split screen-dash--rows">
-        <Group title={s.connected} action={<span className="screen-group-count">{s.overMcp}</span>}>
-          {assistants.data && list.length === 0 && <Row title={s.none} muted />}
-          {assistants.data &&
-            list.length === 0 &&
-            clients.map((choice) => (
-              <Row
-                key={choice.key}
-                leading={<Tile icon="ai" tone="stone" />}
-                title={choice.name}
-                trailing={
-                  <Button variant="quiet" aria-label={`${s.connect}: ${choice.name}`} onClick={() => setConnecting(true)}>
-                    {s.connect}
-                  </Button>
-                }
-              />
-            ))}
-          {list.map((a) => (
-            <Row
-              key={a.id}
-              leading={<Tile icon="ai" tone={a.endedAtMs == null ? "lavender" : "stone"} />}
-              title={a.name}
-              meta={<span translate="no">{metaOf(a)}</span>}
-              trailing={
-                <span className="screen-assistant-actions">
-                  <StatusOf a={a} />
-                  {a.endedAtMs == null ? (
-                    <Button variant="quiet" aria-label={s.editFor(a.name)} onClick={() => setEditing(a)}>
-                      {s.edit}
-                    </Button>
-                  ) : (
-                    <Button variant="quiet" aria-label={s.removeFor(a.name)} onClick={() => setRemoving(a)}>
-                      {s.remove}
-                    </Button>
-                  )}
-                </span>
-              }
-            />
-          ))}
-        </Group>
-
-        <Group
-          title={current ? s.canRead(current.name) : s.canRead(s.title)}
-          action={
-            active.length > 1 && current ? (
-              <Select
-                inline
-                label={s.connected}
-                value={current.id}
-                onChange={setPicked}
-                options={active.map((a) => ({ value: a.id, label: a.name }))}
-              />
-            ) : undefined
-          }
-          footnote={
-            current && mine.length > 0 ? (
-              <>
-                {s.canReadHint} {s.organizeHint}
-              </>
-            ) : undefined
-          }
-        >
-          {!current && <Row title={s.nothingToChange} muted />}
-          {current && spaces.data && mine.length === 0 && <Row title={s.noCollections} muted />}
-          {current &&
-            mine.map((space) => {
+      {current ? (
+        <div className="screen-dash screen-dash--split screen-dash--rows">
+          {connectedGroup}
+          <Group
+            title={s.canRead(current.name)}
+            action={
+              active.length > 1 ? (
+                <Select
+                  inline
+                  label={s.connected}
+                  value={current.id}
+                  onChange={setPicked}
+                  options={active.map((a) => ({ value: a.id, label: a.name }))}
+                />
+              ) : undefined
+            }
+            footnote={
+              mine.length > 0 ? (
+                <>
+                  {s.canReadHint} {s.organizeHint}
+                </>
+              ) : undefined
+            }
+          >
+            {spaces.data && mine.length === 0 && <Row title={s.noCollections} muted />}
+            {mine.map((space) => {
               const on = current.collections.includes(space.name);
               return (
                 <Row
@@ -224,8 +242,11 @@ export function Assistants({ startConnecting = false }: { startConnecting?: bool
                 />
               );
             })}
-        </Group>
-      </div>
+          </Group>
+        </div>
+      ) : (
+        connectedGroup
+      )}
 
       {current && <Lately key={current.id} assistant={current} />}
 
@@ -252,6 +273,27 @@ export function Assistants({ startConnecting = false }: { startConnecting?: bool
           onChanged={(message) => {
             setEditing(undefined);
             toast(message);
+            assistants.reload();
+          }}
+          onRenewed={(connected) => {
+            setEditing(undefined);
+            setRenewed(connected);
+            setPicked(connected.assistant.id);
+            assistants.reload();
+          }}
+        />
+      )}
+      {renewed && (
+        <ConnectDialog
+          mine={mine}
+          clients={clients}
+          renewed={renewed}
+          onClose={() => {
+            setRenewed(undefined);
+            assistants.reload();
+          }}
+          onConnected={(a) => {
+            setPicked(a.id);
             assistants.reload();
           }}
         />
@@ -354,20 +396,23 @@ function Choose({
 function ConnectDialog({
   mine,
   clients,
+  renewed,
   onClose,
   onConnected,
 }: {
   mine: SpaceSummary[];
   clients: ClientChoice[];
+  /** A new key for an agent already connected: only the last step is shown. */
+  renewed?: AssistantConnected;
   onClose: () => void;
   onConnected: (a: Assistant) => void;
 }) {
   const client = useClient();
   const toast = useToast();
-  const [step, setStep] = useState(1);
-  const [picked, setPicked] = useState("");
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const [done, setDone] = useState<AssistantConnected>();
+  const [step, setStep] = useState(renewed ? 3 : 1);
+  const [picked, setPicked] = useState(() => (renewed ? (choiceOf(clients, renewed.assistant)?.key ?? "") : ""));
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set(renewed?.assistant.collections ?? []));
+  const [done, setDone] = useState<AssistantConnected | undefined>(renewed);
   const [reached, setReached] = useState(false);
   const [configuring, setConfiguring] = useState(false);
   const [configured, setConfigured] = useState(false);
@@ -375,9 +420,9 @@ function ConnectDialog({
   const [replacing, setReplacing] = useState(false);
   const [configError, setConfigError] = useState<string>();
   const connect = useAction();
-  const selected = clients.find((choice) => choice.key === picked) ?? clients[0];
+  const selected = clients.find((choice) => choice.key === picked) ?? (renewed ? undefined : clients[0]);
   const capability = selected?.capability;
-  const shown = selected?.name ?? "";
+  const shown = selected?.name ?? renewed?.assistant.name ?? "";
 
   // Until the assistant first reaches the data center, look now and then.
   useEffect(() => {
@@ -414,7 +459,7 @@ function ConnectDialog({
           )
         : capability?.config?.format === "toml"
           ? `[${capability.config.root}.oikome]\nurl = ${JSON.stringify(endpoint)}\n${capability.config.headers} = { Authorization = ${JSON.stringify(`Bearer ${done.token}`)} }`
-          : "";
+          : `${endpoint}\nAuthorization: Bearer ${done.token}`;
   const instruction = capability?.command
     ? s.pasteCommand(shown)
     : capability?.config
@@ -532,19 +577,23 @@ function ConnectDialog({
         </p>
       </>
     );
-    footer = reached ? (
+    // The command may be run later: Done is the end of this dialog either way.
+    footer = (
       <Button variant="primary" onClick={onClose}>
         {strings.common.done}
       </Button>
-    ) : (
-      <Button onClick={onClose}>{strings.common.close}</Button>
     );
   }
 
   return (
     <>
-      <Dialog title={s.connectTitle} closeLabel={strings.common.close} onClose={onClose} footer={footer}>
-        <StepDots step={step} total={3} label={s.steps} />
+      <Dialog
+        title={renewed ? s.renewTitle(renewed.assistant.name) : s.connectTitle}
+        closeLabel={strings.common.close}
+        onClose={onClose}
+        footer={footer}
+      >
+        {!renewed && <StepDots step={step} total={3} label={s.steps} />}
         {body}
       </Dialog>
       {replacing && done && (
@@ -571,17 +620,43 @@ function EditDialog({
   mine,
   onClose,
   onChanged,
+  onRenewed,
 }: {
   assistant: Assistant;
   mine: SpaceSummary[];
   onClose: () => void;
   onChanged: (message: string) => void;
+  onRenewed: (connected: AssistantConnected) => void;
 }) {
   const client = useClient();
   const save = useAction();
   const end = useAction();
+  const renew = useAction();
   const [chosen, setChosen] = useState(() => new Set(assistant.collections));
   const [ending, setEnding] = useState(false);
+  const [renewing, setRenewing] = useState(false);
+  const getNew = async () => {
+    const connected = await renew.run(() => client.renewAssistantKey({ id: assistant.id }));
+    if (connected) onRenewed(connected);
+  };
+  // A key it already uses stops working, so that is asked first.
+  if (renewing) {
+    return (
+      <ConfirmDialog
+        title={s.renewAsk(assistant.name)}
+        body={s.renewBody}
+        confirmLabel={s.renewYes}
+        cancelLabel={strings.common.cancel}
+        busy={renew.busy}
+        error={renew.error}
+        onConfirm={getNew}
+        onCancel={() => {
+          setRenewing(false);
+          renew.clear();
+        }}
+      />
+    );
+  }
   if (ending) {
     return (
       <ConfirmDialog
@@ -631,6 +706,15 @@ function EditDialog({
       <Choose mine={mine} chosen={chosen} onChange={setChosen} label={s.editCanRead} />
       <p className="screen-help">{s.editHint}</p>
       {save.error && <ErrorText>{save.error}</ErrorText>}
+      <div className="screen-assistant-renew">
+        <Button
+          disabled={renew.busy}
+          onClick={() => (assistant.lastUsedMs == null ? void getNew() : setRenewing(true))}
+        >
+          {s.renew}
+        </Button>
+        {renew.error && <ErrorText>{renew.error}</ErrorText>}
+      </div>
     </Dialog>
   );
 }

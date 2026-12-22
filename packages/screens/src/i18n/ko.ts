@@ -78,6 +78,7 @@ export const ko: Strings = {
     agentsUse: (name: string) => `에이전트가 ${eulReul(name)} 사용할 수 있어요`,
     footnote:
       "스위치: 에이전트가 MCP로 설치할 수 있는지 정해요. 공유 대상: 어떤 연락처가 보고 사본을 받을 수 있는지 정해요. 스킬은 이 컴퓨터의 Oikome/Skills에 보관되며, Oikome는 스킬의 스크립트를 실행하지 않아요.",
+    footnoteEmpty: "스킬은 이 컴퓨터의 Oikome/Skills에 보관되며, Oikome는 스킬의 스크립트를 실행하지 않아요.",
     problem: (reason: string) =>
       ({
         no_skill_file: "SKILL.md 없음",
@@ -221,6 +222,7 @@ export const ko: Strings = {
     ended: (date: string) => `${date}에 접근 종료됨`,
     statusConnected: "연결됨",
     statusIdle: "대기 중",
+    statusWaiting: "연결 대기 중",
     statusEnded: "종료됨",
     edit: "편집",
     editFor: (name: string) => `${name} 편집`,
@@ -231,7 +233,6 @@ export const ko: Strings = {
     organize: "정리 허용",
     organizeHint:
       "허용된 에이전트는 태그를 추가·삭제하고, 즐겨찾기를 표시하고, 필터나 파일을 컬렉션으로 저장할 수 있어요. 파일을 바꾸거나 옮기거나 삭제하지 않아요.",
-    nothingToChange: "에이전트를 연결하면 읽을 수 있는 항목을 고를 수 있어요.",
     noCollections: "아직 내 컬렉션이 없어요.",
     lately: (name: string) => `${iGa(name)} 최근 읽은 항목`,
     latelyNote: "대화는 에이전트 안에서 이루어져요. Oikome는 읽도록 허용된 항목만 넘겨주고, 그때마다 기록해요.",
@@ -271,13 +272,18 @@ export const ko: Strings = {
     pasteOther: (name: string) => `이 주소와 헤더로 ${name}의 MCP 설정에 Oikome를 추가하세요. 이 컴퓨터에서만 작동해요.`,
     address: "주소",
     header: "헤더",
-    shownOnce: "이 키는 지금만 표시돼요. 잃어버리면 이 에이전트의 접근을 종료하고 다시 연결하세요.",
+    shownOnce: "이 키는 지금만 표시돼요. 잃어버리면 편집에서 새 명령 받기…를 선택하세요.",
     waiting: (name: string) => `${eulReul(name)} 기다리는 중…`,
     isConnected: (name: string) => `${name} 연결됨`,
     willRead: (list: string[]) => (list.length > 0 ? `읽을 수 있는 항목: ${list.join(", ")}.` : "아직 아무것도 읽을 수 없어요."),
     takeBack: "언제든지 회수할 수 있어요.",
     editCanRead: "읽을 수 있는 항목",
     editHint: "모든 읽기 기록은 활동에 표시돼요.",
+    renew: "새 명령 받기…",
+    renewTitle: (name: string) => `${name}의 새 명령`,
+    renewAsk: (name: string) => `${name}의 새 명령을 받을까요?`,
+    renewBody: "지금 쓰는 명령은 바로 작동하지 않게 돼요. 새 명령을 실행하면 다시 Oikome에 연결돼요.",
+    renewYes: "새 명령 받기",
     endAccess: "접근 종료",
     endTitle: (name: string) => `${name}의 접근을 종료할까요?`,
     endBody: "이제부터 아무것도 검색하거나 읽을 수 없고, 키도 더 이상 작동하지 않아요. 다시 사용하려면 다시 연결하세요.",
@@ -600,7 +606,6 @@ export const ko: Strings = {
     overwrite: "기존 파일 교체",
     revoke: "다시 묻기",
     revoked: "확인을 취소했습니다. 다음 저장 전에 다시 묻습니다.",
-    noConfirmations: "저장된 파일 수정 확인이 없어요.",
   },
 
   toast: {
@@ -809,19 +814,9 @@ export const ko: Strings = {
     allWell: "모두 제자리에 있어요.",
     allWellBut: "복구 키만 빼고 모두 제자리에 있어요.",
     running: "실행 중",
-    backedUpOn: (date: string) => `${date}에 백업됨`,
-    notBackedUp: "아직 백업 안 됨",
     ofTotal: (total: string) => `${total} 중`,
     inCollections: (n: number) => `컬렉션 ${num(n)}개에 있음`,
     center: "이 데이터 센터",
-    centerMeta: (collections: number, items: number | undefined, places: number) =>
-      [
-        `컬렉션 ${num(collections)}개`,
-        items === undefined ? null : `항목 ${num(items)}개`,
-        `저장 위치 ${num(places)}곳`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
     stored: "저장",
     shared: "공유",
     backedUp: "백업",
@@ -860,6 +855,25 @@ export const ko: Strings = {
     pinGone: (collection: string) => `더 이상 ${collection}에 없어요. 자리는 유지되며 제자리에 돌려놓으면 카드도 다시 표시돼요.`,
     pinCollectionGone: "이 컬렉션은 더 이상 Oikome에 없어요. 자리는 유지되며 다시 추가하면 카드도 다시 표시돼요.",
     pinShareEnded: (from: string) => `${from} 님의 공유가 끝났어요.`,
+    start: {
+      card: "시작하기",
+      progress: (done: number, total: number) => `시작하기 · ${done}/${total}`,
+      dismiss: "숨기기",
+      removed: "시작하기를 홈에서 뺐어요. 배치 편집 › 카드 추가에서 다시 넣을 수 있어요.",
+      stepDone: "완료",
+      folderTitle: "내 폴더 추가하기",
+      folderWhy: "파일은 원래 자리에 그대로 두고, Oikome가 그 자리에서 읽어요.",
+      agentTitle: "에이전트 연결하기",
+      agentWhy: "내가 고른 컬렉션만 MCP로 읽어요.",
+      askTitle: "에이전트에게 내 파일에 대해 물어보기",
+      askWhy: (question: string) => `예: “${question}”`,
+      question: (collection: string) => `Oikome의 ${collection} 컬렉션에 무엇이 있는지 요약해 줘.`,
+      questionAny: "내 Oikome 컬렉션에 무엇이 있는지 요약해 줘.",
+      copyQuestion: "질문 복사",
+      copied: "질문을 복사했어요. 에이전트에 붙여 넣으세요.",
+      doneTitle: "준비가 끝났어요.",
+      doneBody: "에이전트는 내가 고른 컬렉션을 읽고, 읽을 때마다 활동에 기록돼요.",
+    },
   },
 
   collections: {
@@ -1077,7 +1091,7 @@ export const ko: Strings = {
     title: "태그",
     back: "컬렉션으로 돌아가기",
     manage: "태그 관리",
-    noTags: "아직 태그가 없습니다. 컬렉션의 파일에 태그를 추가하세요.",
+    noTags: "아직 태그가 없습니다. 파일을 열고 ⋯ 메뉴에서 태그 편집…을 선택하거나, 컬렉션에서 파일을 선택한 뒤 태그를 선택하세요.",
     counts: (files: number, collections: number) => `파일 ${files}개 · 컬렉션 ${collections}개`,
     noFiles: (name: string) => `“${name}” 태그가 붙은 파일이 없습니다.`,
     rename: "이름 바꾸기",
@@ -1089,6 +1103,7 @@ export const ko: Strings = {
     deleteTitle: (name: string) => `태그 “${name}”(을)를 삭제할까요?`,
     deleteBody: (files: number) => `이 태그가 붙은 파일 ${files}개에서 태그가 제거됩니다.`,
     editTitle: (count: number) => `파일 ${count}개의 태그 편집`,
+    editTags: "태그 편집…",
     addTag: "태그 추가",
     add: "추가",
     favorite: "즐겨찾기에 추가",
@@ -1584,8 +1599,7 @@ export const ko: Strings = {
     lendEnded: (from: string) => `${from} 님의 컴퓨터 사용 초대가 종료됐어요`,
     acceptedCompute: (name: string) => `이제 ${name} 님의 컴퓨터를 사용할 수 있어요.`,
     compute: "처리 능력",
-    computeFootnote:
-      "빌려주면 내가 고른 사람이 여기에서 Oikome의 계산을 실행할 수 있어요. 내 컬렉션을 볼 수는 없어요.",
+    computeFootnote: "내가 고른 사람은 내 컬렉션을 보지 않고 여기에서 Oikome의 계산을 실행할 수 있어요.",
     lendRow: "이 컴퓨터 빌려주기",
     lendTitle: "이 컴퓨터 빌려주기",
     lendSwitch: "이 컴퓨터 빌려주기",
@@ -1661,7 +1675,7 @@ export const ko: Strings = {
     idRequired: "상대의 ID를 붙여 넣으세요.",
     sharesCount: (n: number) => `컬렉션 ${num(n)}개 공유 중`,
     noShares: "공유 항목 없음",
-    contactsFootnote: "연락처 이름은 이 컴퓨터에만 저장돼요. 상대는 절대 볼 수 없어요.",
+    contactsFootnote: "연락처 이름은 이 컴퓨터에만 있고, 상대는 절대 볼 수 없어요.",
     yourId: "내 ID",
     yourIdBody: "나와 공유하고 싶은 사람에게 알려 주세요.",
     // Contact groups (#38).
@@ -1749,7 +1763,7 @@ export const ko: Strings = {
       const head = `${iGa(who)} `;
       return line.startsWith(head) ? line.slice(head.length) : line;
     },
-    lede: "누군가 또는 무언가가 내 데이터를 읽을 때마다 기록돼요. 이 컴퓨터에만 보관돼요.",
+    lede: "누군가 또는 무언가가 내 데이터를 읽을 때마다 기록돼요. 이 컴퓨터에 90일 동안 보관돼요.",
     colWhen: "시간",
     colWhat: "무엇을",
     colWho: "누가",
@@ -1807,9 +1821,7 @@ export const ko: Strings = {
     refused: "거부됨",
     empty: "아직 내 데이터를 요청한 사람이 없어요.",
     emptyTitle: "아직 활동이 없어요",
-    emptyBody:
-      "누군가 내가 공유한 컬렉션을 읽거나 접근이 거부되면 여기에 표시돼요. 활동은 이 컴퓨터에만 90일 동안 보관돼요.",
-    footnote: "활동은 이 컴퓨터에만 90일 동안 보관돼요.",
+    emptyBody: "누군가 내가 공유한 컬렉션을 읽거나 접근이 거부되면 여기에 표시돼요.",
     more: "더 보기",
     read: (who: string, what: string) => `${iGa(who)} ${eulReul(what)} 읽음`,
     searched: (who: string, what: string, q: string) => `${iGa(who)} ${what}에서 “${q}” 검색함`,
@@ -1939,8 +1951,7 @@ export const ko: Strings = {
     thisComputer: "로컬",
     xmpTitle: "RAW XMP 사이드카",
     xmpWrite: "RAW 파일 옆의 XMP 사이드카에 태그 쓰기",
-    xmpHelp:
-      "Lightroom은 이 사이드카에서 키워드를 읽습니다. RAW 파일은 변경되지 않습니다. 다른 파일의 태그는 Oikome에 남습니다.",
+    xmpHelp: "Lightroom은 이 사이드카에서 키워드를 읽습니다. RAW 파일 자체는 변경되지 않습니다.",
     storageCount: (n: number) => `컬렉션 ${num(n)}개`,
     storageKind: { disk: "로컬", webdav: "NAS", folder: "폴더", drive: "클라우드 드라이브", s3: "RustFS", gdrive: "Google 드라이브", dropbox: "Dropbox" },
     encrypted: "암호화됨",
@@ -1970,8 +1981,7 @@ export const ko: Strings = {
     helpContacts: "연락처끼리 연결되도록 돕기",
     helpContactsBody:
       "이 컴퓨터에 직접 연결할 수 있을 때, 서로 연결하지 못하는 연락처가 먼저 여기서 만나요. 몇 킬로바이트만 지나가고, 그들의 데이터는 지나가지 않아요.",
-    networkFootnote:
-      "Oikome는 라우터에 Oikome용 포트 하나만 열어 달라고 요청해요. Oikome의 페이지와 MCP 클라이언트는 이 컴퓨터에 머물러요.",
+    networkFootnote: "Oikome는 라우터에 Oikome용 포트 하나만 열어 달라고 요청하고, Oikome의 페이지와 MCP 클라이언트는 이 컴퓨터에 머물러요.",
     desktopTitle: "데스크톱 앱",
     desktopBody: "이 Mac에 적용되는 설정이에요.",
     desktopBodyOther: "이 컴퓨터에 적용되는 설정이에요.",

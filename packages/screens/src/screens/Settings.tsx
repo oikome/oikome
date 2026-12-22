@@ -4,7 +4,8 @@
 // Settings, as grouped rows: the recovery key, the data center itself and
 // its backups, where collections are kept, language.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   Button,
   ConfirmDialog,
@@ -322,10 +323,10 @@ function SaveConfirmations() {
   const toast = useToast();
   const saved = useLoad(() => client.listSaveConfirmations(), []);
   const revoke = useAction();
+  if (!saved.error && !saved.data?.length) return null;
   return (
     <Group title={strings.editing.confirmationsTitle} footnote={strings.editing.confirmationsBody}>
       {saved.error && <Row title={saved.error} muted />}
-      {saved.data?.length === 0 && <Row title={strings.editing.noConfirmations} muted />}
       {(saved.data ?? []).map((confirmation) => (
         <Row
           key={confirmation.id}
@@ -344,6 +345,8 @@ function SaveConfirmations() {
                 const done = await revoke.run(() => client.revokeSaveConfirmation({ id: confirmation.id }));
                 if (done) {
                   toast(strings.editing.revoked);
+                  // The last one takes the group, and its button, with it.
+                  if (saved.data?.length === 1) document.getElementById("main")?.focus({ preventScroll: true });
                   saved.reload();
                 }
               }}
@@ -405,16 +408,13 @@ const REACH_LOOK: Record<Network["reachable"], StatusKind> = {
  * Whether people outside this computer's network reach it, for what, and
  * what Oikome does when something needs that (3.12).
  */
-function NetworkSettings({ reveal }: { reveal: boolean }) {
+function NetworkSettings() {
   const client = useClient();
   const toast = useToast();
   const network = useLoad(() => client.network(), []);
   const save = useAction();
   const [changed, setChanged] = useState<Network>();
   const n = changed ?? network.data;
-  useEffect(() => {
-    if (reveal && n) document.getElementById("network-settings")?.scrollIntoView({ block: "start" });
-  }, [reveal, n]);
   if (!n) return network.error ? <Group title={s.networkTitle}><Row title={network.error} muted /></Group> : null;
   const reachable =
     n.reachable === "through_contact" ? s.reachable.through_contact(n.through ?? "") : s.reachable[n.reachable];
@@ -478,17 +478,59 @@ function NetworkSettings({ reveal }: { reveal: boolean }) {
   );
 }
 
+/** The groups of Settings a link or the ⌘K palette can open at. */
+export type SettingsSection =
+  | "storage"
+  | "network"
+  | "models"
+  | "desktop"
+  | "appearance"
+  | "xmp"
+  | "center"
+  | "recovery"
+  | "backup";
+
+/**
+ * Keeps the group `section` names at the top of the page while the groups
+ * around it load, until the owner scrolls or a few seconds pass.
+ */
+function useReveal(section: string | null, page: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const at = page.current;
+    if (!section || !at) return;
+    const started = performance.now();
+    const reveal = () => document.getElementById(`settings-${section}`)?.scrollIntoView({ block: "start" });
+    const observer = new ResizeObserver(reveal);
+    const stop = (event?: Event) => {
+      // The key or click that opened the page may still be on its way up.
+      if (event && event.timeStamp < started) return;
+      observer.disconnect();
+      window.clearTimeout(timer);
+      for (const name of STOP_EVENTS) window.removeEventListener(name, stop);
+    };
+    const timer = window.setTimeout(stop, 3000);
+    for (const name of STOP_EVENTS) window.addEventListener(name, stop, { passive: true });
+    // A column grows without the page growing when the other one is taller.
+    observer.observe(at);
+    for (const column of Array.from(at.children)) observer.observe(column);
+    return () => stop();
+  }, [section, page]);
+}
+
+const STOP_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
 export function Settings({
   info,
   onInfo,
   backup,
-  network,
+  section,
   google,
 }: {
   info: NodeInfo;
   onInfo: (info: NodeInfo) => void;
   backup: boolean;
-  network: boolean;
+  /** The group to open the page at. */
+  section: string | null;
   /** How connecting Google Drive went, on coming back from Google's page. */
   google: string | null;
 }) {
@@ -498,9 +540,8 @@ export function Settings({
   const [name, setName] = useState(info.name);
   const rename = useAction();
   const toast = useToast();
-  useEffect(() => {
-    if (network) document.getElementById("network-settings")?.scrollIntoView({ block: "start" });
-  }, [network]);
+  const page = useRef<HTMLDivElement>(null);
+  useReveal(section, page);
   // Opened from the banner (?backup=1): closing drops the flag, so a reload
   // or Forward does not open the key again.
   const close = () => {
@@ -511,142 +552,168 @@ export function Settings({
   return (
     <>
       <ScreenHeader title={s.title} lede={s.lede} />
-      <div className="screen-dash screen-dash--start screen-dash--split">
+      <div ref={page} className="screen-dash screen-dash--start screen-dash--split">
         <div>
-          <Storage google={google} />
-          <div id="network-settings">
-            <NetworkSettings reveal={network} />
-          </div>
-          <ModelsSettings />
+          <Section id="storage">
+            <Storage google={google} />
+          </Section>
+          <Section id="network">
+            <NetworkSettings />
+          </Section>
+          <Section id="models">
+            <ModelsSettings />
+          </Section>
         </div>
         <div>
-          {isDesktop() && <DesktopSettings />}
-          <Appearance />
+          {isDesktop() && (
+            <Section id="desktop">
+              <DesktopSettings />
+            </Section>
+          )}
+          <Section id="appearance">
+            <Appearance />
+          </Section>
           <SaveConfirmations />
-          <XmpSidecars />
-          <Group title={s.centerTitle}>
-            {editing ? (
-              <GroupPanel>
-                <form
-                  className="screen-inline-form"
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const updated = await rename.run(() =>
-                      client.renameNode({ name: name.trim() || strings.defaultName }),
-                    );
-                    if (updated) {
-                      toast(strings.toast.renamed(updated.name));
-                      onInfo(updated);
-                      setEditing(false);
-                    }
-                  }}
-                >
-                  <TextField
-                    label={s.nameLabel}
-                    name="node-name"
-                    value={name}
-                    onChange={setName}
-                    placeholder={strings.defaultName}
-                    autoFocus
-                  />
-                  <Button
-                    onClick={() => {
-                      setEditing(false);
-                      setName(info.name);
-                      rename.clear();
+          <Section id="xmp">
+            <XmpSidecars />
+          </Section>
+          <Section id="center">
+            <Group title={s.centerTitle}>
+              {editing ? (
+                <GroupPanel>
+                  <form
+                    className="screen-inline-form"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const updated = await rename.run(() =>
+                        client.renameNode({ name: name.trim() || strings.defaultName }),
+                      );
+                      if (updated) {
+                        toast(strings.toast.renamed(updated.name));
+                        onInfo(updated);
+                        setEditing(false);
+                      }
                     }}
                   >
-                    {strings.common.cancel}
-                  </Button>
-                  <Button type="submit" disabled={rename.busy}>
-                    {strings.common.save}
-                  </Button>
-                </form>
-                {rename.error && <ErrorText>{rename.error}</ErrorText>}
-              </GroupPanel>
-            ) : (
+                    <TextField
+                      label={s.nameLabel}
+                      name="node-name"
+                      value={name}
+                      onChange={setName}
+                      placeholder={strings.defaultName}
+                      autoFocus
+                    />
+                    <Button
+                      onClick={() => {
+                        setEditing(false);
+                        setName(info.name);
+                        rename.clear();
+                      }}
+                    >
+                      {strings.common.cancel}
+                    </Button>
+                    <Button type="submit" disabled={rename.busy}>
+                      {strings.common.save}
+                    </Button>
+                  </form>
+                  {rename.error && <ErrorText>{rename.error}</ErrorText>}
+                </GroupPanel>
+              ) : (
+                <Row
+                  overline={s.nameLabel}
+                  title={info.name || strings.defaultName}
+                  trailing={
+                    <Button
+                      variant="quiet"
+                      onClick={() => {
+                        setName(info.name);
+                        setEditing(true);
+                      }}
+                    >
+                      {s.rename}
+                    </Button>
+                  }
+                />
+              )}
               <Row
-                overline={s.nameLabel}
-                title={info.name || strings.defaultName}
+                overline={strings.sharing.yourId}
+                title={<span className="oik-mono screen-id-full" translate="no">{info.did}</span>}
                 trailing={
-                  <Button
-                    variant="quiet"
-                    onClick={() => {
-                      setName(info.name);
-                      setEditing(true);
-                    }}
-                  >
-                    {s.rename}
-                  </Button>
+                  <CopyButton
+                    value={info.did}
+                    copyLabel={strings.common.copyId}
+                    copiedLabel={strings.common.copied}
+                    iconOnly
+                  />
                 }
               />
-            )}
-            <Row
-              overline={strings.sharing.yourId}
-              title={<span className="oik-mono screen-id-full" translate="no">{info.did}</span>}
-              trailing={
-                <CopyButton
-                  value={info.did}
-                  copyLabel={strings.common.copyId}
-                  copiedLabel={strings.common.copied}
-                  iconOnly
-                />
-              }
-            />
-            <Row
-              overline={s.dataFolder}
-              title={
-                <span className="oik-mono screen-ellipsis" translate="no" title={info.dataDir}>
-                  {homeRelative(info.dataDir)}
-                </span>
-              }
-            />
-            <Row overline={s.version} title={<span className="oik-mono">{info.version}</span>} />
-          </Group>
-          <Group
-            title={s.recoveryTitle}
-            action={
-              info.recoveryKeySaved ? (
-                <Status kind="ok">
-                  {info.recoveryKeySavedAtMs ? s.backedUpOn(dateFromMs(info.recoveryKeySavedAtMs)) : s.backedUp}
-                </Status>
-              ) : (
-                <Status kind="bad">{s.notBackedUp}</Status>
-              )
-            }
-          >
-            <Row
-              leading={<Tile icon="key" tone="apricot" />}
-              title={<span className="screen-row-prose">{s.recoveryBody}</span>}
-              trailing={
-                !showKey && (
-                  <Button
-                    variant={info.recoveryKeySaved ? "secondary" : "primary"}
-                    onClick={() => setShowKey(true)}
-                  >
-                    {info.recoveryKeySaved ? s.showAgain : strings.recovery.title}
-                  </Button>
+              <Row
+                overline={s.dataFolder}
+                title={
+                  <span className="oik-mono screen-ellipsis" translate="no" title={info.dataDir}>
+                    {homeRelative(info.dataDir)}
+                  </span>
+                }
+              />
+              <Row overline={s.version} title={<span className="oik-mono">{info.version}</span>} />
+            </Group>
+          </Section>
+          <Section id="recovery">
+            <Group
+              title={s.recoveryTitle}
+              action={
+                info.recoveryKeySaved ? (
+                  <Status kind="ok">
+                    {info.recoveryKeySavedAtMs ? s.backedUpOn(dateFromMs(info.recoveryKeySavedAtMs)) : s.backedUp}
+                  </Status>
+                ) : (
+                  <Status kind="bad">{s.notBackedUp}</Status>
                 )
               }
-            />
-            {showKey && (
-              <GroupPanel>
-                <RecoveryKeyPanel
-                  doneLabel={strings.common.done}
-                  onDone={(updated) => {
-                    toast(strings.toast.keySaved);
-                    onInfo(updated);
-                    close();
-                  }}
-                  onLater={close}
-                  laterLabel={info.recoveryKeySaved ? strings.common.close : undefined}
-                />
-              </GroupPanel>
-            )}
-          </Group>
-          <BackupSettings dataDir={info.dataDir} />
+            >
+              <Row
+                leading={<Tile icon="key" tone="apricot" />}
+                title={<span className="screen-row-prose">{s.recoveryBody}</span>}
+                trailing={
+                  !showKey && (
+                    <Button
+                      variant={info.recoveryKeySaved ? "secondary" : "primary"}
+                      onClick={() => setShowKey(true)}
+                    >
+                      {info.recoveryKeySaved ? s.showAgain : strings.recovery.title}
+                    </Button>
+                  )
+                }
+              />
+              {showKey && (
+                <GroupPanel>
+                  <RecoveryKeyPanel
+                    doneLabel={strings.common.done}
+                    onDone={(updated) => {
+                      toast(strings.toast.keySaved);
+                      onInfo(updated);
+                      close();
+                    }}
+                    onLater={close}
+                    laterLabel={info.recoveryKeySaved ? strings.common.close : undefined}
+                  />
+                </GroupPanel>
+              )}
+            </Group>
+          </Section>
+          <Section id="backup">
+            <BackupSettings dataDir={info.dataDir} />
+          </Section>
         </div>
       </div>
     </>
+  );
+}
+
+function Section({ id, children }: { id: SettingsSection; children: ReactNode }) {
+  return (
+    <div id={`settings-${id}`} className="screen-settings-section">
+      {children}
+    </div>
   );
 }

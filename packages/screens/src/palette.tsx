@@ -14,6 +14,7 @@ import type { SearchHit, SearchMark, SearchResults, SpaceSummary } from "@oikome
 import { imageSrc, loadPreview, shapeOf } from "./content";
 import type { View } from "./content";
 import { errorMessage, useCapabilities, useClient, useLoad } from "./data";
+import { isDesktop } from "./desktop";
 import type { NodeClient } from "@oikome/client";
 import { columnLabel } from "./format";
 import { itemPath } from "./item";
@@ -21,6 +22,7 @@ import { navigate, plainClick } from "./router";
 import { strings } from "./strings";
 import { tagPath } from "./tags";
 import { applyTheme } from "./theme";
+import type { SettingsSection } from "./screens/Settings";
 
 const s = strings.palette;
 /** How long typing pauses before the node is asked. */
@@ -271,6 +273,28 @@ export function Palette({ onClose, scope }: { onClose: () => void; scope?: strin
         { key: "g:activity", group: s.pages, icon: "activity", title: strings.nav.activity, run: go("/activity") },
         { key: "g:settings", group: s.pages, icon: "sliders", title: strings.nav.settings, words: "storage recovery appearance", run: go("/settings") },
       );
+      const sections: [SettingsSection, string, string][] = [
+        ["storage", strings.settings.storageTitle, "places nas drive rustfs folder disk"],
+        ["network", strings.settings.networkTitle, "router port upnp internet reachable outside"],
+        ["models", strings.knowledge.modelsTitle, "ai embedding semantic model download"],
+        ...(isDesktop() ? [["desktop", strings.settings.desktopTitle, "login launch background menu bar command line cli"] as [SettingsSection, string, string]] : []),
+        ["appearance", strings.settings.appearanceTitle, "style theme ink bold"],
+        ["appearance", strings.settings.languageTitle, "language"],
+        ["xmp", strings.settings.xmpTitle, "raw lightroom sidecar xmp tags"],
+        ["center", strings.settings.centerTitle, "name did id data folder version"],
+        ["recovery", strings.settings.recoveryTitle, "recovery key restore identity"],
+        ["backup", strings.dataBackup.title, "backup restore schedule"],
+      ];
+      for (const [section, title, words] of sections) {
+        out.push({
+          key: `s:${section}:${title}`,
+          group: strings.nav.settings,
+          icon: "sliders",
+          title,
+          words,
+          run: go(`/settings?section=${section}`),
+        });
+      }
     }
     return out;
   }, [scope, spaces.data, contacts.data, tags.data, capabilities.readOnly]);
@@ -314,19 +338,21 @@ export function Palette({ onClose, scope }: { onClose: () => void; scope?: strin
           .toLowerCase()
           .includes(lower),
       )
-    : entries.filter((e) => e.group !== s.people && e.group !== strings.tags.title);
+    : entries.filter((e) => e.group !== s.people && e.group !== strings.nav.settings && e.group !== strings.tags.title);
+  // What is found by name comes before what the collections hold, so a
+  // setting, page or action typed by name is not under a page of excerpts.
   const groups = [
     {
       group: strings.tags.title,
       items: q ? named.filter((e) => e.group === strings.tags.title) : [],
     },
+    ...[s.collections, s.people, strings.nav.settings, s.actions, s.pages].map((group) => ({
+      group,
+      items: named.filter((e) => e.group === group),
+    })),
     ...[s.notes, s.photos, s.rows].map((group) => ({
       group,
       items: q ? hits.filter((e) => e.group === group).slice(0, PER_GROUP) : [],
-    })),
-    ...[s.collections, s.people, s.actions, s.pages].map((group) => ({
-      group,
-      items: named.filter((e) => e.group === group),
     })),
   ].filter((g) => g.items.length > 0);
   const flat = groups.flatMap((g) => g.items);

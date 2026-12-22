@@ -157,7 +157,7 @@ export function NetworkStatus({ className = "" }: { className?: string }) {
           <Button
             onClick={() => {
               setOpen(false);
-              navigate("/settings?network=1");
+              navigate("/settings?section=network");
             }}
           >
             {s.openSettings}

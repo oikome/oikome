@@ -182,6 +182,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
       : where;
   const keptOn = keptPlace && !capabilities.readOnly ? <Link to={placePath(keptPlace)}>{keptOnLabel}</Link> : keptOnLabel;
   const readAgain = async () => {
+    if (sync.busy) return;
     const done = await sync.run(() => client.refreshSpace({ space: space.name }));
     forgetPreviews(space.name);
     spaces.reload();
@@ -260,15 +261,13 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
             {s.addFiles}
           </Button>
         )}
-        {!capabilities.readOnly && folder && (
-          <Button icon="sync" disabled={sync.busy} spinning={sync.busy} onClick={readAgain}>
-            {s.readAgain}
-          </Button>
-        )}
         {!capabilities.readOnly && local && (
           <Menu
             label={strings.common.moreActions(space.name)}
             items={[
+              // At the collection's top it is beside when the folder was last
+              // read, unless a source fills it and its sync is shown there.
+              ...(folder && (folderName || source) ? [{ label: s.readAgain, onSelect: () => void readAgain() }] : []),
               ...(source
                 ? [
                     {
@@ -342,10 +341,25 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
                     </Marquee>
                   </button>
                 )}
-                <span className="screen-facts__note">
-                  {[s.readWhereItIs, folder.scannedAtMs != null ? s.readAgo(since(folder.scannedAtMs)) : null]
-                    .filter(Boolean)
-                    .join(" · ")}
+                <span className="screen-facts__note screen-facts__note--action">
+                  <span className="screen-facts__status">
+                    {[s.readWhereItIs, folder.scannedAtMs != null ? s.readAgo(since(folder.scannedAtMs)) : null]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                  {!capabilities.readOnly && (
+                    <>
+                      <span aria-hidden="true">&nbsp;·&nbsp;</span>
+                      <button
+                        type="button"
+                        className="oik-link screen-facts__again"
+                        disabled={sync.busy}
+                        onClick={() => void readAgain()}
+                      >
+                        {sync.busy ? s.reading : s.readAgain}
+                      </button>
+                    </>
+                  )}
                 </span>
               </dd>
             ) : (

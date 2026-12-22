@@ -35,6 +35,7 @@ import { HomeChartCard, homeChartWidth } from "./HomeChartCard";
 import type { HomeChartAnalysis } from "./HomeChartCard";
 import { HomePinCard } from "./HomePinCard";
 import type { PinnedCard } from "./HomePinCard";
+import { HomeStartCard } from "./HomeStartCard";
 import { placeOf, storageLabel } from "./Collections";
 import { Link, navigate, useLocation } from "../router";
 import { strings } from "../strings";
@@ -44,6 +45,8 @@ import { locale } from "../i18n/languages";
 const s = strings.home;
 /** Items in Recently Added, and lines of Activity, on Home. */
 const RECENT = 5;
+/** Get Started's card. */
+const START = "start";
 const LOG = 5;
 
 const today = () => new Intl.DateTimeFormat(locale(), { weekday: "long", month: "long", day: "numeric" });
@@ -185,6 +188,7 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
   const totals = mine.filter((space) => hasTotals(previews?.get(space.name)));
   const readings = mine.filter((space) => hasLatest(previews?.get(space.name)));
   const available: CardChoice[] = [
+    ...(capabilities.readOnly ? [] : [{ id: START, label: s.start.card, icon: "check", width: 12 } satisfies CardChoice]),
     { id: "recent", label: s.cardRecent, icon: "note", width: 8 },
     { id: "photo", label: s.cardPhoto, icon: "photo", width: 4 },
     ...totals.map((space): CardChoice => ({
@@ -223,6 +227,7 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     return space ? collectionTitle(space) : pin.name;
   };
   const first = [
+    ...(capabilities.readOnly ? [] : [START]),
     "recent",
     "photo",
     ...(totals[0] ? [`totals:${totals[0].name}`] : []),
@@ -232,8 +237,13 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     ...pluginCards.filter(({ plugin }) => plugin.homeByDefault).map(({ choice }) => choice.id),
   ].map((id): HomeCard => ({ id, width: null }));
   const arranged: HomeCard[] = placed ?? info.homeCards ?? first;
+  // The phone reads; what Get Started asks for is done on a computer.
   const order = shownOn
-    ? arranged.filter((card) => !card.id.startsWith("plugin:") || pluginCards.some(({ choice }) => choice.id === card.id))
+    ? arranged.filter(
+        (card) =>
+          card.id !== START &&
+          (!card.id.startsWith("plugin:") || pluginCards.some(({ choice }) => choice.id === card.id)),
+      )
     : arranged;
   const chartCards = order.filter((card): card is HomeCard & { chart: HomeChart } => Boolean(card.chart));
   const chartSpaces = [...new Set(chartCards.map((card) => card.chart.space))].sort();
@@ -330,6 +340,10 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     const removed = await save(order.filter((candidate) => candidate.id !== card.id));
     if (removed) toast(strings.explorer.removedFromHome(card.chart.name || strings.explorer.defaultChart));
   };
+  const closeStart = async () => {
+    const removed = await save(order.filter((candidate) => candidate.id !== START));
+    if (removed) toast(s.start.removed);
+  };
   const removePinCard = async (card: PinnedCard) => {
     const removed = await save(order.filter((candidate) => candidate.id !== card.id));
     if (removed) toast(s.removed(pinName(card.pin)));
@@ -359,6 +373,9 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
     return () => window.removeEventListener("keydown", onKey);
   }, [editing, adding]);
   const renderCard = (id: string): ReactNode => {
+    if (id === START) {
+      return <HomeStartCard mine={spaces.data ? mine : undefined} onAdded={spaces.reload} onClose={() => void closeStart()} />;
+    }
     if (id === "recent") {
       return (
         <Panel title={s.recent} link={{ to: "/collections", label: s.allCollections }}>
@@ -518,12 +535,6 @@ export function Home({ info, onInfo }: { info: NodeInfo; onInfo: (info: NodeInfo
               {[info.host, `${shortId(info.did).slice(0, 4)}…${shortId(info.did).slice(-4)}`].filter(Boolean).join(" · ")}
             </span>
           </div>
-          <span className="screen-hero__meta">
-            {[
-              s.centerMeta(mine.length, items, places.length),
-              info.recoveryKeySavedAtMs ? s.backedUpOn(dateShort(info.recoveryKeySavedAtMs)) : s.notBackedUp,
-            ].join(" · ")}
-          </span>
         </div>
         <ol className="screen-pipe">
           {sourceList.length > 0 ? (

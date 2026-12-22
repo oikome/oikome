@@ -285,7 +285,7 @@ export function buildAreas(input: StatusInputs, issues: StatusIssue[]): StatusAr
       ? s.backupOff
       : schedule.every === "weekly" ? strings.dataBackup.weekly : strings.dataBackup.daily, "/settings?backup=1",
       !input.backup.enabled || !schedule ? { note: null } : undefined),
-    area("network", reachLabel(input.network), "/settings?network=1"),
+    area("network", reachLabel(input.network), "/settings?section=network"),
     area("plugins", s.installedCount(input.plugins.filter((p) => p.installed).length), "/plugins"),
     area("devices", s.deviceCount(input.devices.length), "/sharing", {
       note: devices[0] ? s.lastSeen(ago(devices[0].lastSeenMs)) : undefined,

@@ -1,5 +1,9 @@
 [
   {
+    "id": "start",
+    "width": 12
+  },
+  {
     "id": "pin:getting-started",
     "width": 4,
     "pin": {

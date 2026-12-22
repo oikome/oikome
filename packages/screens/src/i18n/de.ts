@@ -55,6 +55,7 @@ export const de: Strings = {
     agentsUse: (name: string) => `Deine Agenten können ${name} nutzen`,
     footnote:
       "Der Schalter: ob deine Agenten ihn über MCP installieren können. Geteilt mit: welche Kontakte ihn sehen und eine Kopie holen können. Gespeichert in Oikome/Skills auf diesem Computer; Oikome führt die Skripte eines Skills nie aus.",
+    footnoteEmpty: "Gespeichert in Oikome/Skills auf diesem Computer; Oikome führt die Skripte eines Skills nie aus.",
     problem: (reason: string) =>
       ({
         no_skill_file: "Keine SKILL.md",
@@ -198,6 +199,7 @@ export const de: Strings = {
     ended: (date: string) => `Zugriff beendet am ${date}`,
     statusConnected: "Verbunden",
     statusIdle: "Inaktiv",
+    statusWaiting: "Wartet",
     statusEnded: "Beendet",
     edit: "Bearbeiten",
     editFor: (name: string) => `${name} bearbeiten`,
@@ -208,7 +210,6 @@ export const de: Strings = {
     organize: "Ordnen erlauben",
     organizeHint:
       "Ein erlaubter Agent darf Schlagwörter hinzufügen und entfernen, Favoriten markieren und Filter oder Dateien als Sammlungen sichern; Dateien ändert, verschiebt oder löscht er nie.",
-    nothingToChange: "Verbinde einen Agenten, um auszuwählen, was er lesen kann.",
     noCollections: "Du hast noch keine eigenen Sammlungen.",
     lately: (name: string) => `Was ${name} zuletzt gelesen hat`,
     latelyNote: "Das Gespräch findet im Agenten statt. Oikome gibt nur heraus, was er lesen darf, und vermerkt jeden Zugriff.",
@@ -250,7 +251,7 @@ export const de: Strings = {
       `Füge Oikome mit dieser Adresse und diesem Header in die MCP-Einstellungen von ${name} ein. Es funktioniert nur auf diesem Computer.`,
     address: "Adresse",
     header: "Header",
-    shownOnce: "Dieser Schlüssel wird nur jetzt angezeigt. Geht er verloren, beende den Zugriff dieses Agenten und verbinde ihn neu.",
+    shownOnce: "Dieser Schlüssel wird nur jetzt angezeigt. Geht er verloren, wähle unter Bearbeiten „Neuen Befehl abrufen …“.",
     waiting: (name: string) => `Warte auf ${name} …`,
     isConnected: (name: string) => `${name} ist verbunden`,
     willRead: (list: string[]) => (list.length > 0 ? `Kann ${list.join(", ")} lesen.` : "Kann noch nichts lesen."),
@@ -258,6 +259,11 @@ export const de: Strings = {
     // Editing
     editCanRead: "Kann lesen",
     editHint: "Jeder Lesezugriff erscheint in Aktivität.",
+    renew: "Neuen Befehl abrufen …",
+    renewTitle: (name: string) => `Neuer Befehl für ${name}`,
+    renewAsk: (name: string) => `Neuen Befehl für ${name} abrufen?`,
+    renewBody: "Der Befehl, den er jetzt nutzt, funktioniert ab sofort nicht mehr. Er erreicht Oikome wieder, sobald du den neuen ausführst.",
+    renewYes: "Neuen Befehl abrufen",
     endAccess: "Zugriff beenden",
     endTitle: (name: string) => `Zugriff von ${name} beenden?`,
     endBody: "Ab jetzt kann er nichts mehr durchsuchen oder lesen, und sein Schlüssel funktioniert nicht mehr. Um ihn wieder zu nutzen, verbinde ihn neu.",
@@ -586,7 +592,6 @@ export const de: Strings = {
     overwrite: "Vorhandene Datei ersetzen",
     revoke: "Erneut fragen",
     revoked: "Bestätigung aufgehoben. Oikome fragt vor diesem Speichern erneut.",
-    noConfirmations: "Noch keine Bestätigungen für Dateiänderungen.",
   },
 
   toast: {
@@ -803,19 +808,9 @@ export const de: Strings = {
     allWell: "Alles ist an seinem Platz.",
     allWellBut: "Alles ist an seinem Platz, außer deinem Wiederherstellungsschlüssel.",
     running: "Läuft",
-    backedUpOn: (date: string) => `gesichert am ${date}`,
-    notBackedUp: "noch nicht gesichert",
     ofTotal: (total: string) => `von ${total}`,
     inCollections: (n: number) => `in ${num(n)} ${pl(n, { one: "Sammlung", other: "Sammlungen" })}`,
     center: "Dieses Datenzentrum",
-    centerMeta: (collections: number, items: number | undefined, places: number) =>
-      [
-        `${num(collections)} ${pl(collections, { one: "Sammlung", other: "Sammlungen" })}`,
-        items === undefined ? null : `${num(items)} ${pl(items, { one: "Eintrag", other: "Einträge" })}`,
-        `${num(places)} ${pl(places, { one: "Ort", other: "Orte" })}`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
     stored: "Gespeichert",
     shared: "Geteilt",
     backedUp: "Gesichert",
@@ -854,6 +849,25 @@ export const de: Strings = {
     pinGone: (collection: string) => `Nicht mehr in ${collection}. Ihr Platz bleibt erhalten; die Karte kehrt zurück, wenn es wieder dort liegt.`,
     pinCollectionGone: "Diese Sammlung ist nicht mehr in Oikome. Ihr Platz bleibt erhalten; die Karte kehrt zurück, wenn sie wieder hinzugefügt wird.",
     pinShareEnded: (from: string) => `Die Freigabe von ${from} ist beendet.`,
+    start: {
+      card: "Erste Schritte",
+      progress: (done: number, total: number) => `Erste Schritte · ${done} von ${total}`,
+      dismiss: "Ausblenden",
+      removed: "„Erste Schritte“ ist nicht mehr auf der Startseite. Über Anordnen › Karte hinzufügen holst du die Karte zurück.",
+      stepDone: "erledigt",
+      folderTitle: "Einen eigenen Ordner hinzufügen",
+      folderWhy: "Deine Dateien bleiben, wo sie sind; Oikome liest sie dort.",
+      agentTitle: "Einen Agenten verbinden",
+      agentWhy: "Er liest über MCP nur die Sammlungen, die du auswählst.",
+      askTitle: "Deinen Agenten nach deinen Dateien fragen",
+      askWhy: (question: string) => `Zum Beispiel: „${question}“`,
+      question: (collection: string) => `Fasse zusammen, was in meiner Sammlung ${collection} in Oikome ist.`,
+      questionAny: "Fasse zusammen, was in meinen Oikome-Sammlungen ist.",
+      copyQuestion: "Frage kopieren",
+      copied: "Frage kopiert. Füge sie bei deinem Agenten ein.",
+      doneTitle: "Alles eingerichtet.",
+      doneBody: "Dein Agent liest die Sammlungen, die du ausgewählt hast, und die Aktivität zeigt jedes Mal, wann er das tut.",
+    },
   },
 
   collections: {
@@ -1078,7 +1092,7 @@ export const de: Strings = {
     title: "Tags",
     back: "Zurück zu den Sammlungen",
     manage: "Tags verwalten",
-    noTags: "Noch keine Tags. Versehen Sie Dateien in einer Sammlung mit Tags.",
+    noTags: "Noch keine Tags. Öffnen Sie eine Datei und wählen Sie im Menü ⋯ „Tags bearbeiten …“, oder wählen Sie Dateien in einer Sammlung aus und dann „Tags“.",
     counts: (files: number, collections: number) =>
       `${files} ${files === 1 ? "Datei" : "Dateien"} · ${collections} ${collections === 1 ? "Sammlung" : "Sammlungen"}`,
     noFiles: (name: string) => `Keine Dateien tragen „${name}“.`,
@@ -1095,6 +1109,7 @@ export const de: Strings = {
         : `Die ${files} Dateien mit diesem Tag tragen es danach nicht mehr.`,
     editTitle: (count: number) =>
       count === 1 ? "Tags für 1 Datei bearbeiten" : `Tags für ${count} Dateien bearbeiten`,
+    editTags: "Tags bearbeiten …",
     addTag: "Tag hinzufügen",
     add: "Hinzufügen",
     favorite: "Zu Favoriten hinzufügen",
@@ -1596,8 +1611,7 @@ export const de: Strings = {
     lendEnded: (from: string) => `Die Einladung von ${from}, den Computer zu nutzen, ist abgelaufen`,
     acceptedCompute: (name: string) => `Du kannst den Computer von ${name} nutzen.`,
     compute: "Rechenleistung",
-    computeFootnote:
-      "Durch das Verleihen können die Personen, die du auswählst, Oikomes eigene Berechnungen hier ausführen. Deine Sammlungen sehen sie dadurch nicht.",
+    computeFootnote: "Die Personen, die du auswählst, können hier Oikomes Berechnungen ausführen, ohne deine Sammlungen zu sehen.",
     lendRow: "Diesen Computer verleihen",
     lendTitle: "Diesen Computer verleihen",
     lendSwitch: "Diesen Computer verleihen",
@@ -1675,8 +1689,7 @@ export const de: Strings = {
     idRequired: "Füge die ID der Person ein.",
     sharesCount: (n: number) => `Du teilst ${num(n)} ${pl(n, { one: "Sammlung", other: "Sammlungen" })}`,
     noShares: "Nichts geteilt",
-    contactsFootnote:
-      "Kontaktnamen werden nur auf diesem Computer gespeichert. Die andere Person sieht sie nie.",
+    contactsFootnote: "Kontaktnamen bleiben auf diesem Computer; die andere Person sieht sie nie.",
     yourId: "Deine ID",
     yourIdBody: "Gib sie Personen, die mit dir teilen wollen.",
     // Contact groups (#38).
@@ -1763,7 +1776,7 @@ export const de: Strings = {
 
   activity: {
     withoutWho: (line: string, who: string) => (line.startsWith(`${who} `) ? line.slice(who.length + 1) : line),
-    lede: "Jedes Mal, wenn jemand oder etwas deine Daten gelesen hat. Wird nur auf diesem Computer gespeichert.",
+    lede: "Jedes Mal, wenn jemand oder etwas deine Daten gelesen hat. Wird 90 Tage auf diesem Computer gespeichert.",
     colWhen: "Wann",
     colWhat: "Was",
     colWho: "Wer",
@@ -1821,9 +1834,7 @@ export const de: Strings = {
     refused: "Abgelehnt",
     empty: "Noch hat niemand nach deinen Daten gefragt.",
     emptyTitle: "Noch keine Aktivität",
-    emptyBody:
-      "Wenn jemand eine Sammlung liest, die du teilst, oder abgewiesen wird, erscheint das hier. Aktivität wird nur auf diesem Computer gespeichert, 90 Tage lang.",
-    footnote: "Aktivität wird nur auf diesem Computer gespeichert, 90 Tage lang.",
+    emptyBody: "Wenn jemand eine Sammlung liest, die du teilst, oder abgewiesen wird, erscheint das hier.",
     more: "Mehr zeigen",
     read: (who: string, what: string) => `${who} ${verb(who, "hast", "hat")} ${what} gelesen`,
     searched: (who: string, what: string, q: string) => `${who} ${verb(who, "hast", "hat")} ${what} nach „${q}“ durchsucht`,
@@ -1958,8 +1969,7 @@ export const de: Strings = {
     thisComputer: "Lokal",
     xmpTitle: "RAW-XMP-Begleitdateien",
     xmpWrite: "Tags in XMP-Begleitdateien neben RAW-Dateien schreiben",
-    xmpHelp:
-      "Lightroom liest die Schlüsselwörter aus diesen Begleitdateien. Die RAW-Datei wird nie geändert. Tags auf anderen Dateien bleiben in Oikome.",
+    xmpHelp: "Lightroom liest die Schlüsselwörter aus diesen Begleitdateien; die RAW-Datei selbst wird nie geändert.",
     storageCount: (n: number) => `${num(n)} ${pl(n, { one: "Sammlung", other: "Sammlungen" })}`,
     storageKind: { disk: "Lokal", webdav: "NAS", folder: "Ordner", drive: "Cloudspeicher", s3: "RustFS", gdrive: "Google Drive", dropbox: "Dropbox" },
     encrypted: "Verschlüsselt",
@@ -1989,8 +1999,7 @@ export const de: Strings = {
     helpContacts: "Meinen Kontakten helfen, einander zu erreichen",
     helpContactsBody:
       "Wenn dieser Computer direkt erreichbar ist, treffen sich Kontakte, die einander nicht erreichen, zuerst hier. Dabei gehen nur ein paar Kilobyte durch, nie ihre Daten.",
-    networkFootnote:
-      "Oikome bittet deinen Router, einen Port für sich zu öffnen. Seine eigenen Seiten und deine MCP-Clients bleiben auf diesem Computer.",
+    networkFootnote: "Oikome bittet deinen Router, einen Port für sich zu öffnen; seine eigenen Seiten und deine MCP-Clients bleiben auf diesem Computer.",
     desktopTitle: "Desktop-App",
     desktopBody: "Diese Einstellungen gelten für diesen Mac.",
     desktopBodyOther: "Diese Einstellungen gelten für diesen Computer.",

@@ -493,6 +493,8 @@ export interface NodeClient {
   /** Allow or stop an assistant organizing collections it may read. */
   setAssistantOrganizing(request: AssistantOrganizing): Promise<Assistant>;
   undoAssistantOrganizing(request: UndoAssistantOrganizing): Promise<OrganizingUndone>;
+  /** A new key for an assistant whose key was lost; the old one stops working. */
+  renewAssistantKey(request: AssistantRef): Promise<AssistantConnected>;
   endAssistantAccess(request: AssistantRef): Promise<Assistant>;
   removeAssistant(request: AssistantRef): Promise<Assistant[]>;
 }
@@ -1348,6 +1350,10 @@ export class HttpClient implements NodeClient {
 
   undoAssistantOrganizing(request: UndoAssistantOrganizing): Promise<OrganizingUndone> {
     return this.#json("undo_assistant_organizing", request);
+  }
+
+  renewAssistantKey(request: AssistantRef): Promise<AssistantConnected> {
+    return this.#json("renew_assistant_key", request);
   }
 
   endAssistantAccess(request: AssistantRef): Promise<Assistant> {

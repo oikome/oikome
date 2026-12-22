@@ -3935,7 +3935,8 @@ pub struct AssistantOrganizing {
     pub organizing: Vec<String>,
 }
 
-/// `end_assistant_access`, `remove_assistant`: an assistant, by id.
+/// `renew_assistant_key`, `end_assistant_access`, `remove_assistant`: an
+/// assistant, by id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantRef {

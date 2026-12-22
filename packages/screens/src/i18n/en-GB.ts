@@ -100,6 +100,10 @@ export const enGB: Strings = overlay(en, {
   home: {
     center: "This data centre",
     keySaved: "Your recovery key is stored. With it, this data centre can come back on a new computer.",
+    start: {
+      question: (collection: string) => `Summarise what’s in my ${collection} collection in Oikome.`,
+      questionAny: "Summarise what’s in my Oikome collections.",
+    },
   },
   collections: {
     fromElsewhere: "From another data centre",
@@ -132,8 +136,6 @@ export const enGB: Strings = overlay(en, {
     centerTitle: "Data Centre Details",
     xmpTitle: "RAW XMP sidecars",
     xmpWrite: "Write tags to XMP sidecars beside RAW files",
-    xmpHelp:
-      "Lightroom reads keywords from these sidecars. The RAW file never changes. Tags on other files stay in Oikome.",
   },
   dataBackup: {
     what: "Backups hold this data centre's data folder, encrypted with a key from its recovery key. Original files that collections view where they are, passwords and sign-ins are not included.",

@@ -658,6 +658,7 @@ impl WebState {
             "undo_assistant_organizing" => {
                 json_op!(undo_assistant_organizing, UndoAssistantOrganizing)
             }
+            "renew_assistant_key" => json_op!(renew_assistant_key, AssistantRef),
             "end_assistant_access" => json_op!(end_assistant_access, AssistantRef),
             "remove_assistant" => json_op!(remove_assistant, AssistantRef),
             "plugin_read" => match parse::<PluginRead>(&body) {

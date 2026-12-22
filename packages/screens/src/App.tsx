@@ -262,7 +262,7 @@ function Root({ phone }: { phone?: PhonePlatform }) {
         info={info}
         onInfo={setInfo}
         backup={query.get("backup") === "1"}
-        network={query.get("network") === "1"}
+        section={query.get("section")}
         google={query.get("google")}
       />
     );

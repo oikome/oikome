@@ -4251,6 +4251,37 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
     let Caller::Principal { did: its_did } = &me else {
         panic!("an assistant is a principal")
     };
+
+    // A new key for it: the old one stops working at once; it reads as the
+    // same identity with the same collections, and waits to be used again.
+    let before = n
+        .api
+        .list_assistants(&OWNER, Empty {})
+        .await
+        .unwrap()
+        .remove(0);
+    let renewed = n
+        .api
+        .renew_assistant_key(&OWNER, AssistantRef { id: id.clone() })
+        .await
+        .unwrap();
+    assert_ne!(renewed.token, connected.token);
+    assert_eq!(&renewed.assistant.did, its_did);
+    assert_eq!(renewed.assistant.collections, before.collections);
+    assert!(renewed.assistant.last_used_ms.is_none());
+    assert!(n.api.assistant_by_token(Some(&connected.token)).is_none());
+    assert_eq!(
+        n.api.assistant_by_token(Some(&renewed.token)),
+        Some(Caller::Principal {
+            did: its_did.clone()
+        })
+    );
+    assert!(n
+        .api
+        .assistant_search(&me, q("welcome", None))
+        .await
+        .is_ok());
+
     let ended = n
         .api
         .end_assistant_access(&OWNER, AssistantRef { id: id.clone() })
@@ -4258,7 +4289,13 @@ async fn an_assistant_reads_only_the_collections_it_is_given() {
         .unwrap();
     assert!(ended.ended_at_ms.is_some());
     assert!(ended.collections.is_empty());
-    assert!(n.api.assistant_by_token(Some(&connected.token)).is_none());
+    assert!(n.api.assistant_by_token(Some(&renewed.token)).is_none());
+    // An ended agent is connected again rather than given a new key.
+    assert!(n
+        .api
+        .renew_assistant_key(&OWNER, AssistantRef { id: id.clone() })
+        .await
+        .is_err());
     assert!(n
         .api
         .assistant_search(&me, q("welcome", None))
@@ -10947,10 +10984,14 @@ fn pin_ref(space: &str, path: Option<&str>) -> PinRef {
 async fn home_pins_put_collections_folders_and_files_on_home() {
     let n = node();
     n.api.add_examples(&OWNER, Empty {}).await.unwrap();
-    // The examples' Home starts with getting-started pinned first.
+    // The examples' Home starts with Get Started, then getting-started pinned.
     let info = n.api.node_info(&OWNER, Empty {}).await.unwrap();
-    let first = home_cards(&info)[0].clone();
-    assert_eq!(first.id, "pin:getting-started");
+    let ids: Vec<_> = home_cards(&info)
+        .into_iter()
+        .take(2)
+        .map(|card| card.id)
+        .collect();
+    assert_eq!(ids, ["start", "pin:getting-started"]);
     assert_eq!(
         pinned(&info),
         [(

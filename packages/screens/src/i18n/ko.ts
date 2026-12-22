@@ -1052,7 +1052,6 @@ export const ko: Strings = {
     left: (name: string) => `${name} 컬렉션에서 나갔어요.`,
 
     share: "공유…",
-    shareNamed: (name: string) => `${name} 공유…`,
     remove: "컬렉션 제거",
     removeTitle: (name: string) => `${name} 컬렉션을 제거할까요?`,
     removeBody: "공유가 중지돼요. 파일은 데이터 폴더에 그대로 남아요.",

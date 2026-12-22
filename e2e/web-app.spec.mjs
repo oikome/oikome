@@ -3503,14 +3503,18 @@ test("a folder is viewed where it is: browsed, opened, queried, offline, and sha
     await expect(crumb.locator(".screen-crumb__here")).toHaveText("Notes");
     await expect(crumb.getByRole("link", { name: "Collections" })).toBeVisible();
     // Its title is the folder; the line above names the collection, a way
-    // back to it. Searching, sharing and the facts are the collection's, and
-    // say so or stay on its own page.
+    // back to it. Searching, sharing and the facts are the collection's:
+    // Search names it, Share names it in its dialog, the facts stay on its
+    // own page.
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Notes");
     // Named as the folder is, its case kept.
     const title = basename(trip);
     await expect(page.locator(".screen-header").getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/collections/${name}`);
     await expect(page.getByRole("button", { name: `Search in ${title}` })).toBeVisible();
-    await expect(page.getByRole("button", { name: `Share ${title}…` })).toBeVisible();
+    await page.getByRole("button", { name: "Share…", exact: true }).click();
+    const sharing = page.getByRole("dialog", { name: `Share “${title}”` });
+    await expect(sharing).toBeVisible();
+    await sharing.getByRole("button", { name: "Cancel" }).click();
     await expect(page.locator(".screen-facts")).toHaveCount(0);
     await page.goBack();
     await expect(page.locator(".screen-ftile img")).toHaveCount(1);

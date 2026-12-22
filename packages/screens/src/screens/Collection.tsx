@@ -234,8 +234,9 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
         }
         title={<span translate="no">{folderName ?? collectionTitle(space)}</span>}
       >
-        {/* Searching and sharing are the whole collection's: in a folder of
-            it they say so, so they aren't taken for the folder's. */}
+        {/* Searching is the whole collection's: in a folder of it the button
+            says so, so it isn't taken for the folder's. Sharing names the
+            collection in its dialog. */}
         {local && (
           <Button icon="search" onClick={() => setSearching(true)}>
             {folderName ? <span className="screen-header__named">{s.searchInNamed(collectionTitle(space))}</span> : s.searchIn}
@@ -243,7 +244,7 @@ export function Collection({ name, item, folder: openFolder = "" }: { name: stri
         )}
         {!capabilities.readOnly && (local ? (
           <Button variant="primary" onClick={() => setSharing(true)}>
-            {folderName ? <span className="screen-header__named">{s.shareNamed(collectionTitle(space))}</span> : s.share}
+            {s.share}
           </Button>
         ) : (
           <Button onClick={() => setConfirming(true)}>{s.leave}</Button>

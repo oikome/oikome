@@ -1064,7 +1064,6 @@ export const fr: Strings = {
     left: (name: string) => `Vous avez quitté ${name}.`,
 
     share: "Partager…",
-    shareNamed: (name: string) => `Partager ${name}…`,
     remove: "Retirer la collection",
     removeTitle: (name: string) => `Retirer ${name} ?`,
     removeBody: "Tous ses partages s’arrêtent. Ses fichiers restent dans votre dossier de données.",

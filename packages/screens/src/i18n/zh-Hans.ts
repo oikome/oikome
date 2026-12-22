@@ -1017,7 +1017,6 @@ export const zhHans: Strings = {
     left: (name: string) => `已移除 ${name}`,
 
     share: "分享…",
-    shareNamed: (name: string) => `分享 ${name}…`,
     remove: "移除资料库",
     removeTitle: (name: string) => `移除 ${name}？`,
     removeBody: "分享会随之停止。它的文件仍保留在你的数据文件夹中。",

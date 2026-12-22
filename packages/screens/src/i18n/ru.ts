@@ -1070,7 +1070,6 @@ export const ru: Strings = {
     left: (name: string) => `Вы покинули коллекцию ${name}.`,
 
     share: "Поделиться…",
-    shareNamed: (name: string) => `Поделиться ${name}…`,
     remove: "Убрать коллекцию",
     removeTitle: (name: string) => `Убрать коллекцию ${name}?`,
     removeBody: "Общий доступ к ней закроется. Её файлы останутся в папке с данными.",

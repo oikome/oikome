@@ -1027,7 +1027,6 @@ export const ja: Strings = {
     left: (name: string) => `${name} から退出しました`,
 
     share: "共有…",
-    shareNamed: (name: string) => `${name} を共有…`,
     remove: "コレクションを削除",
     removeTitle: (name: string) => `${name} を削除しますか？`,
     removeBody: "共有は停止します。ファイルはデータフォルダに残ります。",

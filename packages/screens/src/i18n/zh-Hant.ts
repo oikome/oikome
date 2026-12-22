@@ -1012,7 +1012,6 @@ export const zhHant: Strings = {
     left: (name: string) => `已離開 ${name}。`,
 
     share: "分享…",
-    shareNamed: (name: string) => `分享 ${name}…`,
     remove: "移除資料庫",
     removeTitle: (name: string) => `移除 ${name}？`,
     removeBody: "分享會停止。它的檔案仍會留在你存放資料的資料夾裡。",

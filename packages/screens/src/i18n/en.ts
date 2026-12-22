@@ -1059,7 +1059,6 @@ export const en = {
     left: (name: string) => `Left ${name}.`,
 
     share: "Share…",
-    shareNamed: (name: string) => `Share ${name}…`,
     remove: "Remove Collection",
     removeTitle: (name: string) => `Remove ${name}?`,
     removeBody: "Sharing it stops. Its files stay in your data folder.",

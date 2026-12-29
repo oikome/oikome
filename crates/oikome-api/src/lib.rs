@@ -1051,6 +1051,19 @@ impl Api {
                 shared.entry(share.space).or_default().insert(share.did);
             }
         }
+        // When a source last brought something into its tables: their file changes at every sync.
+        let session = self.session(None);
+        let mut brought: BTreeMap<String, u64> = BTreeMap::new();
+        for source in self.catalog.list_sources() {
+            let runs = session.source_runs(&source.name).await.unwrap_or_default();
+            let last = runs.iter().find(|r| r.upserted + r.deleted > 0);
+            // None of the syncs kept did: before the first of them.
+            let Some(at) = last.map(|r| r.at_ms).or(runs.last().map(|r| r.first_ms)) else {
+                continue;
+            };
+            let newest = brought.entry(source.space().to_string()).or_default();
+            *newest = at.max(*newest);
+        }
         Ok(self
             .catalog
             .list_spaces()
@@ -1077,6 +1090,9 @@ impl Api {
                     .and_then(|t| oikome_identity::Ucan::decode(t.expose()).ok())
                     .map(|u| u.payload().exp);
                 let footprint = self.footprint(&space.location);
+                let filled = (space.kind == oikome_core::SpaceKind::Transactional)
+                    .then(|| brought.get(&space.name).copied())
+                    .flatten();
                 SpaceSummary {
                     kind: match space.kind {
                         oikome_core::SpaceKind::Analytical => SpaceKind::Analytical,
@@ -1094,7 +1110,7 @@ impl Api {
                     expires_at,
                     in_place: self.in_place_summary(&space.location),
                     size_bytes: footprint.0,
-                    changed_at_ms: footprint.1,
+                    changed_at_ms: filled.or(footprint.1),
                     name: space.name,
                 }
             })

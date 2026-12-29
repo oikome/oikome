@@ -182,7 +182,7 @@ async fn files_of(
         &location,
     ))
     .await?;
-    let files = crate::inplace::list_deep(&session.catalog, &location, None, 0, u64::MAX)?;
+    let files = crate::inplace::list_deep(&session.catalog, &location, None, None, 0, u64::MAX)?;
     let mut out = Vec::with_capacity(files.files.len());
     for file in files.files {
         let dimensions = crate::inplace::dimensions(&session.catalog, &location, &file.path)?;

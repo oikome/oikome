@@ -441,7 +441,7 @@
 }
 /* Beside the sidebar, its Search everything opens the palette. */
 @media (min-width: 761px) {
-  .screen-shell:not(.screen-shell--phone) .screen-top__search {
+  .screen-top__search {
     display: none;
   }
 }
@@ -6390,7 +6390,7 @@ tr.screen-source {
   bottom: 0;
   left: 0;
   display: grid;
-  /* One equal column per tab: four on the web, three on the read-only phone. */
+  /* One equal column per tab. */
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
   min-height: var(--tabbar-height);
@@ -7570,122 +7570,6 @@ tr.screen-source {
   overscroll-behavior: contain;
 }
 
-.screen-shell--phone .screen-card-grid {
-  grid-template-columns: minmax(0, 1fr) !important;
-}
-
-.screen-shell--phone .screen-main {
-  scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-}
-
-/* The bar grows by the status bar's height instead of squeezing its row. */
-.screen-shell--phone .screen-top {
-  height: auto;
-  min-height: calc(56px + env(safe-area-inset-top, 0px));
-  padding-top: env(safe-area-inset-top, 0px);
-}
-
-.screen-shell--phone .screen-tabbar {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
-  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
-  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
-}
-
-.screen-shell--phone :where(button, a, input, select, textarea, [role="button"]) {
-  min-block-size: 44px;
-}
-
-.screen-shell--phone :where(nav a, [role="button"]) {
-  display: inline-flex;
-  align-items: center;
-}
-
-/* The phone's first screen fills the screen below the status bar, as iOS
-   apps do, not a card floating on the page. */
-.screen-onboarding.screen-phone-welcome {
-  place-items: start stretch;
-  padding: calc(env(safe-area-inset-top, 0px) + var(--space-5)) max(var(--space-4), env(safe-area-inset-right, 0px))
-    calc(env(safe-area-inset-bottom, 0px) + var(--space-5)) max(var(--space-4), env(safe-area-inset-left, 0px));
-}
-
-.screen-phone-welcome .screen-onboarding__card {
-  display: grid;
-  gap: var(--space-3);
-  max-width: none;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.screen-phone-welcome .screen-onboarding__card > :where(h1, p) {
-  margin: 0;
-}
-
-.screen-phone-welcome .screen-onboarding__card > h1 {
-  margin-bottom: var(--space-2);
-}
-
-.screen-phone-welcome .oik-button {
-  width: 100%;
-  min-block-size: 44px;
-}
-
-.screen-phone-welcome textarea {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 12px;
-  border: 1px solid var(--line2);
-  border-radius: 8px;
-  background: var(--paper);
-  color: var(--ink);
-  font: 13px/1.5 var(--mono);
-}
-
-.screen-phone-debug {
-  display: grid;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.screen-phone-banner {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin: 0 24px 16px;
-  padding: 10px 12px;
-  border: 1px solid var(--signal);
-  border-radius: 8px;
-  color: var(--signal);
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.screen-this-phone {
-  max-width: 680px;
-}
-
-.screen-phone-facts {
-  display: grid;
-  gap: 16px;
-  margin-bottom: 24px;
-}
-
-.screen-phone-facts > div {
-  display: grid;
-  grid-template-columns: minmax(140px, 0.45fr) minmax(0, 1fr);
-  gap: 16px;
-}
-
-.screen-phone-facts dt {
-  color: var(--muted);
-}
-
-.screen-phone-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 .screen-device-qr {
   display: block;
   width: min(100%, 320px);
@@ -7696,18 +7580,6 @@ tr.screen-source {
 
 .screen-device-row {
   gap: 12px;
-}
-
-@media (max-width: 760px) {
-  .screen-phone-banner {
-    margin-right: 16px;
-    margin-left: 16px;
-  }
-
-  .screen-phone-facts > div {
-    grid-template-columns: 1fr;
-    gap: 4px;
-  }
 }
 
 /* ----- Status: a quiet answer above the whole machine ----- */

@@ -26,7 +26,7 @@ COPY crates ./crates
 # The desktop and phone shells are workspace members: cargo reads their
 # manifests, though only the node is built here.
 COPY apps/desktop/src-tauri ./apps/desktop/src-tauri
-COPY apps/mobile/src-tauri ./apps/mobile/src-tauri
+COPY apps/ios/core ./apps/ios/core
 # Vendored crates patched in through [patch.crates-io] (third_party/README.md).
 COPY third_party ./third_party
 COPY tests ./tests

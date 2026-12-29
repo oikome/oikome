@@ -102,6 +102,7 @@ impl Api {
                         descending: None,
                         tags: (!criteria.tags.is_empty()).then(|| criteria.tags.to_vec()),
                         favorite: criteria.favorite.then_some(true),
+                        taken_on: None,
                     },
                 )
                 .await?;

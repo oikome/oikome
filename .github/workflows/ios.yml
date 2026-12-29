@@ -1,0 +1,80 @@
+# The iPhone app (M7): build the Rust core for the Simulator, Home's web cards
+# and the strings, then the app, on pull requests that touch it. The
+# end-to-end check against a real data center (`npm run app-check --workspace
+# @oikome/ios`) needs a booted Simulator and runs locally.
+name: ios
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "apps/ios/**"
+      - "crates/oikome-core/**"
+      - "crates/oikome-device/**"
+      - "crates/oikome-discovery/**"
+      - "crates/oikome-engine/**"
+      - "crates/oikome-identity/**"
+      - "crates/oikome-network/**"
+      - "crates/oikome-protocol/**"
+      - "packages/api/**"
+      - "packages/client/**"
+      - "packages/screens/**"
+      - "packages/ui/**"
+      - "crates/oikome-api/built-in-plugins.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "package-lock.json"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  iphone-simulator:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install the pinned Rust toolchain and the Simulator target
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios-sim
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ios
+          cache-on-failure: true
+
+      - name: Install npm packages
+        run: npm ci
+
+      # Home's web cards, the bundled official plugins and the strings land in
+      # apps/ios/Resources, which the app copies in.
+      - name: Build Home's web cards and the strings
+        run: npm run build --workspace @oikome/client --workspace @oikome/ios
+
+      - name: Type-check the web cards
+        run: npm run typecheck --workspace @oikome/ios
+
+      # The Xcode project's "Build Rust core" phase runs apps/ios/scripts/build-core.sh.
+      - name: Build the app for the Simulator
+        working-directory: apps/ios
+        run: |
+          xcodebuild build-for-testing \
+            -project Oikome.xcodeproj \
+            -scheme Oikome \
+            -configuration Debug \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO

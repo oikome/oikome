@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! The phone's connection check, built for the iOS Simulator and run in it
-//! (`xcrun simctl spawn`) by `apps/mobile/scripts/simulator-check.mjs`: pair
+//! (`xcrun simctl spawn`) by `apps/ios/scripts/simulator-check.mjs`: pair
 //! with a QR's text on the home's network, then read the first chart card on
 //! Home over libp2p only, never the Flight endpoint, and print one line of
 //! JSON saying what was read and over which connection. Nothing secret is

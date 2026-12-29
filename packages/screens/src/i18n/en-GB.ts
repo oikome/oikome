@@ -67,8 +67,7 @@ export const enGB: Strings = overlay(en, {
     catalogNotRead: "The plugin catalogue hasn't been read yet. Check Now reads it.",
   },
   mobile: {
-    welcomeBody: "See the data centre at home: Home, collections, files and search, without changing anything.",
-    dataCenter: "Data centre",
+    welcomeBody: "Your data centre at home, on this iPhone.",
     nodeVersion: "Data centre version",
     removeBody: "This phone immediately loses access to the data centre. Its next request is refused.",
     forgetBody:
@@ -76,7 +75,7 @@ export const enGB: Strings = overlay(en, {
     reachWhy: "Let this iPhone reach your data centre from outside your network?",
     errors: {
       unreachable: "Can't reach the data centre: the computer may be off or asleep. Keep both devices on the same Wi-Fi while pairing.",
-      mobile_protocol_incompatible: "The iPhone app and data centre are incompatible. Update the side named in This iPhone.",
+      mobile_protocol_incompatible: "The iPhone app and the data centre are incompatible versions. Both are listed in Settings.",
       keychain_failed: "Oikome cannot use this iPhone's Keychain. Restart the app; if this continues, reinstall it before pairing again.",
     } as Record<string, string>,
   },
@@ -145,5 +144,8 @@ export const enGB: Strings = overlay(en, {
     replacesNewest: (folder: string) =>
       `The newest backup of this data folder in ${folder} replaces what this data centre holds now: its collections, tables and settings. Changes made since then are lost.`,
     keyHint: "The key saved when this data centre was set up.",
+  },
+  ios: {
+    localNetworkUse: "Oikome connects to your data centre on your local network so you can view Home, collections and files.",
   },
 });

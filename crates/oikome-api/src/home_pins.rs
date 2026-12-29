@@ -117,6 +117,7 @@ impl Api {
                     descending: None,
                     tags: None,
                     favorite: None,
+                    taken_on: None,
                 },
             )
             .await?;

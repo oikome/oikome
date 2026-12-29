@@ -1,7 +1,7 @@
 [workspace]
 members = [
     "apps/desktop/src-tauri",
-    "apps/mobile/src-tauri",
+    "apps/ios/core",
     "crates/*",
     "tests",
     "tests/tools/data-gen",

@@ -363,6 +363,7 @@ The media kit of the examples (crates/oikome-api/assets/examples/brand-deals/
 Media kit 2026.pdf) embeds a subset of IBM Plex Sans, listed below.
 
 Fonts of the web app (packages/ui/src/fonts; the OFL text of each is beside it)
+and of the iPhone app (IBM Plex only, apps/ios/Oikome/Fonts)
   IBM Plex Sans and IBM Plex Mono  -  SIL Open Font License 1.1
   Copyright 2017 IBM Corp. with Reserved Font Name "Plex"
   Space Grotesk  -  SIL Open Font License 1.1
@@ -418,11 +419,6 @@ Servo CSS crates (cssparser, cssparser-macros, dtoa-short, selectors; used by
 qrcode (QR images shown when adding a phone)
   https://github.com/kennytm/qrcode-rust  -  MIT License or Apache License 2.0
   Copyright the qrcode-rust contributors
-
-Tauri Barcode Scanner (tauri-plugin-barcode-scanner and its JavaScript API;
-  scanning the computer's pairing QR code)
-  https://github.com/tauri-apps/plugins-workspace  -  MIT License or Apache License 2.0
-  Copyright Tauri Programme within The Commons Conservancy
 
 Security.framework bindings (security-framework; the phone's identity and UCAN
   in iOS Keychain)

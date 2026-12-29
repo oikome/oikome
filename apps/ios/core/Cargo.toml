@@ -1,0 +1,33 @@
+[package]
+name = "oikome-ios"
+description = "The Oikome iPhone app's Rust core, called from Swift"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+arrow-array = { workspace = true }
+arrow-cast = { workspace = true }
+arrow-ipc = { workspace = true }
+base64 = { workspace = true }
+oikome-device = { path = "../../../crates/oikome-device" }
+oikome-identity = { path = "../../../crates/oikome-identity" }
+oikome-network = { path = "../../../crates/oikome-network" }
+oikome-protocol = { path = "../../../crates/oikome-protocol" }
+percent-encoding = "2.3.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["fs", "rt-multi-thread", "sync"] }
+
+# The keychain (keychain.rs), on Apple systems only: elsewhere the crate
+# compiles for checks and tests without it.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+security-framework = "3.7.0"
+
+[dev-dependencies]
+arrow-schema = { workspace = true }
+tempfile = { workspace = true }

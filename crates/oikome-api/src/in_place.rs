@@ -42,6 +42,8 @@ use crate::{
 
 /// Files listed per page at most.
 const MAX_LIST: u64 = 1000;
+/// Days of the year `list_files` can be asked for at once: a month's.
+const MAX_TAKEN_DAYS: usize = 31;
 const DEFAULT_LIST: u64 = 200;
 /// The most of an original sent for one ranged request.
 const MAX_RANGE: u64 = 8 << 20;
@@ -378,21 +380,28 @@ impl Api {
         Ok(())
     }
 
-    /// Keep the files that have every wanted tag and the heart, then put
-    /// that answer in the page the caller asked for.
+    /// Keep the files that have every wanted tag, the heart and a wanted day,
+    /// then put that answer in the page the caller asked for.
+    #[allow(clippy::too_many_arguments)]
     fn filter_listing(
         &self,
         space: &str,
         listing: &mut FileListing,
         tags: &[String],
         favorite_only: bool,
+        taken_on: Option<&[String]>,
         offset: u64,
         limit: u64,
     ) -> Result<(), ApiError> {
         let marks = self.file_marks(space)?;
-        listing
-            .files
-            .retain(|file| marks.matches(&file.path, tags, favorite_only));
+        listing.files.retain(|file| {
+            marks.matches(&file.path, tags, favorite_only)
+                && taken_on.is_none_or(|days| {
+                    // `taken` starts `YYYY-MM-DD` (inplace's `written_time`, `wall_time`).
+                    let day = file.taken.as_deref().and_then(|t| t.get(5..10));
+                    day.is_some_and(|day| days.iter().any(|d| d == day))
+                })
+        });
         listing.total = listing.files.len() as u64;
         listing.folders.clear();
         listing.files = std::mem::take(&mut listing.files)
@@ -402,6 +411,24 @@ impl Api {
             .collect();
         Ok(())
     }
+}
+
+/// `MM-DD`: a month and a day some year has (`02-29` included).
+fn is_day_of_year(day: &str) -> bool {
+    let (Some(month), Some(date)) = (day.get(..2), day.get(3..)) else {
+        return false;
+    };
+    let digits = |s: &str| s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit());
+    day.len() == 5
+        && day.as_bytes()[2] == b'-'
+        && digits(month)
+        && digits(date)
+        && chrono::NaiveDate::from_ymd_opt(
+            2000,
+            month.parse().unwrap_or(0),
+            date.parse().unwrap_or(0),
+        )
+        .is_some()
 }
 
 fn saved_listing(
@@ -1541,7 +1568,15 @@ impl Api {
         let space = req.space.clone();
         let filter_tags = req.tags.clone().unwrap_or_default();
         let favorite_only = req.favorite == Some(true);
-        let filtering = !filter_tags.is_empty() || favorite_only;
+        let taken_on = req.taken_on.clone();
+        if let Some(days) = &taken_on {
+            if days.len() > MAX_TAKEN_DAYS || !days.iter().all(|d| is_day_of_year(d)) {
+                return Err(ApiError::invalid(format!(
+                    "takenOn takes at most {MAX_TAKEN_DAYS} days, each as MM-DD"
+                )));
+            }
+        }
+        let filtering = !filter_tags.is_empty() || favorite_only || taken_on.is_some();
         let wanted_offset = req.offset.unwrap_or(0);
         let wanted_limit = req.limit.unwrap_or(DEFAULT_LIST).clamp(1, MAX_LIST);
         if let Some(entries) = self.saved_entries(&req.space).await? {
@@ -1558,6 +1593,7 @@ impl Api {
                     &mut listing,
                     &filter_tags,
                     favorite_only,
+                    taken_on.as_deref(),
                     wanted_offset,
                     wanted_limit,
                 )?;
@@ -1588,23 +1624,23 @@ impl Api {
             FileKind::Dataset => inplace::DATASET,
             FileKind::Other => inplace::OTHER,
         });
+        let order = req.sort.map(|sort| match sort {
+            FileSort::Name => inplace::FileOrder::Name,
+            FileSort::Modified => inplace::FileOrder::Modified,
+            FileSort::Size => inplace::FileOrder::Size,
+            FileSort::Kind => inplace::FileOrder::Kind,
+        });
+        let descending = req.descending.unwrap_or(false);
         let listing = if req.deep == Some(true) {
-            inplace::list_deep(&self.catalog, &location, kind, offset, limit)?
+            let order = order.map(|order| (order, descending));
+            inplace::list_deep(&self.catalog, &location, kind, order, offset, limit)?
         } else {
-            let order = match req.sort {
-                None => inplace::FileOrder::Kinds,
-                Some(FileSort::Name) => inplace::FileOrder::Name,
-                Some(FileSort::Modified) => inplace::FileOrder::Modified,
-                Some(FileSort::Size) => inplace::FileOrder::Size,
-                Some(FileSort::Kind) => inplace::FileOrder::Kind,
-            };
-            let descending = req.descending.unwrap_or(false);
             inplace::list(
                 &self.catalog,
                 &location,
                 folder,
                 kind,
-                (order, descending),
+                (order.unwrap_or_default(), descending),
                 offset,
                 limit,
             )?
@@ -1635,6 +1671,7 @@ impl Api {
                 &mut listing,
                 &filter_tags,
                 favorite_only,
+                taken_on.as_deref(),
                 wanted_offset,
                 wanted_limit,
             )?;

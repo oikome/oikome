@@ -1608,7 +1608,8 @@ folder?: string, offset?: number,
  */
 limit?: number,
 /**
- * Files of every folder (no folders listed), the most recent first.
+ * Files of every folder (no folders listed), the most recently taken or
+ * written first when `sort` is left out.
  */
 deep?: boolean,
 /**
@@ -1631,7 +1632,12 @@ tags?: Array<string>,
 /**
  * Only favorited files when true.
  */
-favorite?: boolean, };
+favorite?: boolean,
+/**
+ * Only files taken on one of these days of the year, `MM-DD`, in any
+ * year; at most 31.
+ */
+takenOn?: Array<string>, };
 
 /**
  * A folder of a collection viewed in place: the folders in it, and a page
@@ -3885,7 +3891,8 @@ name: string | null, method: string, spaces: Array<string>,
 shareId: string | null, outcome: AccessOutcome, reason: string | null,
 /**
  * Requests merged into this item (failed authentications in one
- * minute; an assistant's reads of one collection in one minute).
+ * minute; an assistant's reads of one collection in one minute; one
+ * kind of read of a collection by an owner's device in one minute).
  */
 count: number,
 /**

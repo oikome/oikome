@@ -1573,6 +1573,108 @@ async fn object_storage_needs_its_bucket_and_keys() {
 }
 
 #[tokio::test]
+async fn photos_taken_on_days_of_any_year() {
+    let n = node();
+    let root = std::path::PathBuf::from(n.catalog.root_path());
+    let trips = root.join("Trips");
+    std::fs::create_dir_all(trips.join("Winter")).unwrap();
+    let mut png = Vec::new();
+    image_png(&mut png);
+    for name in [
+        "eve.png",
+        "Winter/new-year.png",
+        "summer.png",
+        "last-week.png",
+    ] {
+        std::fs::write(trips.join(name), &png).unwrap();
+    }
+    std::fs::write(
+        trips.join("captions.csv"),
+        "file,title,place,taken,credit\n\
+         eve.png,Eve,,2023-12-31 22:10,\n\
+         summer.png,Summer,,2024-06-15,\n\
+         last-week.png,Last week,,2025-12-24 09:00,\n",
+    )
+    .unwrap();
+    std::fs::write(
+        trips.join("Winter/captions.csv"),
+        "file,title,place,taken,credit\nnew-year.png,New year,,2025-01-02T08:00:00,\n",
+    )
+    .unwrap();
+    n.api
+        .view_in_place(
+            &OWNER,
+            ViewInPlace {
+                place: None,
+                path: trips.to_string_lossy().into_owned(),
+                name: None,
+            },
+        )
+        .await
+        .unwrap();
+    let taken_on = |days: &[&str]| ListFiles {
+        space: "trips".into(),
+        folder: None,
+        offset: None,
+        limit: None,
+        deep: Some(true),
+        kind: Some(FileKind::Image),
+        sort: None,
+        descending: None,
+        tags: None,
+        favorite: None,
+        taken_on: Some(days.iter().map(|d| d.to_string()).collect()),
+    };
+    let titles = |listing: FileListing| {
+        let mut titles: Vec<String> = listing.files.into_iter().filter_map(|f| f.title).collect();
+        titles.sort();
+        titles
+    };
+
+    // Three days either side of New Year's Day, across the turn of the year
+    // and in any year; a photo taken outside them is left out.
+    let around = [
+        "12-29", "12-30", "12-31", "01-01", "01-02", "01-03", "01-04",
+    ];
+    let found = n.api.list_files(&OWNER, taken_on(&around)).await.unwrap();
+    assert_eq!(found.total, 2);
+    assert_eq!(titles(found), ["Eve", "New year"]);
+    let found = n
+        .api
+        .list_files(&OWNER, taken_on(&["12-24"]))
+        .await
+        .unwrap();
+    assert_eq!(titles(found), ["Last week"]);
+    // No days, no photos.
+    let found = n.api.list_files(&OWNER, taken_on(&[])).await.unwrap();
+    assert!(found.files.is_empty());
+
+    // Days are MM-DD that a year can have, at most 31 of them.
+    for bad in ["1231", "12-1", "13-01", "00-10", "02-30", "+1-01", "12-31 "] {
+        let refused = n
+            .api
+            .list_files(&OWNER, taken_on(&[bad]))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Invalid, "{bad}");
+    }
+    let leap = n
+        .api
+        .list_files(&OWNER, taken_on(&["02-29"]))
+        .await
+        .unwrap();
+    assert!(leap.files.is_empty());
+    let month: Vec<String> = (1..=32).map(|d| format!("01-{:02}", d.min(31))).collect();
+    let month: Vec<&str> = month.iter().map(String::as_str).collect();
+    let refused = n
+        .api
+        .list_files(&OWNER, taken_on(&month))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Invalid);
+}
+
+#[tokio::test]
 async fn a_new_data_center_gets_examples_once() {
     let n = node();
     let added = n.api.add_examples(&OWNER, Empty {}).await.unwrap();
@@ -1613,6 +1715,7 @@ async fn a_new_data_center_gets_examples_once() {
         descending: None,
         tags: None,
         favorite: None,
+        taken_on: None,
     };
     let top = n.api.list_files(&OWNER, list(false)).await.unwrap();
     assert_eq!(top.files.len(), 2);
@@ -3542,6 +3645,11 @@ async fn a_source_pauses_and_comes_back_into_its_collection() {
     assert!(n.api.pull_source(&OWNER, spending()).await.is_err());
     let runs = n.api.list_source_runs(&OWNER, spending()).await.unwrap();
     assert!(runs[0].failure.is_some(), "{runs:?}");
+    // The collection changed when rows came in, not at the syncs after it.
+    let brought = runs.iter().find(|r| r.upserted == 3).unwrap().at_ms;
+    let listed = n.api.list_spaces(&OWNER, Empty {}).await.unwrap();
+    let filled = listed.iter().find(|s| s.name == "spending").unwrap();
+    assert_eq!(filled.changed_at_ms, Some(brought));
 }
 
 /// Search finds what sources brought in (photo captions, notes, table rows),
@@ -4744,6 +4852,7 @@ async fn imports_stay_in_the_current_folder_and_convert_only_an_empty_collection
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await
@@ -5066,6 +5175,7 @@ async fn folders_are_viewed_in_place_and_folder_sources_become_so() {
         descending: None,
         tags: None,
         favorite: None,
+        taken_on: None,
     };
     let first = n.api.list_files(&OWNER, page(None, 0, 2)).await.unwrap();
     assert_eq!(first.total, 4);
@@ -5122,6 +5232,7 @@ async fn folders_are_viewed_in_place_and_folder_sources_become_so() {
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await
@@ -5129,6 +5240,21 @@ async fn folders_are_viewed_in_place_and_folder_sources_become_so() {
     assert_eq!(deep.total, 4);
     assert!(deep.folders.is_empty());
     assert!(deep.files.iter().all(|f| f.kind == FileKind::Note));
+    // Every folder at once, in the order asked for.
+    let named = n
+        .api
+        .list_files(
+            &OWNER,
+            ListFiles {
+                deep: Some(true),
+                sort: Some(FileSort::Name),
+                ..page(None, 0, 10)
+            },
+        )
+        .await
+        .unwrap();
+    let names: Vec<&str> = named.files.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["0.txt", "1.txt", "2.txt", "ferry.md", "tram.png"]);
     let note = n
         .api
         .read_file(
@@ -5352,6 +5478,7 @@ async fn a_whole_folder_joins_an_existing_file_collection() {
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await
@@ -5457,6 +5584,7 @@ async fn a_folder_on_a_storage_joins_a_collection_by_reference() {
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await
@@ -5682,6 +5810,7 @@ async fn safe_text_editing_preserves_sources_copies_and_confirmation_boundaries(
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await
@@ -6448,6 +6577,7 @@ async fn save_to_space_keeps_original_bytes_and_portfolio() {
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await
@@ -9623,6 +9753,7 @@ async fn datasets_in_a_folder_are_analysis_tables_read_in_place() {
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await
@@ -9861,6 +9992,7 @@ async fn a_raw_file_is_shown_by_an_installed_preview_plugin_in_the_sandbox() {
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await
@@ -10170,6 +10302,7 @@ async fn real_notion_token_update_keeps_the_old_token_and_files() {
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await
@@ -10204,6 +10337,7 @@ async fn real_notion_token_update_keeps_the_old_token_and_files() {
                 descending: None,
                 tags: None,
                 favorite: None,
+                taken_on: None,
             },
         )
         .await

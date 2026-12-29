@@ -1635,7 +1635,8 @@ test("Agents › Skills: a skill written here, turned on, reaches any MCP client
   await adding.getByRole("textbox", { name: "Name" }).fill("packing-list");
   await adding.getByRole("button", { name: "Create Skill" }).click();
   await expect(page).toHaveURL(`${base}/agents/skills/packing-list`);
-  await expect(page.getByRole("heading", { name: "packing-list", level: 1 })).toBeVisible();
+  // SKILL.md begins with a heading of the same name.
+  await expect(page.locator(".screen-title")).toHaveText("packing-list");
   await expect(page.getByRole("switch", { name: "Your agents can use packing-list" })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("button", { name: "Edit SKILL.md" }).click();
   const editing = page.getByRole("dialog", { name: "Edit SKILL.md · packing-list" });
@@ -1850,7 +1851,7 @@ test("one-click MCP setup configures isolated Kimi Code and Codex homes safely",
         expect(text).toContain("# keep me");
         expect(text).toContain('enabled_tools = ["search"]');
       }
-      await dialog.getByText("Close", { exact: true }).click();
+      await dialog.getByRole("button", { name: "Done" }).click();
     }
   } finally {
     await isolatedContext.close();

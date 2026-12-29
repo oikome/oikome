@@ -22,7 +22,7 @@ Oikome has not been released yet. Everything below is in the `main` branch.
 - Sharing: contacts and contact groups, invites delivered to a contact's data center, shares you can take back at any time, public shares, lending your computer to contacts, and reaching home from another network without a relay.
 - Backups: scheduled, incremental and encrypted, to up to four places.
 - Plugins: Home cards, previews that run in a sandbox, data sources and AI client setup; a catalog of official and community plugins, with updates and a way to turn a plugin off.
-- Apps: a web app in nine languages, a desktop app for Macs with Apple silicon, and an iPhone app that pairs on the same Wi-Fi to read your data center.
+- Apps: a web app in nine languages, a desktop app for Macs with Apple silicon, and an iPhone app (iOS 18 and later) that pairs on the same Wi-Fi to read your data center: Home as you arranged it, your collections, photos from this week in earlier years and search, in screens made for the iPhone.
 - Activity: a record of who read what, and when.
 
 [unreleased]: https://github.com/oikome/oikome/commits/main

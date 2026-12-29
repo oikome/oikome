@@ -63,6 +63,12 @@ final class Check: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: 20), "the photos collection does not show its photos")
         tile.tap()
         XCTAssertTrue(app.staticTexts[photo].waitForExistence(timeout: 20), "the photo did not open")
+        let picture = app.images["picture"].firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 20), "the photo has no picture")
+        picture.pinch(withScale: 2, velocity: 2)
+        XCTAssertGreaterThan(picture.frame.width, app.frame.width * 1.2, "two fingers did not enlarge the photo")
+        app.windows.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts[photo].waitForExistence(timeout: 10), "a tap did not bring the photo's caption back")
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
         XCTAssertTrue(tile.waitForExistence(timeout: 10) && tile.isHittable, "swiping right did not go back to the collection")

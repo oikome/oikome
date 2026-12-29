@@ -112,7 +112,7 @@ struct RouteView: View {
         switch route {
         case .collection(let space): CollectionView(space: space).modifier(ZoomIn(id: space, zoom: zoom))
         case .folder(let space, let path): FolderView(space: space, folder: path).modifier(ZoomIn(id: space + "/" + path, zoom: zoom))
-        case .photo(let space, let path): PhotoViewer(space: space, start: path).modifier(ZoomIn(id: space + "/" + path, zoom: zoom))
+        case .photo(let space, let path): PhotoViewer(space: space, start: path, zoom: zoom)
         case .note(let space, let path): NoteReader(space: space, path: path).modifier(ZoomIn(id: space + "/" + path, zoom: zoom))
         case .sharedNote(let space, let file): NoteReader(space: space, path: file.path, shared: file)
         case .fileTable(let space, let path): TableScreen(source: .file(space, path)).modifier(ZoomIn(id: space + "/" + path, zoom: zoom))

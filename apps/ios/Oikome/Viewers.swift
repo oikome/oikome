@@ -65,11 +65,12 @@ struct Opening: View {
 
 // MARK: - Photos
 
-/// A photo on paper with its caption under it, like a printed page; tap for the photo alone. Swipes through the
-/// pictures of its folder.
+/// A photo on paper with its caption under it, like a printed page; tap for the photo alone, as it is while two fingers
+/// or a double tap enlarge it. Swipes through the pictures of its folder.
 struct PhotoViewer: View {
     let space: String
     let start: String
+    var zoom: Namespace.ID?
     @Environment(Store.self) private var store
     @State private var photos: [FileItem] = []
     /// Whether `photos` are all the folder's pictures, so that one can be said to be the third of twelve.
@@ -78,6 +79,7 @@ struct PhotoViewer: View {
     @State private var bare = false
     @State private var showInfo = false
     @State private var failure: Failure?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let photo = photos.first { $0.path == current }
@@ -86,7 +88,8 @@ struct PhotoViewer: View {
             ForEach(photos) { p in
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    FullPicture(space: space, file: p)
+                    FullPicture(space: space, file: p, shown: p.path == current, alone: $bare) { dismiss() }
+                        .layoutPriority(bare ? 1 : 0)
                     if !bare {
                         VStack(alignment: .leading, spacing: 4) {
                             if let title = p.givenTitle { Text(title).font(.oTitle).foregroundStyle(Ink.ink) }
@@ -102,8 +105,7 @@ struct PhotoViewer: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { bare.toggle() } }
+                .background { Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.easeOut(duration: 0.2)) { bare.toggle() } } }
                 .tag(p.path)
             }
         }
@@ -111,6 +113,7 @@ struct PhotoViewer: View {
         .overlay(alignment: .top) { if photos.isEmpty { Unreachable(failure: failure).padding(.top, 20) } }
         .background(bare ? Color.black : Ink.paper)
         .ignoresSafeArea(edges: bare ? .all : [])
+        .modifier(ZoomIn(id: space + "/" + (current.isEmpty ? start : current), zoom: zoom))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarHidden(bare)
         .statusBarHidden(bare)
@@ -149,12 +152,16 @@ struct PhotoViewer: View {
 struct FullPicture: View {
     let space: String
     let file: FileItem
+    /// Whether it is the page on the screen, not one swiped past.
+    let shown: Bool
+    @Binding var alone: Bool
+    let close: () -> Void
     @Environment(Store.self) private var store
     @State private var image: UIImage?
     @State private var failure: Failure?
     var body: some View {
         Group {
-            if let image { Image(uiImage: image).resizable().scaledToFit() }
+            if let image { ZoomingPicture(image: image, label: file.caption, shown: shown, alone: $alone, close: close) }
             else if failure != nil || store.status.state == "offline" { Unreachable(failure: failure) }
             else { ProgressView().frame(maxWidth: .infinity, minHeight: 200) }
         }
@@ -166,6 +173,129 @@ struct FullPicture: View {
                 if let full = UIImage(data: reply.body) { image = full }
             } catch let error as Failure { failure = error } catch {}
             if image == nil { image = await Thumbs.shared.image(space, file.path) }
+        }
+    }
+}
+
+/// A picture that two fingers or a double tap enlarge, as far as the computer's viewer does. On paper it keeps its own
+/// shape; alone it has the whole screen.
+private struct ZoomingPicture: UIViewRepresentable {
+    let image: UIImage
+    let label: String
+    let shown: Bool
+    @Binding var alone: Bool
+    let close: () -> Void
+
+    func makeUIView(context: Context) -> PictureScroll { PictureScroll() }
+
+    func updateUIView(_ view: PictureScroll, context: Context) {
+        view.picture.image = image
+        view.picture.accessibilityLabel = label
+        view.tapped = { withAnimation(.easeOut(duration: 0.2)) { alone.toggle() } }
+        view.enlarging = { if !alone { withAnimation(.easeOut(duration: 0.2)) { alone = true } } }
+        view.closing = close
+        if !alone || !shown, view.zoomScale > 1 { view.setZoomScale(1, animated: shown) }
+        view.setNeedsLayout()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: PictureScroll, context: Context) -> CGSize? {
+        let room = proposal.replacingUnspecifiedDimensions(by: image.size)
+        return alone ? room : image.size.fitted(in: room)
+    }
+}
+
+private extension CGSize {
+    func fitted(in room: CGSize) -> CGSize {
+        let scale = min(room.width / width, room.height / height)
+        return CGSize(width: width * scale, height: height * scale)
+    }
+}
+
+/// The scroll view a picture is enlarged in: at scale 1 the picture is fitted, and it stays in the middle until it is
+/// larger than the view.
+private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+    let picture = UIImageView()
+    var tapped: () -> Void = {}
+    var enlarging: () -> Void = {}
+    var closing: () -> Void = {}
+    private var wasFitted = true
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delegate = self
+        contentInsetAdjustmentBehavior = .never
+        // The page keeps clear of the screen's top and foot; an enlarged picture goes on under them.
+        clipsToBounds = false
+        maximumZoomScale = 4
+        pinchGestureRecognizer?.addTarget(self, action: #selector(pinched))
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        picture.isAccessibilityElement = true
+        picture.accessibilityTraits = .image
+        picture.accessibilityIdentifier = "picture"
+        addSubview(picture)
+        let twice = UITapGestureRecognizer(target: self, action: #selector(tappedTwice))
+        twice.numberOfTapsRequired = 2
+        let once = UITapGestureRecognizer(target: self, action: #selector(tappedOnce))
+        once.require(toFail: twice)
+        addGestureRecognizer(twice)
+        addGestureRecognizer(once)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let size = picture.image?.size, size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
+        let fitted = size.fitted(in: bounds.size)
+        if picture.bounds.size != fitted {
+            picture.bounds.size = fitted
+            contentSize = CGSize(width: fitted.width * zoomScale, height: fitted.height * zoomScale)
+        }
+        maximumZoomScale = max(4, size.width / fitted.width)
+        picture.center = CGPoint(x: contentSize.width / 2, y: contentSize.height / 2)
+        let side = max(0, (bounds.width - contentSize.width) / 2), top = max(0, (bounds.height - contentSize.height) / 2)
+        contentInset = UIEdgeInsets(top: top, left: side, bottom: top, right: side)
+    }
+
+    /// An enlarged picture follows the fingers before its page does; at its edge the picture beside it still comes.
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        zoomScale > 1 && (gesture == panGestureRecognizer || gesture == pinchGestureRecognizer) && !(other.view is UIScrollView)
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        alwaysBounceVertical = zoomScale > 1
+        if isZooming, zoomScale > 1 { enlarging() }
+    }
+
+    @objc private func tappedOnce() { tapped() }
+
+    /// Closing the fingers on a fitted picture closes its page, as on any page that zoomed open.
+    @objc private func pinched(_ pinch: UIPinchGestureRecognizer) {
+        if pinch.state == .began { wasFitted = zoomScale < 1.01 }
+        if pinch.state == .ended, wasFitted, pinch.scale < 0.9 { closing() }
+    }
+
+    /// Three times the fitted size, or the picture's own when that is smaller, with the place tapped in the middle.
+    @objc private func tappedTwice(_ tap: UITapGestureRecognizer) {
+        guard zoomScale == 1 else { return setZoomScale(1, animated: true) }
+        guard let page = window.map({ $0.bounds.inset(by: $0.safeAreaInsets).size }), let size = picture.image?.size else { return }
+        let place = tap.location(in: picture)
+        let fitted = size.fitted(in: page)
+        let scale = min(3, size.width / fitted.width)
+        guard scale > 1 else { return }
+        enlarging()
+        func start(_ place: CGFloat, _ length: CGFloat, _ page: CGFloat) -> CGFloat {
+            length < page ? (length - page) / 2 : max(0, min(place * length - page / 2, length - page))
+        }
+        let offset = CGPoint(x: start(place.x / picture.bounds.width, fitted.width * scale, page.width),
+                             y: start(place.y / picture.bounds.height, fitted.height * scale, page.height))
+        UIView.animate(withDuration: 0.3) {
+            self.zoomScale = scale
+            self.contentOffset = offset
+            self.layoutIfNeeded()
         }
     }
 }

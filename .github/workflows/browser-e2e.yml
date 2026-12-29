@@ -118,13 +118,22 @@ jobs:
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
 
       # DuckDB's extensions the acceptance scenario's datasets need (lance is
-      # 230 MB), in the folder the acceptance nodes share: fetched by the
-      # scenario on a miss, kept per DuckDB version.
+      # 230 MB), in the folder the acceptance nodes share: fetched by the next
+      # step on a miss, kept per DuckDB version.
       - name: Cache DuckDB's extensions
         uses: actions/cache@v4
         with:
           path: target/tmp/duckdb-extensions
           key: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb.outputs.version }}
+
+      # Once, before the specs, which run side by side: two nodes fetching the
+      # same extension at once stop each other. What is there is skipped.
+      - name: Install DuckDB's extensions
+        run: >-
+          LD_LIBRARY_PATH="$DUCKDB_LIB_DIR" target/debug/oikome
+          --root "$RUNNER_TEMP/extensions"
+          --extension-dir "$PWD/target/tmp/duckdb-extensions"
+          extensions install lance iceberg
 
       - name: Browser tests
         working-directory: e2e

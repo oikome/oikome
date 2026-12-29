@@ -464,7 +464,7 @@ async fn a_phone_with_another_device_protocol_is_told_what_to_update() {
 }
 
 /// Activity names the phone, also once it is removed, and its refused
-/// requests stay apart from its reads.
+/// requests stay apart from its reads, which share a line a minute.
 #[tokio::test]
 async fn activity_shows_each_request_of_a_phone_by_its_name() {
     let node = Node::new(128).serve().await;
@@ -472,10 +472,12 @@ async fn activity_shows_each_request_of_a_phone_by_its_name() {
     let phone = Arc::new(NodeIdentity::from_seed(&[129; 32]));
     let (_, _, paired) = pair(&node, &phone, "Kitchen iPhone").await;
     let client = device_client(&node, &phone, &paired.ucan);
-    client
-        .device("list_tables", serde_json::json!({"space": "notes"}))
-        .await
-        .unwrap();
+    for _ in 0..2 {
+        client
+            .device("list_tables", serde_json::json!({"space": "notes"}))
+            .await
+            .unwrap();
+    }
     assert_eq!(
         remote_reason(
             client
@@ -530,6 +532,7 @@ async fn activity_shows_each_request_of_a_phone_by_its_name() {
     assert_eq!(read.who, AccessWho::Device);
     assert_eq!(read.name.as_deref(), Some("Kitchen iPhone"));
     assert_eq!(read.spaces, vec!["notes".to_string()]);
+    assert_eq!(read.count, 2);
     let refused = find("device:run_sql", AccessOutcome::Denied);
     assert_eq!(refused.who, AccessWho::Device);
     assert_eq!(refused.name.as_deref(), Some("Kitchen iPhone"));

@@ -11,5 +11,10 @@ export { LANGUAGES, language, setLanguage, startLanguage } from "./i18n/language
 export type { Language } from "./i18n/languages";
 export { applyTheme, savedTheme } from "./theme";
 export type { Theme } from "./theme";
-export { PhoneBanner, PhoneGate, ThisPhone } from "./mobile";
-export type { PhonePlatform, PhoneStatus } from "./mobile";
+
+// Home's cards one at a time, for the iPhone app's pages that draw them.
+export { CapabilitiesProvider, ClientProvider } from "./data";
+export { LatestCard, TotalsCard } from "./cards";
+export { loadPreview } from "./content";
+export { HomeChartCard } from "./screens/HomeChartCard";
+export { PluginCard } from "./plugins";

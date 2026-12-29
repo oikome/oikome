@@ -164,7 +164,7 @@ impl Api {
         let Some(location) = self.session(None).in_place_location(&req.source)? else {
             return Ok(Vec::new());
         };
-        let listing = inplace::list_deep(&self.catalog, &location, None, 0, 200_000)?;
+        let listing = inplace::list_deep(&self.catalog, &location, None, None, 0, 200_000)?;
         let wanted: Option<BTreeSet<String>> = req
             .paths
             .as_ref()

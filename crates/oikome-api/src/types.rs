@@ -324,7 +324,8 @@ pub struct ListFiles {
     pub offset: Option<u64>,
     /// At most 1,000; 200 when left out.
     pub limit: Option<u64>,
-    /// Files of every folder (no folders listed), the most recent first.
+    /// Files of every folder (no folders listed), the most recently taken or
+    /// written first when `sort` is left out.
     pub deep: Option<bool>,
     /// Only files of this kind.
     pub kind: Option<FileKind>,
@@ -337,6 +338,9 @@ pub struct ListFiles {
     pub tags: Option<Vec<String>>,
     /// Only favorited files when true.
     pub favorite: Option<bool>,
+    /// Only files taken on one of these days of the year, `MM-DD`, in any
+    /// year; at most 31.
+    pub taken_on: Option<Vec<String>>,
 }
 
 /// What a folder's files are put in order by.
@@ -4208,7 +4212,8 @@ pub struct AccessItem {
     pub outcome: AccessOutcome,
     pub reason: Option<String>,
     /// Requests merged into this item (failed authentications in one
-    /// minute; an assistant's reads of one collection in one minute).
+    /// minute; an assistant's reads of one collection in one minute; one
+    /// kind of read of a collection by an owner's device in one minute).
     pub count: u64,
     /// What it asked for, where that says more: an assistant's search words.
     pub detail: Option<String>,

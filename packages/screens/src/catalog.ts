@@ -92,11 +92,10 @@ export function waiting(plugins: Plugin[]): Plugin[] {
  * How many plugin updates wait for the owner (none: undefined), for the
  * sidebar; looked at again on each page and when a page changed plugins.
  */
-export function useWaitingUpdates(enabled: boolean, path: string): number | undefined {
+export function useWaitingUpdates(path: string): number | undefined {
   const client = useClient();
   const [count, setCount] = useState<number>();
   useEffect(() => {
-    if (!enabled) return;
     let stopped = false;
     const look = () => {
       client
@@ -112,7 +111,7 @@ export function useWaitingUpdates(enabled: boolean, path: string): number | unde
       stopped = true;
       window.removeEventListener(PLUGINS_CHANGED, look);
     };
-  }, [client, enabled, path]);
+  }, [client, path]);
   return count;
 }
 

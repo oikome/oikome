@@ -32,15 +32,14 @@ function line(invite: Invite): string {
   return invite.kind === "compute" ? s.lendsYou(invite.fromName) : s.invitedYou(invite.fromName, invite.space);
 }
 
-/** The invites waiting here (none: undefined), kept current while the page is seen. Off on a phone. */
-export function useWaitingInvites(enabled: boolean): number | undefined {
+/** The invites waiting here (none: undefined), kept current while the page is seen. */
+export function useWaitingInvites(): number | undefined {
   const client = useClient();
   const toast = useToast();
   const [count, setCount] = useState<number>();
   // When the newest invite seen arrived; none before the first look.
   const known = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (!enabled) return;
     let stopped = false;
     // Quiet: the first look, and after this page changed them itself.
     const look = async (quiet: boolean) => {
@@ -81,7 +80,7 @@ export function useWaitingInvites(enabled: boolean): number | undefined {
       document.removeEventListener("visibilitychange", onSeen);
       window.removeEventListener(INVITES_HANDLED, onHandled);
     };
-  }, [client, toast, enabled]);
+  }, [client, toast]);
   return count;
 }
 

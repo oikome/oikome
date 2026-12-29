@@ -207,6 +207,9 @@ impl OikomeFlightService {
             Ok(_) => {
                 entry.outcome = Outcome::Allowed;
                 entry.reason = None;
+                // A phone shows one screen with many reads: one line a minute
+                // for each kind of read of a collection.
+                entry.merge |= entry.method.starts_with("device:");
             }
             Err(status) => {
                 entry.outcome = match status.code() {

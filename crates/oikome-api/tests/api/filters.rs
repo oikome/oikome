@@ -279,6 +279,7 @@ fn list_all(space: &str) -> ListFiles {
         descending: None,
         tags: None,
         favorite: None,
+        taken_on: None,
     }
 }
 

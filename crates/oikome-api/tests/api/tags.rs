@@ -59,6 +59,7 @@ fn list(space: &str) -> ListFiles {
         descending: None,
         tags: None,
         favorite: None,
+        taken_on: None,
     }
 }
 

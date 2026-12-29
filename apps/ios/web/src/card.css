@@ -1,0 +1,29 @@
+/* Copyright 2025 The Oikome Authors. Licensed under the Apache License, Version 2.0. */
+
+/* A card fills the app's frame: the app draws its edge, so the card's own goes. */
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+}
+
+#root > .oik-card {
+  height: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* While a card is being read. */
+#root > .oik-skel {
+  height: calc(100% - 2 * var(--space-4));
+  margin: var(--space-4);
+}
+
+/* On its own page the app says what the chart is called and what it is made of. */
+[data-card="full"] .screen-home-chart__head {
+  display: none;
+}

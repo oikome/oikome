@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Oikome app: the shell around the screens, and which screen a path
-// shows. Every platform (the web now, desktop and phone later) renders this
-// with its own NodeClient.
+// shows. The web and desktop apps render this with their own NodeClient; the
+// iPhone app has native screens and draws only Home's cards with these.
 
 import { useEffect, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -13,10 +13,10 @@ import type { NodeClient, NodeInfo, StorageSummary } from "@oikome/client";
 import { collectionTitle } from "./covers";
 import { onApple } from "./desktop";
 import { folderOf, folderPath } from "./item";
-import { CapabilitiesProvider, ClientProvider, useClient, useLoad } from "./data";
+import { ClientProvider, useClient, useLoad } from "./data";
 import type { Loaded } from "./data";
 import { StatusBell, StatusScreen } from "./screens/Status";
-import { EMPTY_STATUS, loadStatus, notifyNewAttention } from "./status";
+import { loadStatus, notifyNewAttention } from "./status";
 import type { StatusData } from "./status";
 import { usedOfTotal } from "./format";
 import { Palette } from "./palette";
@@ -24,8 +24,6 @@ import { BackLink, Marquee } from "./parts";
 import { useLanguage } from "./i18n/languages";
 import { INVITES_PATH, useWaitingInvites } from "./invites";
 import { NetworkStatus } from "./network";
-import { PhoneBanner, PhoneGate, PhoneUnreachable, ThisPhone } from "./mobile";
-import type { PhonePlatform } from "./mobile";
 import { Link, navigate, previousPage, useLocation } from "./router";
 import { Activity } from "./screens/Activity";
 import { Assistants } from "./screens/Assistants";
@@ -50,29 +48,21 @@ import { Sharing } from "./screens/Sharing";
 import { PublicPage } from "./screens/PublicPage";
 import { strings } from "./strings";
 
-export function App({ client, phone }: { client: NodeClient; phone?: PhonePlatform }) {
+export function App({ client }: { client: NodeClient }) {
   // A new language draws the app again from the start, so every word,
   // date and number is in it.
   const language = useLanguage();
   const path = window.location.pathname;
-  const publicPage = !phone && /^\/public\/[0-9a-f]{64}\/?$/.test(path);
+  const publicPage = /^\/public\/[0-9a-f]{64}\/?$/.test(path);
   return (
     <ClientProvider client={client}>
-      <CapabilitiesProvider value={phone ? {
-        readOnly: true,
-        platform: "ios",
-        pluginUrl: (id, entry) => `oikome-plugin://localhost/plugins/${encodeURIComponent(id)}/${entry}`,
-      } : { readOnly: false }}>
-        <ToastProvider>
-          {publicPage ? (
-            <PublicPage key={language} id={path.slice("/public/".length, "/public/".length + 64)} />
-          ) : phone ? (
-            <PhoneGate platform={phone}><Root key={language} phone={phone} /></PhoneGate>
-          ) : (
-            <Root key={language} />
-          )}
-        </ToastProvider>
-      </CapabilitiesProvider>
+      <ToastProvider>
+        {publicPage ? (
+          <PublicPage key={language} id={path.slice("/public/".length, "/public/".length + 64)} />
+        ) : (
+          <Root key={language} />
+        )}
+      </ToastProvider>
     </ClientProvider>
   );
 }
@@ -127,13 +117,13 @@ function sectionOf(path: string): Page | undefined {
   );
 }
 
-function Root({ phone }: { phone?: PhonePlatform }) {
+function Root() {
   const client = useClient();
   const { path, query } = useLocation();
-  const status = useLoad(() => (phone ? Promise.resolve(EMPTY_STATUS) : loadStatus(client)), [path, phone]);
+  const status = useLoad(() => loadStatus(client), [path]);
   const node = useLoad(async () => {
     const [info, spaces] = await Promise.all([client.nodeInfo(), client.listSpaces()]);
-    return { info, firstRun: !phone && !info.name && !info.recoveryKeySaved && spaces.length === 0 };
+    return { info, firstRun: !info.name && !info.recoveryKeySaved && spaces.length === 0 };
   }, []);
   const [info, setInfo] = useState<NodeInfo>();
   const [onboarding, setOnboarding] = useState<boolean>();
@@ -144,16 +134,14 @@ function Root({ phone }: { phone?: PhonePlatform }) {
     setOnboarding((current) => current ?? node.data?.firstRun);
   }, [node.data]);
   useEffect(() => {
-    if (phone) return;
     const timer = window.setInterval(status.reload, 30_000);
     return () => window.clearInterval(timer);
-  }, [phone, status.reload]);
+  }, [status.reload]);
   useEffect(() => {
-    if (phone || !status.data) return;
+    if (!status.data) return;
     void notifyNewAttention(status.data.issues);
-  }, [phone, status.data]);
+  }, [status.data]);
 
-  if (node.error && phone) return <PhoneUnreachable error={node.error} onRetry={node.reload} />;
   if (node.error) {
     return (
       <main className="screen-onboarding">
@@ -185,17 +173,9 @@ function Root({ phone }: { phone?: PhonePlatform }) {
   const pluginGroup = GROUP_KEYS.find((key) => path === `/plugins/${key}`);
   const tagName = tagOfPath(path);
   const filterName = filterOfPath(path);
-  const section = phone && path === "/this-phone"
-    ? { to: "/this-phone", label: strings.mobile.thisPhone, icon: "computer" as IconName }
-    : sectionOf(path);
+  const section = sectionOf(path);
   let screen: ReactNode;
-  if (phone && path === "/this-phone") {
-    screen = <ThisPhone info={info} />;
-  } else if (phone && !["/", "/collections"].includes(path) && !path.startsWith("/collections/")) {
-    screen = (
-      <Card><EmptyState title={strings.notFound.title} action={<Link to="/">{strings.nav.home}</Link>} /></Card>
-    );
-  } else if (path === "/") {
+  if (path === "/") {
     screen = <Home info={info} onInfo={setInfo} />;
   } else if (path === "/collections") {
     screen = <Collections startCreating={query.get("new") === "1"} />;
@@ -300,7 +280,7 @@ function Root({ phone }: { phone?: PhonePlatform }) {
             ? strings.sharing.contacts
             : undefined;
   return (
-    <Shell info={info} current={section?.to} path={path} sub={sub} folder={folderOf(query)} phone={phone} status={status}>
+    <Shell info={info} current={section?.to} path={path} sub={sub} folder={folderOf(query)} status={status}>
       {screen}
     </Shell>
   );
@@ -523,10 +503,8 @@ function NavGroup({ item, current }: { item: NavItem; current?: string }) {
 /** A phone's pages, at the bottom within reach of a thumb: Home,
  * Collections and Sharing, and More for the others. Hidden on wider
  * screens, where the sidebar lists every page. */
-function TabBar({ current, collections, phone }: { current?: string; collections?: number; phone?: PhonePlatform }) {
-  const all: Page[] = phone
-    ? [...NAV().filter((item) => item.to === "/" || item.to === "/collections"), { to: "/this-phone", label: strings.mobile.thisPhone, icon: "computer" as IconName }]
-    : pages();
+function TabBar({ current, collections }: { current?: string; collections?: number }) {
+  const all = pages();
   const tabs = all.filter((item) => TABS.includes(item.to));
   const rest = all.filter((item) => !TABS.includes(item.to));
   const inMore = rest.some((item) => item.to === current);
@@ -565,7 +543,6 @@ function Shell({
   sub,
   folder,
   children,
-  phone,
   status,
 }: {
   info: NodeInfo;
@@ -576,23 +553,19 @@ function Shell({
   /** The folder open in a collection viewed in place; `""` is its top. */
   folder: string;
   children: ReactNode;
-  phone?: PhonePlatform;
   status: Loaded<StatusData>;
 }) {
   const client = useClient();
   const name = info.name || strings.defaultName;
   const host = info.host || name;
-  const navigation = phone
-    ? [...NAV().filter((item) => item.to === "/" || item.to === "/collections"), { to: "/this-phone", label: strings.mobile.thisPhone, icon: "computer" as IconName }]
-    : [...NAV(), ...FOOT()];
-  const section = path === "/status" ? undefined : pages(navigation).find((item) => item.to === current);
+  const section = path === "/status" ? undefined : pages().find((item) => item.to === current);
   const sectionLabel = path === "/status" ? strings.status.title : section?.label;
   const spaces = useLoad(() => client.listSpaces(), [path]);
   const sources = useLoad(() => client.listSources(), [path]);
-  // Invites contacts delivered, on Sharing; a phone shows none.
-  const invites = useWaitingInvites(!phone);
-  // Plugin updates waiting for the owner, on Plugins; a phone shows none.
-  const updates = useWaitingUpdates(!phone, path);
+  // Invites contacts delivered, on Sharing.
+  const invites = useWaitingInvites();
+  // Plugin updates waiting for the owner, on Plugins.
+  const updates = useWaitingUpdates(path);
   // A source is called by its file or folder, as on its page.
   const source = path.startsWith("/sources/") ? sources.data?.find((x) => x.name === sub) : undefined;
   const storages = useLoad(() => client.listStorages(), [path]);
@@ -645,7 +618,7 @@ function Shell({
   }, [current, path]);
 
   return (
-    <div className={`screen-shell${phone ? " screen-shell--phone" : ""}`}>
+    <div className="screen-shell">
       <a className="screen-skip" href="#main">
         {strings.common.skip}
       </a>
@@ -661,7 +634,7 @@ function Shell({
                 {host}
               </span>
             </span>
-            {!phone && <NetworkStatus className="screen-network--brand" />}
+            <NetworkStatus className="screen-network--brand" />
           </div>
           <button type="button" className="screen-search" onClick={() => setSearching(true)}>
             <Icon name="search" />
@@ -670,7 +643,7 @@ function Shell({
           </button>
           <nav className="screen-sidebar__nav" aria-label={strings.nav.label}>
             <NavList
-              items={phone ? navigation.slice(0, -1) : NAV()}
+              items={NAV()}
               current={current}
               counts={{ "/collections": spaces.data?.length, "/sources": sources.data?.length || undefined }}
               alerts={{
@@ -679,12 +652,12 @@ function Shell({
               }}
             />
           </nav>
-          {!phone && <PlaceList places={places} current={place} onPick={pick} />}
+          <PlaceList places={places} current={place} onPick={pick} />
           <div className="screen-sidebar__foot">
             <nav aria-label={strings.nav.more}>
-              <NavList items={phone ? navigation.slice(-1) : FOOT()} current={current} />
+              <NavList items={FOOT()} current={current} />
             </nav>
-            {!phone && <RoomCard place={place} />}
+            <RoomCard place={place} />
             {/* The data center this page is served by: it runs here, on this computer. */}
             <div className="screen-node">
               <span className="screen-node__mark" aria-hidden="true">
@@ -763,8 +736,8 @@ function Shell({
               </>
             )}
           </nav>
-          {!phone && <NetworkStatus className="screen-network--top" />}
-          {!phone && <StatusBell loaded={status} />}
+          <NetworkStatus className="screen-network--top" />
+          <StatusBell loaded={status} />
           <button
             type="button"
             className="oik-icon-button screen-top__search"
@@ -775,13 +748,12 @@ function Shell({
             <Icon name="search" />
           </button>
         </div>
-        {phone && <PhoneBanner />}
         {/* Keyed by the page, so each page comes in as the prototype's do. */}
         <div key={path} className="screen-page">
           {children}
         </div>
       </main>
-      <TabBar current={current} collections={spaces.data?.length} phone={phone} />
+      <TabBar current={current} collections={spaces.data?.length} />
       {searching && <Palette onClose={() => setSearching(false)} />}
     </div>
   );

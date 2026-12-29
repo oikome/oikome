@@ -2485,17 +2485,22 @@ fn like_escape(text: &str) -> String {
 }
 
 /// Files of every folder of a folder viewed in place, of `kind` when one is
-/// given (the most recently taken or written first), with how many there
-/// are: what a cover or a card on Home shows.
+/// given, in `order` (the most recently taken or written first when none is
+/// given), with how many there are: what a cover or a card on Home shows.
 pub fn list_deep(
     catalog: &OikomeCatalog,
     location: &Location,
     kind: Option<&str>,
+    order: Option<(FileOrder, bool)>,
     offset: u64,
     limit: u64,
 ) -> Result<Listing, SessionError> {
     let conn = open_index(&catalog.index_dir(location))?;
     let kind = kind.unwrap_or("");
+    let order = order.map_or(
+        "coalesce(f.taken, f.written, f.modified) DESC",
+        |(order, descending)| order.sql(descending),
+    );
     let total = conn
         .query_row(
             "SELECT count(*) FROM files WHERE ?1 = '' OR kind = ?1",
@@ -2507,7 +2512,7 @@ pub fn list_deep(
         .prepare(&format!(
             "SELECT {ENTRY_COLUMNS} FROM files f LEFT JOIN thumbs t ON t.path = f.path \
              WHERE ?1 = '' OR f.kind = ?1 \
-             ORDER BY coalesce(f.taken, f.written, f.modified) DESC, f.path LIMIT ?2 OFFSET ?3"
+             ORDER BY {order}, f.path LIMIT ?2 OFFSET ?3"
         ))
         .map_err(sql)?;
     let files = stmt
